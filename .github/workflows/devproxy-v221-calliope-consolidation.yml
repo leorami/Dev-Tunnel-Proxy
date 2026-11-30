@@ -1,0 +1,34 @@
+name: Dev Proxy V221 Calliope consolidation
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  calliope:
+    if: ${{ !startsWith(github.head_ref, 'evidence/') && !startsWith(github.ref_name, 'evidence/') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22.x', '24.x']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          check-latest: true
+      - name: Consented local-model Ask, adopted tests, and current Ask regressions
+        run: >-
+          node --test
+          tests/calliope/*.test.cjs
+          tests/security/health-json-confidentiality.test.mjs
+          tests/security/rc2-privacy-readonly-diagnostics.test.cjs
+          tests/security/rc2-local-calliope-api-contract.test.cjs
+          tests/security/rc2-local-calliope-evidence.test.cjs
+          tests/security/v153-calliope-grounded-followup.test.cjs
+          tests/security/v212-secure-release-api.test.cjs
+          tests/security/v216-release-lanes.test.cjs
