@@ -224,6 +224,19 @@ test('consented authenticated Ask prefers a verified local model, then explain, 
       readOnlyModelConsent: true,
     }, next);
     assert.equal(afterLogout.body.usedAI, true);
+    // A real handler request may still be reading its body when logout occurs.
+    // Gate on the installed data listener, not on a sleep or owner session.
+    const late = new PassThrough();
+    Object.assign(late,{method:'POST',url:'/devproxy/api/ai/ask',headers:{accept:'application/json',host:'fixture.invalid',...next}});
+    let lateStatus, lateBody;
+    const lateRes={writeHead(n){lateStatus=n;},end(body){lateBody=JSON.parse(String(body));}};
+    const pending = api.handle(late,lateRes);
+    assert.ok(late.listenerCount('data')>0);
+    assert.equal((await request('POST','/admin/logout',undefined,next)).code,200);
+    late.end(JSON.stringify({query:Q_DOCS}));
+    await pending;
+    assert.equal(lateStatus,401);
+    assert.equal(lateBody.answer,undefined);
     assert.deepEqual(forbidden, []);
   } finally {
     t.mock.restoreAll();
