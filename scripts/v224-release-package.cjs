@@ -8,6 +8,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { isIP } = require('node:net');
 const { spawnSync } = require('node:child_process');
 const { assertIsolated } = require('./v216-frontend-install.cjs');
 const { createProductionComposeCandidate } = require('../utils/rc2-production-compose-candidate.cjs');
@@ -18,6 +19,12 @@ const ENTRYPOINTS = Object.freeze([
   'utils/proxyConfigAPI.js',
 ]);
 const DOCUMENTS = Object.freeze(['health.html', 'reports.html', 'status.html']);
+// Keep aligned with the fixed runtime reader's eight-document allowlist.
+const REVIEWED_DOCS = Object.freeze([
+  'README.md', 'docs/ARCHITECTURE.md', 'docs/API.md', 'docs/CALLIOPE_ASSISTANT.md',
+  'docs/CONFIGURATION.md', 'docs/PRODUCTION_MODE.md', 'docs/USER_GUIDE.md',
+  'docs/TROUBLESHOOTING_NEXTJS_BASEPATH.md',
+]);
 const ORDER = Object.freeze([
   'stage-static-assets',
   'stage-api-closure',
@@ -41,8 +48,29 @@ function git(root, args) {
   return result.stdout.trim();
 }
 
-function readSource(file) {
-  return fs.readFileSync(file).toString('utf8').replaceAll('\u0000', '');
+// The recorded Git revision must describe the bytes, not just the checkout HEAD.
+// A dirty tree, linked file or missing path cannot become a qualified package.
+function trackedBytes(root, commit, rel) {
+  const parts = rel.split('/');
+  if (!/^[a-f0-9]{40}$/.test(commit) || parts.some(p => !p || p === '.' || p === '..' || !/^[A-Za-z0-9._-]+$/.test(p))) {
+    throw new Error('source identity unavailable');
+  }
+  let file = root;
+  const base = fs.lstatSync(file);
+  if (!base.isDirectory() || base.isSymbolicLink()) throw new Error('source identity unavailable');
+  for (const part of parts.slice(0,-1)) {
+    file = path.join(file,part);
+    const st = fs.lstatSync(file);
+    if (!st.isDirectory() || st.isSymbolicLink()) throw new Error('source identity unavailable');
+  }
+  file = path.join(file,parts.at(-1));
+  const st = fs.lstatSync(file);
+  if (!st.isFile() || st.isSymbolicLink() || st.nlink !== 1 || (st.mode & 0o022) !== 0 || st.size > 16*1024*1024) throw new Error('source identity unavailable');
+  const object = spawnSync('git', ['cat-file','blob',commit+':'+rel], {cwd:root,maxBuffer:16*1024*1024});
+  if (object.status !== 0 || !Buffer.isBuffer(object.stdout)) throw new Error('source identity unavailable');
+  const bytes = fs.readFileSync(file,{flag:fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK});
+  if (!bytes.equals(object.stdout)) throw new Error('source drift: '+rel);
+  return bytes;
 }
 
 function builtin(spec) {
@@ -59,7 +87,7 @@ function resolveLocal(fromFile, spec) {
   throw new Error(`missing dependency ${spec}`);
 }
 
-function closureFiles(root) {
+function closureFiles(root, commit = git(root,['rev-parse','HEAD'])) {
   const files = new Set();
   const pending = ENTRYPOINTS.map((rel) => path.join(root, rel));
   while (pending.length) {
@@ -69,7 +97,7 @@ function closureFiles(root) {
     if (files.has(rel)) continue;
     if (!fs.existsSync(file) || !fs.statSync(file).isFile()) throw new Error(`missing entry ${rel}`);
     files.add(rel);
-    const specs = readSource(file).matchAll(/require\(\s*['"]([^'"]+)['"]\s*\)/g);
+    const specs = trackedBytes(root,commit,rel).toString('utf8').matchAll(/require\(\s*['"]([^'"]+)['"]\s*\)/g);
     for (const match of specs) {
       const spec = match[1];
       if (builtin(spec)) continue;
@@ -111,39 +139,42 @@ function serviceIdentity() {
   });
 }
 
-function staticAssets(root) {
-  const health = fs.readFileSync(path.join(root, 'status/health.html'), 'utf8');
+function staticAssets(root,commit) {
+  const health = trackedBytes(root,commit,'status/health.html').toString('utf8');
   const cssName = health.match(/\/status\/(common\.v225-[0-9a-f]{12}\.css)/)[1];
   const jsName = health.match(/\/status\/(common\.v225-[0-9a-f]{12}\.js)/)[1];
   const files = [cssName, jsName, ...DOCUMENTS].map((name) => {
-    const bytes = fs.readFileSync(path.join(root, 'status', name));
+    const bytes = trackedBytes(root,commit,'status/'+name);
     return { path: `status/${name}`, sha256: sha256(bytes) };
   });
   return { cssName, jsName, files };
 }
 
 function buildManifest(root) {
-  const files = closureFiles(root).map((rel) => ({
+  const commit = git(root, ['rev-parse', 'HEAD']);
+  const files = closureFiles(root,commit).map((rel) => ({
     path: rel,
-    sha256: sha256(fs.readFileSync(path.join(root, rel))),
+    sha256: sha256(trackedBytes(root,commit,rel)),
   }));
+  const reviewedDocs = REVIEWED_DOCS.map(rel => ({path:rel,sha256:sha256(trackedBytes(root,commit,rel))}));
   const identity = serviceIdentity();
   const manifest = {
     code: 'V225_RELEASE_PACKAGE',
     running: false,
     activationAuthorized: false,
-    sourceCommit: git(root, ['rev-parse', 'HEAD']),
-    sourceTree: git(root, ['rev-parse', 'HEAD^{tree}']),
+    sourceCommit: commit,
+    sourceTree: git(root, ['rev-parse', commit+'^{tree}']),
     entrypoints: ENTRYPOINTS.slice(),
     closure: files,
-    staticAssets: staticAssets(root),
+    reviewedDocs,
+    staticAssets: staticAssets(root,commit),
     service: identity,
     installer: 'scripts/v216-frontend-install.cjs',
     installerGuard: 'temporary-directory-and-not-a-git-checkout',
     order: ORDER.slice(),
     inverse: INVERSE.slice(),
     preimage: { documents: null, apiClosure: null, observed: false },
-    rollbackBaseline: 'served-v215-documents',
+    rollbackBaseline: 'observed-immediate-preimage-required',
   };
   const serialized = JSON.stringify(manifest);
   if (/\/Users\/|\/opt\/v224-|PRIVATE_|BEGIN [A-Z ]*PRIVATE/.test(serialized)) {
@@ -181,16 +212,16 @@ function stagePackage(root, target) {
   const manifest = buildManifest(root);
   fs.mkdirSync(path.join(dest, 'api-source'), { mode: 0o700 });
   fs.mkdirSync(path.join(dest, 'static'), { mode: 0o700 });
-  for (const file of manifest.closure) {
+  for (const file of [...manifest.closure,...manifest.reviewedDocs]) {
     const out = path.join(dest, 'api-source', file.path);
     fs.mkdirSync(path.dirname(out), { recursive: true, mode: 0o700 });
-    const bytes = fs.readFileSync(path.join(root, file.path));
+    const bytes = trackedBytes(root,manifest.sourceCommit,file.path);
     if (sha256(bytes) !== file.sha256) throw new Error(`drift:${file.path}`);
     fs.writeFileSync(out, bytes, { mode: 0o600, flag: 'wx' });
   }
   for (const file of manifest.staticAssets.files) {
     const name = path.basename(file.path);
-    const bytes = fs.readFileSync(path.join(root, file.path));
+    const bytes = trackedBytes(root,manifest.sourceCommit,file.path);
     if (sha256(bytes) !== file.sha256) throw new Error(`drift:${file.path}`);
     fs.writeFileSync(path.join(dest, 'static', name), bytes, { mode: 0o600 });
   }
@@ -199,10 +230,31 @@ function stagePackage(root, target) {
     documents: DOCUMENTS.slice(),
     assetsRetainedForOpenTabs: [manifest.staticAssets.cssName, manifest.staticAssets.jsName],
     apiClosure: manifest.closure.map((file) => file.path),
+    reviewedDocs: manifest.reviewedDocs.map(file=>file.path),
+    preimageObserved:false,
+    rollbackBaseline:manifest.rollbackBaseline,
   };
   fs.writeFileSync(path.join(dest, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
   fs.writeFileSync(path.join(dest, 'inverse.json'), `${JSON.stringify(inverse, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
   return { manifest, inverse, dest };
+}
+
+// Pure comparison of separately observed private metadata. Never inspects Docker,
+// proves a live attestation, issues permission, or makes an inverse executable.
+function bindImmediatePreimage({manifestDigest,observedCurrent,rollbackTarget,historicalRetainedIds=[]}={}) {
+  const hash = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+  const valid = row => row && typeof row === 'object' && !Array.isArray(row) &&
+    hash(row.containerId) && typeof row.imageId === 'string' && /^sha256:[a-f0-9]{64}$/.test(row.imageId) &&
+    hash(row.sourceSha256) && typeof row.ipAddress === 'string' && isIP(row.ipAddress) === 4;
+  const deny = Object.freeze({ok:false,code:'IMMEDIATE_PREIMAGE_MISMATCH',productionChangeAuthorized:false,liveAttested:false});
+  if (!hash(manifestDigest) || !valid(observedCurrent) || !valid(rollbackTarget) ||
+      !Array.isArray(historicalRetainedIds) || historicalRetainedIds.length > 32 ||
+      !historicalRetainedIds.every(hash) || historicalRetainedIds.includes(observedCurrent.containerId) ||
+      !['containerId','imageId','sourceSha256','ipAddress'].every(key=>observedCurrent[key]===rollbackTarget[key])) return deny;
+  const binding = {manifestDigest,containerId:observedCurrent.containerId,imageId:observedCurrent.imageId,
+    sourceSha256:observedCurrent.sourceSha256,ipAddress:observedCurrent.ipAddress};
+  return Object.freeze({ok:true,code:'IMMEDIATE_PREIMAGE_METADATA_MATCH',rollbackContainerId:binding.containerId,
+    bindingDigest:sha256(Buffer.from(JSON.stringify(binding))),productionChangeAuthorized:false,liveAttested:false});
 }
 
 function main(argv) {
@@ -217,7 +269,7 @@ function main(argv) {
 }
 
 module.exports = {
-  ENTRYPOINTS, ORDER, INVERSE, sha256, closureFiles, buildManifest, stagePackage, assertStageTarget, assertIsolated,
+  ENTRYPOINTS, ORDER, INVERSE, sha256, closureFiles, buildManifest, stagePackage, assertStageTarget, assertIsolated, bindImmediatePreimage,
 };
 
 if (require.main === module) {
