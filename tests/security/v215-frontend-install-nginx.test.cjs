@@ -23,8 +23,8 @@ function preimage(name) {
 
 function releaseFromRepo() {
   const health = fs.readFileSync(path.join(STATUS, 'health.html'), 'utf8');
-  const cssName = health.match(/\/status\/(common\.v215-[0-9a-f]{12}\.css)/)[1];
-  const jsName = health.match(/\/status\/(common\.v215-[0-9a-f]{12}\.js)/)[1];
+  const cssName = health.match(/\/status\/(common\.v\d+-[0-9a-f]{12}\.css)/)[1];
+  const jsName = health.match(/\/status\/(common\.v\d+-[0-9a-f]{12}\.js)/)[1];
   const previous = {};
   const documents = {};
   for (const name of DOCUMENTS) {

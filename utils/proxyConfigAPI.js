@@ -914,10 +914,15 @@ async function handle(req, res){
         answer:'I could not read that request. Please ask one shorter question.',
         sources:[],mode:'local_documentation',error:request.code,
         usedAI:false,healingPerformed:false,liveAttested:false,
-        executionAuthorized:false,productionChangeAuthorized:false,networkTransferAuthorized:false});
+        executionAuthorized:false,productionChangeAuthorized:false,networkTransferAuthorized:false,
+        localModel:{requested:false,outcome:'not_enabled'}});
       // Default off. Consent plus the server flag may try the local read-only
       // model first. Any miss falls through to the existing explain, then docs.
-      if(request.readOnlyModelConsent === true && process.env.DEVPROXY_CALLIOPE_LOCAL_MODEL === '1'){
+      // localModel names the outcome only. It is not a host, model, or reachability proof.
+      const requested=request.readOnlyModelConsent === true;
+      const modelEnabled=process.env.DEVPROXY_CALLIOPE_LOCAL_MODEL === '1';
+      let modelOutcome=requested&&modelEnabled?'unavailable':'not_enabled';
+      if(requested&&modelEnabled){
         const ownerSessionId=calliopeAskRuntime().sessionKey(extractSessionToken(req));
         if(ownerSessionId){
           let local=null;
@@ -938,16 +943,19 @@ async function handle(req, res){
               liveAttested:false,
               executionAuthorized:false,
               productionChangeAuthorized:false,
-              networkTransferAuthorized:false
+              networkTransferAuthorized:false,
+              localModel:{requested:true,outcome:'used'}
             });
           }
         }
+        modelOutcome='unavailable';
       }
+      const localModel={requested,outcome:modelOutcome};
       const explained=explainLocalCalliopeCapability(request.query);
-      if(explained.ok)return send(res,200,explained);
+      if(explained.ok)return send(res,200,{...explained,localModel});
       const answer=answerFromLocalProjectDocs({root:ROOT,query:request.query,maxDocs:request.maxDocs});
       const code=answer.ok?200:(answer.code==='LOCAL_DOCUMENTATION_UNAVAILABLE'?503:400);
-      return send(res,code,answer);
+      return send(res,code,{...answer,localModel});
     }
     // RC2_V95_LOCAL_CHAT health: secure mode must not hide behind OpenAI-only
     // enabled flags, and must remain reachable before legacy mutation gates.

@@ -41,8 +41,8 @@ function baseline(name) {
 
 function releaseFromRepo() {
   const health = fs.readFileSync(path.join(STATUS, 'health.html'), 'utf8');
-  const cssName = health.match(/\/status\/(common\.v215-[0-9a-f]{12}\.css)/)[1];
-  const jsName = health.match(/\/status\/(common\.v215-[0-9a-f]{12}\.js)/)[1];
+  const cssName = health.match(/\/status\/(common\.v\d+-[0-9a-f]{12}\.css)/)[1];
+  const jsName = health.match(/\/status\/(common\.v\d+-[0-9a-f]{12}\.js)/)[1];
   const previous = {};
   const documents = {};
   for (const name of DOCUMENTS) {
@@ -114,8 +114,8 @@ test('the served baseline fixture is the public V213 status tree', () => {
     const fresh = fs.readFileSync(path.join(STATUS, name), 'utf8');
     assert.match(oldHtml, /\/status\/common\.js/);
     assert.match(oldHtml, /\/status\/common\.css/);
-    assert.doesNotMatch(oldHtml, /common\.v215-/);
-    assert.match(fresh, /common\.v215-/);
+    assert.doesNotMatch(oldHtml, /common\.v\d+-/);
+    assert.match(fresh, /common\.v\d+-/);
     assert.doesNotMatch(fresh, /src="\/status\/common\.js"/);
     assert.doesNotMatch(fresh, /href="\/status\/common\.css"/);
   }
@@ -145,7 +145,7 @@ test('old and new documents keep their own shared assets when both trees are pre
         const html = bytes.toString('utf8');
         if (pair.documents === 'old') {
           assert.match(html, /src="\/status\/common\.js"/);
-          assert.doesNotMatch(html, /common\.v215-/);
+          assert.doesNotMatch(html, /common\.v\d+-/);
         } else {
           assert.match(html, new RegExp(release.jsName));
           assert.match(html, new RegExp(release.cssName));

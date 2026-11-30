@@ -184,6 +184,7 @@
       "test/dashboard-dropdown-bug.test.js",
       "test/unit/route-promotion-filtering.test.js",
       "tests/security/v217-current-source-ui.test.cjs",
+      "tests/security/v222-calliope-consent-ui.test.cjs",
       "tests/security/v217-coverage-dispositions.test.cjs"
     ],
     "nginx-fixture": [
@@ -205,6 +206,7 @@
       "tests/visuals/test_v214_shared_shell_browser.py",
       "tests/visuals/test_v214_status_ux_browser.py",
       "tests/visuals/test_v215_frontend_truth_browser.py",
+      "tests/visuals/test_v222_calliope_consent_browser.py",
       "tests/visuals/test_verified_public_login_artifact.py"
     ],
     "blocked-capability": [

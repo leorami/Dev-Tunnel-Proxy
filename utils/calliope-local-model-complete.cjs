@@ -11,7 +11,9 @@ const ENDPOINTS = Object.freeze([
 ]);
 const MODEL = 'qwen3:4b-instruct-2507-q4_K_M';
 const CHAT_PATH = '/api/chat';
-const CONNECT_FAILURES = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EHOSTUNREACH', 'ETIMEDOUT', 'EAI_AGAIN']);
+// A timeout is not proof that nothing was submitted. Only these codes can fail
+// over, and only when the socket never connected and no body bytes were written.
+const CONNECT_FAILURES = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EHOSTUNREACH', 'EAI_AGAIN']);
 
 function extractJsonObject(text){
   const trimmed = String(text || '').trim();
@@ -30,7 +32,15 @@ function extractJsonObject(text){
   }
 }
 
-function postChat(request, endpoint, messages){
+function aborted(){
+  return Object.assign(new Error('LOCAL_MODEL_ABORTED'), {code: 'ABORT_ERR', submitted: true});
+}
+
+function postChat(request, endpoint, messages, bounds){
+  const signal = bounds && bounds.signal;
+  const timeoutMs = bounds && Number.isFinite(bounds.timeoutMs) ? bounds.timeoutMs : 20000;
+  if (signal && signal.aborted) return Promise.reject(aborted());
+  if (!(timeoutMs > 0)) return Promise.reject(aborted());
   const body = Buffer.from(JSON.stringify({
     model: MODEL,
     messages,
@@ -41,6 +51,17 @@ function postChat(request, endpoint, messages){
   }));
   if (body.length > 16000) return Promise.reject(new Error('LOCAL_PROMPT_TOO_LARGE'));
   return new Promise((resolve, reject) => {
+    let settled = false;
+    let submitted = false;
+    const finish = (error, value) => {
+      if (settled) return;
+      settled = true;
+      if (signal) signal.removeEventListener('abort', onAbort);
+      if (error){
+        if (submitted) error.submitted = true;
+        reject(error);
+      } else resolve(value);
+    };
     const req = request({
       protocol: 'http:',
       hostname: endpoint.hostname,
@@ -48,8 +69,9 @@ function postChat(request, endpoint, messages){
       path: CHAT_PATH,
       method: 'POST',
       headers: {'content-type': 'application/json', 'content-length': body.length},
-      timeout: 20000,
+      timeout: timeoutMs,
     }, (res) => {
+      submitted = true;
       const chunks = [];
       let size = 0;
       res.on('data', (chunk) => {
@@ -57,28 +79,45 @@ function postChat(request, endpoint, messages){
         size += buf.length;
         if (size > 32768){
           req.destroy();
-          reject(new Error('LOCAL_MODEL_RESPONSE_TOO_LARGE'));
+          finish(new Error('LOCAL_MODEL_RESPONSE_TOO_LARGE'));
           return;
         }
         chunks.push(buf);
       });
       res.on('end', () => {
-        if (res.statusCode !== 200) return reject(Object.assign(new Error('LOCAL_MODEL_HTTP'), {code: 'HTTP'}));
+        if (res.statusCode !== 200) return finish(Object.assign(new Error('LOCAL_MODEL_HTTP'), {code: 'HTTP'}));
         let parsed;
         try { parsed = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
-        catch { return reject(new Error('LOCAL_MODEL_BAD_ENVELOPE')); }
+        catch { return finish(new Error('LOCAL_MODEL_BAD_ENVELOPE')); }
         const content = parsed && parsed.message && parsed.message.content;
-        if (typeof content !== 'string' || !content.trim()) return reject(new Error('LOCAL_MODEL_EMPTY'));
-        resolve(extractJsonObject(content));
+        if (typeof content !== 'string' || !content.trim()) return finish(new Error('LOCAL_MODEL_EMPTY'));
+        finish(null, extractJsonObject(content));
       });
     });
-    req.on('timeout', () => {
+    const onAbort = () => {
       req.destroy();
-      reject(Object.assign(new Error('LOCAL_MODEL_TIMEOUT'), {code: 'ETIMEDOUT'}));
+      finish(aborted());
+    };
+    if (signal) signal.addEventListener('abort', onAbort);
+    req.on('socket', (socket) => {
+      const mark = () => {
+        if (socket && socket.bytesWritten > 0) submitted = true;
+      };
+      mark();
+      if (socket && typeof socket.on === 'function') socket.on('connect', mark);
     });
-    req.on('error', reject);
+    req.on('timeout', () => {
+      submitted = true;
+      req.destroy();
+      finish(Object.assign(new Error('LOCAL_MODEL_TIMEOUT'), {code: 'ETIMEDOUT'}));
+    });
+    req.on('error', (error) => finish(error));
     req.end(body);
   });
+}
+
+function beforeSubmit(error){
+  return !!(error && error.submitted !== true && CONNECT_FAILURES.has(error.code));
 }
 
 function createLocalOllamaComplete({requestImpl} = {}){
@@ -87,13 +126,19 @@ function createLocalOllamaComplete({requestImpl} = {}){
     if (!input || !Array.isArray(input.messages) || input.messages.length !== 2){
       throw new Error('INVALID_LOCAL_MESSAGES');
     }
+    const signal = input.signal;
+    let timeoutMs = 20000;
+    if (Number.isFinite(input.deadlineAt)) timeoutMs = Math.min(20000, input.deadlineAt - Date.now());
     let lastError = new Error('LOCAL_MODEL_UNREACHABLE');
     for (const endpoint of ENDPOINTS){
+      if (signal && signal.aborted) throw aborted();
+      if (!(timeoutMs > 0)) throw aborted();
       try {
-        return await postChat(request, endpoint, input.messages);
+        return await postChat(request, endpoint, input.messages, {signal, timeoutMs});
       } catch (error){
         lastError = error;
-        if (error && CONNECT_FAILURES.has(error.code)) continue;
+        if (Number.isFinite(input.deadlineAt)) timeoutMs = Math.min(20000, input.deadlineAt - Date.now());
+        if (beforeSubmit(error)) continue;
         throw error;
       }
     }

@@ -35,8 +35,8 @@ function gitBlob(bytes) {
 
 function releaseFromRepo() {
   const health = fs.readFileSync(path.join(STATUS, 'health.html'), 'utf8');
-  const cssName = health.match(/\/status\/(common\.v215-[0-9a-f]{12}\.css)/)[1];
-  const jsName = health.match(/\/status\/(common\.v215-[0-9a-f]{12}\.js)/)[1];
+  const cssName = health.match(/\/status\/(common\.v\d+-[0-9a-f]{12}\.css)/)[1];
+  const jsName = health.match(/\/status\/(common\.v\d+-[0-9a-f]{12}\.js)/)[1];
   const previous = {};
   const documents = {};
   for (const name of DOCUMENTS) {
@@ -81,16 +81,18 @@ test('unversioned shared assets stay the V214 bytes', () => {
 
 test('the three documents name one shared css and js, and the names are their hashes', () => {
   const release = releaseFromRepo();
-  assert.equal(release.cssName, `common.v215-${sha256(release.cssBytes).slice(0, 12)}.css`);
-  assert.equal(release.jsName, `common.v215-${sha256(release.jsBytes).slice(0, 12)}.js`);
-  assert.deepEqual(release.cssBytes, fs.readFileSync(path.join(STATUS, 'common.css')));
+  assert.equal(release.cssName, `common.v222-${sha256(release.cssBytes).slice(0, 12)}.css`);
+  assert.equal(release.jsName, `common.v222-${sha256(release.jsBytes).slice(0, 12)}.js`);
+  const frozenCss = fs.readFileSync(path.join(STATUS, 'common.v215-42c0928ec30a.css'));
+  assert.deepEqual(frozenCss, fs.readFileSync(path.join(STATUS, 'common.css')));
+  assert.ok(release.cssBytes.subarray(0, frozenCss.length).equals(frozenCss));
   const js = release.jsBytes.toString('utf8');
   assert.match(js, /link\[data-dtp-shared-style\]/);
   assert.match(js, new RegExp(`l\\.href = '/status/${release.cssName}'`));
   assert.doesNotMatch(js, /href\s*=\s*['"]\/status\/common\.css['"]/);
   for (const name of DOCUMENTS) {
     const html = fs.readFileSync(path.join(STATUS, name), 'utf8');
-    assert.match(html, new RegExp(`href="/status/${release.cssName}" data-dtp-shared-style="v215"`));
+    assert.match(html, new RegExp(`href="/status/${release.cssName}" data-dtp-shared-style="v222"`));
     assert.match(html, new RegExp(`src="/status/${release.jsName}"`));
     assert.doesNotMatch(html, /href="\/status\/common\.css"/);
     assert.doesNotMatch(html, /src="\/status\/common\.js"/);
@@ -121,7 +123,7 @@ test('each install boundary can stop and roll back without touching old shared a
       assert.equal(fs.existsSync(path.join(dir, release.cssName)), step >= 1);
       assert.equal(fs.readFileSync(path.join(dir, 'owner-note.txt'), 'utf8'), 'preserve-me');
       if (step >= 3) {
-        assert.doesNotMatch(fs.readFileSync(path.join(dir, 'health.html'), 'utf8'), /src="\/status\/common\.v215-/);
+        assert.doesNotMatch(fs.readFileSync(path.join(dir, 'health.html'), 'utf8'), /src="\/status\/common\.v\d+-/);
       }
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });

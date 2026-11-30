@@ -69,8 +69,10 @@ function createCalliopeOwnerSessionBrain({complete, getEvidence} = {}){
   }
   function invalidate(ownerSessionId){
     if (typeof ownerSessionId !== 'string') return;
+    const ticket = pending.get(ownerSessionId);
     sessions.delete(ownerSessionId);
     pending.delete(ownerSessionId);
+    if (ticket && ticket.controller) ticket.controller.abort();
   }
   async function ask(input){
     dropExpired(Date.now());
@@ -86,7 +88,7 @@ function createCalliopeOwnerSessionBrain({complete, getEvidence} = {}){
     }
     const ownerSessionId = input.ownerSessionId;
     if (pending.has(ownerSessionId) || pending.size >= MAX_SESSIONS) return denied('CALLIOPE_BUSY');
-    const ticket = {};
+    const ticket = {controller: new AbortController()};
     pending.set(ownerSessionId, ticket);
     const current = () => pending.get(ownerSessionId) === ticket;
     try {
@@ -104,19 +106,30 @@ function createCalliopeOwnerSessionBrain({complete, getEvidence} = {}){
     });
     if (!built.ok) return denied(built.code);
     let raw;
-    let timer;
-    const timeout = new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error('LOCAL_MODEL_TIMEOUT')), COMPLETE_TIMEOUT_MS);
+    const deadlineAt = Date.now() + COMPLETE_TIMEOUT_MS;
+    let onAbort = () => {};
+    const aborted = new Promise((_, reject) => {
+      onAbort = () => reject(Object.assign(new Error('LOCAL_MODEL_TIMEOUT'), {code: 'ABORT_ERR'}));
+      if (ticket.controller.signal.aborted) onAbort();
+      else ticket.controller.signal.addEventListener('abort', onAbort);
     });
+    aborted.catch(() => {});
+    const timer = setTimeout(() => ticket.controller.abort(), COMPLETE_TIMEOUT_MS);
     try {
       raw = await Promise.race([
-        Promise.resolve(complete({messages: built.messages})),
-        timeout,
+        Promise.resolve(complete({
+          messages: built.messages,
+          signal: ticket.controller.signal,
+          deadlineAt,
+        })),
+        aborted,
       ]);
     } catch {
+      if (!current()) return denied('CALLIOPE_SESSION_REVOKED');
       return denied('LOCAL_MODEL_UNAVAILABLE');
     } finally {
       clearTimeout(timer);
+      ticket.controller.signal.removeEventListener('abort', onAbort);
     }
     if (!current()) return denied('CALLIOPE_SESSION_REVOKED');
     if (typeof raw !== 'string') return denied('INVALID_CALLIOPE_COMPLETION');

@@ -127,6 +127,7 @@ function createNonliveV10LoadedConfigIdentityCandidate({
     mutation:v8.mutation,
     activation:v8.activation,
     worker:v8.worker,
+    awaitInProcessSpoolDrain:v8.awaitInProcessSpoolDrain,
     gate,
     hostView,
     inspectLoadedNginxFileIdentity:()=>inspectLoadedNginxFileIdentity({approvedRoot:root,runtimeRoot}),

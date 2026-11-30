@@ -186,15 +186,23 @@ test('symlink loaded config is rejected',async()=>{
 
 test('reload-path timeout remains indeterminate/quarantined; synthetic still NOT_RUNTIME_ATTESTED',async()=>{
   const w=await workspace();const trace=[];
+  let cand;
   try{
-    const cand=compose(w,hangReloadDriver(trace),{timeoutMs:80,pollMs:10});
+    cand=compose(w,hangReloadDriver(trace),{timeoutMs:80,pollMs:10});
+    assert.equal(typeof cand.awaitInProcessSpoolDrain,'function');
     const first=await cand.mutation.install('hang','location /hang/ { return 200; }\n');
     assert.equal(first.httpStatus,503);
     assert.ok(['ACTIVATION_INDETERMINATE','ROUTE_STATE_QUARANTINED'].includes(first.code));
     assert.equal(cand.runtimeAttestation,'NOT_RUNTIME_ATTESTED');
     const second=await cand.mutation.install('next','location /next/ { return 200; }\n');
     assert.equal(second.httpStatus,503);
-  }finally{await w.close();}
+    await cand.awaitInProcessSpoolDrain();
+    const responses=await fs.readdir(path.join(w.root,'spool','responses'));
+    assert.ok(responses.length>=1);
+  }finally{
+    if(cand&&cand.awaitInProcessSpoolDrain) await cand.awaitInProcessSpoolDrain();
+    await w.close();
+  }
 });
 
 test('allowConfigEdit remains false on composed mutation service',async()=>{
