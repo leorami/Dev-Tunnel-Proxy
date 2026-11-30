@@ -100,3 +100,49 @@ test('named app Ask preserves the same required integration warning as Status',(
  const future=groundRouteQuestion({query:'How is alpha doing?',report:{...r,generatedAt:'2027-01-01T00:00:00Z'},now});
  assert.doesNotMatch(future.answer,/transport error|integration warning|local-proxy: 200/);
 });
+test('a how-to that names a known route stays documentation, not a status reading',()=>{
+ const out=groundRouteQuestion({query:'How do I configure /sample-app/ correctly?',report,now});
+ assert.equal(out.ok,false);
+ assert.equal(out.code,'NO_MATCHING_ROUTE_QUESTION');
+});
+test('online and offline are operational status words, not a documentation fallthrough',()=>{
+ for(const query of ['Is phantom-app online?','Is phantom-app offline?']){
+  const out=groundRouteQuestion({query,report,now});
+  assert.equal(out.ok,true,query);
+  assert.match(out.answer,/cannot determine/i,query);
+  assert.doesNotMatch(out.answer,/localhost: 200|known applications/i,query);
+ }
+});
+test('a mixed known and unknown name reports both the reading and the gap',()=>{
+ const out=groundRouteQuestion({query:'How is alpha and phantom-app doing?',report:{
+  generatedAt:report.generatedAt,
+  metadata:{'/alpha/':{sourceFile:'apps/alpha.conf'}},
+  summary:{localhost:{'/alpha/':{status:200}}}
+ },now});
+ assert.equal(out.ok,true);
+ assert.match(out.answer,/\/alpha\//);
+ assert.match(out.answer,/localhost: 200/);
+ assert.match(out.answer,/phantom-app is not identified/i);
+ assert.match(out.answer,/not proof/i);
+ assert.doesNotMatch(out.answer,/phantom-app is in the route report/i);
+});
+test('reviewed current paragraphs fit the excerpt and historical repair claims stay out',()=>{
+ const root=path.resolve(__dirname,'../..');
+ const docs=['README.md','docs/ARCHITECTURE.md','docs/API.md','docs/CALLIOPE_ASSISTANT.md','docs/CONFIGURATION.md','docs/PRODUCTION_MODE.md','docs/USER_GUIDE.md','docs/TROUBLESHOOTING_NEXTJS_BASEPATH.md'];
+ const start='<!-- calliope:current:start -->',end='<!-- calliope:current:end -->';
+ for(const rel of docs){
+  const lines=fs.readFileSync(path.join(root,rel),'utf8').replace(/\r/g,'').split('\n');
+  const starts=lines.flatMap((line,i)=>line.trim()===start?[i]:[]);
+  const ends=lines.flatMap((line,i)=>line.trim()===end?[i]:[]);
+  assert.deepEqual(starts.length,1,rel);
+  assert.deepEqual(ends.length,1,rel);
+  assert.ok(starts[0]<ends[0],rel);
+  const paragraphs=lines.slice(starts[0]+1,ends[0]).join('\n').trim().split(/\n\s*\n/).map(x=>x.replace(/\s+/g,' ').trim()).filter(x=>x.length>20);
+  assert.ok(paragraphs.length>=2,rel);
+  for(const paragraph of paragraphs)assert.ok(paragraph.length<=330,rel+' '+paragraph.length);
+  assert.match(lines.slice(ends[0]+1).join('\n'),/Historical reference/);
+ }
+ const leaked=answerFromLocalProjectDocs({root,query:'she fixes routing issues herself'});
+ assert.equal(leaked.ok,true);
+ assert.doesNotMatch(leaked.answer,/fixes routing issues|fixes them herself|Actually Takes Action/);
+});
