@@ -58,3 +58,47 @@ test('staging refuses a git checkout and the active bind, and writes a private i
     fs.rmSync(blocked, { recursive: true, force: true });
   }
 });
+
+test('manifest is non-authorizing and switches the API before its dependent documents', () => {
+  const manifest = buildManifest(ROOT);
+  assert.equal(manifest.service.productionChangeAuthorized, false);
+  assert.equal(manifest.service.deployed, false);
+  assert.equal(manifest.service.identityBasis, 'synthetic-hardened-shape-only');
+  assert.ok(manifest.order.indexOf('replace-existing-hardened-api') < manifest.order.indexOf('switch-three-documents'));
+  assert.ok(manifest.order.includes('verify-existing-api-through-canonical-proxy'));
+  assert.ok(manifest.order.indexOf('verify-existing-api-through-canonical-proxy') < manifest.order.indexOf('switch-three-documents'));
+  assert.equal(manifest.preimage.observed, false);
+});
+
+test('staging cannot follow a symlink, write to a different checkout, or reuse nonempty custody', () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'v224-custody-'));
+  try {
+    const actual = path.join(base, 'actual');
+    fs.mkdirSync(actual, { mode: 0o700 });
+    const alias = path.join(base, 'alias');
+    fs.symlinkSync(actual, alias, 'dir');
+    assert.throws(() => assertStageTarget(alias, ROOT), /symlink/);
+    const checkout = path.join(base, 'other-checkout');
+    fs.mkdirSync(checkout, { mode: 0o700 });
+    fs.writeFileSync(path.join(checkout, '.git'), 'gitdir: fixture');
+    const subdir = path.join(checkout, 'child');
+    fs.mkdirSync(subdir, { mode: 0o700 });
+    assert.throws(() => assertStageTarget(subdir, ROOT), /git checkout/);
+    const existing = path.join(base, 'existing');
+    fs.mkdirSync(existing, { mode: 0o700 });
+    const outside = path.join(base, 'outside');
+    fs.mkdirSync(outside, { mode: 0o700 });
+    fs.symlinkSync(outside, path.join(existing, 'api-source'), 'dir');
+    assert.throws(() => stagePackage(ROOT, existing), /empty|symlink/);
+    assert.deepEqual(fs.readdirSync(outside), []);
+  } finally { fs.rmSync(base, { recursive: true, force: true }); }
+});
+
+test('a stage with nonprivate permissions is rejected before writing', () => {
+  const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'v224-public-'));
+  try {
+    fs.chmodSync(stage, 0o755);
+    assert.throws(() => stagePackage(ROOT, stage), /private|0700/);
+    assert.deepEqual(fs.readdirSync(stage), []);
+  } finally { fs.rmSync(stage, { recursive: true, force: true }); }
+});
