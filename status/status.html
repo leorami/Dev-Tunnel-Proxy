@@ -590,9 +590,9 @@
     <style>
       /* Approved Applications experience: evidence-first, stable order, quiet cards. */
       body[data-page="status"] .container{max-width:1380px}
-      body[data-page="status"] #appsCard{padding:clamp(12px,2.4vw,24px);background:var(--panel);box-shadow:none}
-      body[data-page="status"] #appsCard .card-title{font-size:clamp(21px,2vw,28px);letter-spacing:-.035em;line-height:1.2}
-      body[data-page="status"] #appsCard .card-subtitle{font-size:13px;line-height:1.5}
+      body[data-page="status"] #appsCard{padding:0;background:transparent;box-shadow:none;border:0}
+      body[data-page="status"] #appsCard > .card-header-row .card-title{font-size:clamp(23px,2.4vw,32px);letter-spacing:-.035em;line-height:1.2}
+      body[data-page="status"] #appsCard > .card-header-row .card-subtitle{font-size:13px;line-height:1.5}
       body[data-page="status"] #appsCard .header-main{min-width:0}
       body[data-page="status"] #appsCard .header-action{gap:7px;min-height:44px;flex-shrink:0}
       body[data-page="status"] #appsCard .appsHeader{padding:0;border:0;box-shadow:none;background:transparent;margin:12px 0 8px}
@@ -603,7 +603,33 @@
       body[data-page="status"] .appsHeader .app-search-field{flex:1 1 260px}
       body[data-page="status"] #routeFilter{flex:1 1 160px;min-width:0;width:100%;background:var(--panel);color:var(--text);border-color:var(--border)}
       body[data-page="status"] .app-clear-filter{flex:0 0 auto}
+
       body[data-page="status"] .application-evidence{font-size:12px;color:var(--muted);margin:0 0 14px;overflow-wrap:anywhere}
+      /* The observed old nested conflict card occupied the whole first fold.
+         Keep warnings, decoded facts and both controls visible, but compact. */
+      body[data-page="status"] .overviewCard{background:var(--panel);border-radius:14px;box-shadow:none;padding:12px 16px;margin-bottom:22px}
+      body[data-page="status"] .overviewCard .card-header-row{margin-bottom:8px}
+      body[data-page="status"] .overviewCard .card-subtitle{font-size:12px}
+      body[data-page="status"] .overviewCard .summaryChips{gap:6px}
+      body[data-page="status"] #conflictCard{padding:12px 14px;border-radius:14px;box-shadow:none;background:var(--panel);margin-bottom:14px}
+      body[data-page="status"] #conflictCard .card-header-row{margin-bottom:8px;gap:8px}
+      body[data-page="status"] #conflictCard .card-title{font-size:16px;line-height:1.25;letter-spacing:0}
+      body[data-page="status"] #conflictCard .card-subtitle{font-size:12px;line-height:1.4}
+      body[data-page="status"] #conflictCard .header-actions .btn{box-shadow:none;min-height:44px}
+      body[data-page="status"] #conflicts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px;align-items:start;font-size:12px;line-height:1.45}
+      body[data-page="status"] #conflicts p{margin:0;overflow-wrap:anywhere}
+      body[data-page="status"] #conflicts > :is(p:first-child,.suggestion-item,.conflict-item){grid-column:1/-1}
+      body[data-page="status"] #conflicts .suggestion-item{padding:7px 10px;margin:0;border-radius:8px}
+      body[data-page="status"] .appsHeader .btn,body[data-page="status"] #appsCard > .card-header-row .header-action{box-shadow:none}
+      body[data-page="status"] .appsHeader select{border-color:var(--border);background:var(--panel)}
+      :root[data-theme="light"] body[data-page="status"] #appsCard{--warn:#8b4b08;--err:#b42332}
+      :root:not([data-theme="light"]) body[data-page="status"] #appsCard{--warn:#f6bf67;--err:#f8a5ad}
+      @media(max-width:480px){
+        body[data-page="status"] .overviewCard{padding:10px 12px;margin-bottom:16px}
+        body[data-page="status"] #conflictCard{padding:10px 12px}
+        body[data-page="status"] #conflicts{grid-template-columns:minmax(0,1fr)}
+        body[data-page="status"] #appsCard > .card-header-row{margin-bottom:12px}
+      }
       body[data-page="status"] #apps[data-layout="applications"]{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-flow:row;gap:14px;align-items:start}
       body[data-page="status"] #apps[data-layout="applications"] .app-card{border:1px solid var(--border);border-radius:16px;background:var(--panel);padding:16px;gap:12px;min-width:0;box-shadow:none;transform:none;color:var(--text)}
       body[data-page="status"] .app-card-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap}
