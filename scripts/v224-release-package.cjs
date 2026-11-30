@@ -113,8 +113,8 @@ function serviceIdentity() {
 
 function staticAssets(root) {
   const health = fs.readFileSync(path.join(root, 'status/health.html'), 'utf8');
-  const cssName = health.match(/\/status\/(common\.v224-[0-9a-f]{12}\.css)/)[1];
-  const jsName = health.match(/\/status\/(common\.v224-[0-9a-f]{12}\.js)/)[1];
+  const cssName = health.match(/\/status\/(common\.v225-[0-9a-f]{12}\.css)/)[1];
+  const jsName = health.match(/\/status\/(common\.v225-[0-9a-f]{12}\.js)/)[1];
   const files = [cssName, jsName, ...DOCUMENTS].map((name) => {
     const bytes = fs.readFileSync(path.join(root, 'status', name));
     return { path: `status/${name}`, sha256: sha256(bytes) };
@@ -129,7 +129,7 @@ function buildManifest(root) {
   }));
   const identity = serviceIdentity();
   const manifest = {
-    code: 'V224_RELEASE_PACKAGE',
+    code: 'V225_RELEASE_PACKAGE',
     running: false,
     activationAuthorized: false,
     sourceCommit: git(root, ['rev-parse', 'HEAD']),

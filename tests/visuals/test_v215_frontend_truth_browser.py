@@ -245,8 +245,8 @@ class FrontendTruthBrowser(unittest.TestCase):
         )
         shared = [item for item in state["links"] if item["href"] and "common" in item["href"]]
         health = (ROOT / "status" / "health.html").read_text(encoding="utf-8")
-        css = re.search(r'href="(/status/common\.v224-[0-9a-f]{12}\.css)" data-dtp-shared-style="(v224)"', health)
-        script = re.search(r'src="(/status/common\.v224-[0-9a-f]{12}\.js)"', health)
+        css = re.search(r'href="(/status/common\.v225-[0-9a-f]{12}\.css)" data-dtp-shared-style="(v225)"', health)
+        script = re.search(r'src="(/status/common\.v225-[0-9a-f]{12}\.js)"', health)
         self.assertIsNotNone(css)
         self.assertIsNotNone(script)
         css_name = css.group(1).rsplit("/", 1)[1]

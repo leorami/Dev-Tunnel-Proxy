@@ -27,6 +27,9 @@ test('the release closure covers the API entrypoints and the route grounder', ()
   assert.equal(manifest.service.historicalRootCompose, 'not-a-launch-command');
   assert.deepEqual(manifest.service.ports, ['127.0.0.1:3001:3001', '127.0.0.1:3002:3002']);
   assert.equal(manifest.rollbackBaseline, 'served-v215-documents');
+  assert.match(manifest.staticAssets.jsName, /^common\.v225-[0-9a-f]{12}\.js$/);
+  assert.notEqual(manifest.staticAssets.jsName, 'common.v224-cbf04e5980fd.js');
+  assert.equal(manifest.staticAssets.files.some((file) => file.path === `status/${manifest.staticAssets.jsName}`), true);
   assert.equal(manifest.preimage.observed, false);
   const serialized = JSON.stringify(manifest);
   assert.doesNotMatch(serialized, /\/Users\/|\/opt\/v224-|PRIVATE_|docker\.sock/);

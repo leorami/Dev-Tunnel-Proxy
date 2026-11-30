@@ -33,6 +33,20 @@ def delivery_fixture():
             "localStatus": 200,
             "tunnelStatus": 200,
         },
+        {
+            "path": "/mcp-app/",
+            "sourceFile": "apps/mcp-app.conf",
+            "upstream": "http://mcp-app.invalid:3000",
+            "localStatus": 200,
+            "tunnelStatus": 200,
+        },
+        {
+            "path": "/mcp-app/mcp",
+            "sourceFile": "apps/mcp-app.conf",
+            "upstream": "http://mcp-app.invalid:3000",
+            "localError": "synthetic mcp reset",
+            "tunnelStatus": 200,
+        },
     ]
     return fixture
 
@@ -77,6 +91,19 @@ class DeliveryTruth(unittest.TestCase):
         dark = self.session.open("/status/status.html", 390, 844, "dark")
         dark.wait_for_selector(".app-card", timeout=8000)
         self._shot(dark, "SOURCE_RECONSTRUCTED_PREVIEW-v224-mixed-mobile-dark.png")
+
+    def test_required_mcp_transport_error_warns_and_keeps_diagnose(self):
+        page = self.session.open("/status/status.html", 1365, 900, "light")
+        page.wait_for_selector(".app-card", timeout=8000)
+        card = page.locator(".app-card", has_text="mcp app")
+        text = card.inner_text()
+        self.assertIn("Integration warning", text)
+        self.assertIn("Diagnose", text)
+        self.assertNotIn("Reported reachable", text)
+        self.assertNotIn("Reported server error", text)
+        self.assertNotIn("synthetic mcp reset", text)
+        card.locator("summary").click()
+        self.assertIn("transport problem", card.inner_text())
 
     def test_unsafe_route_has_no_open_anchor(self):
         page = self.session.open("/status/status.html", 1280, 900, "dark")
