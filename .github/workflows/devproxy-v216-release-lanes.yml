@@ -135,3 +135,73 @@ jobs:
           check-latest: true
       - name: Installer safety and recovery on hosted macOS
         run: node --test --test-timeout=180000 tests/security/v217-frontend-install-safety.test.cjs tests/security/v216-frontend-install.test.cjs
+
+  approved-applications-originals:
+    if: ${{ startsWith(github.head_ref, 'evidence/devproxy-approved-applications-') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: '0076fae85771a25196a00491a21c8441f523ea7e'
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install existing intercepted-browser test runner
+        run: |
+          python -m pip install 'playwright==1.56.0'
+          python -m playwright install --with-deps chromium
+      - name: Verify and capture exact committed public-safe synthetic Applications
+        env:
+          CANDIDATE_SHA: '0076fae85771a25196a00491a21c8441f523ea7e'
+          V224_CAPTURE_DIR: ${{ runner.temp }}/approved-applications-test-captures
+        run: |
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          python -m unittest tests.visuals.test_v224_delivery_truth_browser
+          python - <<'PY'
+          import hashlib,json,os,struct,subprocess
+          from pathlib import Path
+          from playwright.sync_api import sync_playwright
+          from tests.visuals.status_browser_harness import StatusBrowser
+          from tests.visuals.test_v224_delivery_truth_browser import delivery_fixture
+          source=os.environ["CANDIDATE_SHA"]
+          assert subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()==source
+          out=Path(os.environ["RUNNER_TEMP"])/"approved-applications-originals"
+          out.mkdir()
+          frames=[]
+          with sync_playwright() as p:
+              browser=p.chromium.launch(headless=True)
+              for theme,width,height,state in [
+                  ("light",1365,900,"desktop"),
+                  ("dark",1365,900,"desktop"),
+                  ("light",390,844,"mobile"),
+                  ("dark",390,844,"mobile"),
+                  ("light",320,640,"compact"),
+              ]:
+                  session=StatusBrowser(Path.cwd(),browser,delivery_fixture())
+                  page=session.open("/status/status.html",width,height,theme)
+                  page.wait_for_selector(".app-card",timeout=8000)
+                  assert "Reported server error" in page.locator(".app-card").first.inner_text()
+                  assert "not live health" in page.locator("#applicationEvidence").inner_text()
+                  if width<600:
+                      page.locator("#appsCard .card-title").first.scroll_into_view_if_needed()
+                  assert page.evaluate("document.documentElement.scrollWidth")<=width
+                  name=f"applications-{state}-{theme}.png"
+                  raw=page.screenshot(path=str(out/name),full_page=False)
+                  assert struct.unpack(">II",raw[16:24])==(width,height)
+                  assert not session.non_get() and not session.external()
+                  frames.append({"file":name,"kind":"ACTUAL_BROWSER_SYNTHETIC","state":state,"theme":theme,"viewport":{"width":width,"height":height},"width":width,"height":height,"sha256":hashlib.sha256(raw).hexdigest()})
+                  session.close_page()
+              browser.close()
+          manifest={"syntheticOnly":True,"classification":"synthetic_no_owner_data","product":"Dev Tunnel Proxy","repository":"leorami/Dev-Tunnel-Proxy","testedSourceSha":source,"servedSha":source,"captureKind":"intercepted fixture; not canonical live runtime","frames":frames}
+          (out/"MANIFEST.json").write_text(json.dumps(manifest,indent=2)+"\n")
+          print(json.dumps(manifest))
+          PY
+      - name: Upload original synthetic screenshots and manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: devproxy-approved-applications-0076fae85771
+          path: ${{ runner.temp }}/approved-applications-originals/
+          if-no-files-found: error
+          retention-days: 7
