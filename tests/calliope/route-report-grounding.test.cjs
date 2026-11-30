@@ -82,3 +82,17 @@ test('application overview uses the same identity projection as Status and separ
  const detail=groundRouteQuestion({query:'What about /.well-known/oauth-authorization-server/alpha?',report:r,now:NOW});
  assert.equal(detail.ok,true);assert.match(detail.answer,/localhost: 404/);
 });
+
+test('explicit absent route is distinguished from unavailable readings and unrelated documentation',()=>{
+ const out=groundRouteQuestion({query:'Is /absent-app/ healthy?',report:report(),now:NOW});
+ assert.equal(out.ok,true);assert.equal(out.mode,'local_route_report');
+ assert.match(out.answer,/not present in (?:the |this )?route report/i);
+ assert.match(out.answer,/not proof/i);assert.match(out.answer,/not live/i);
+ assert.equal(out.liveAttested,false);assert.doesNotMatch(out.answer,/503|404/);
+});
+test('a mixed explicit question does not silently drop the route absent from the scan',()=>{
+ const out=groundRouteQuestion({query:'Compare /sample-app/ and /absent-app/',report:report(),now:NOW});
+ assert.equal(out.ok,true);assert.match(out.answer,/localhost: 503/);
+ assert.match(out.answer,/absent-app/);assert.match(out.answer,/not present in (?:the |this )?route report/i);
+ assert.equal(out.liveAttested,false);
+});
