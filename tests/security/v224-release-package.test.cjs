@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {
-  sha256, closureFiles, buildManifest, stagePackage, assertStageTarget, assertIsolated,
+  sha256, closureFiles, buildManifest, stagePackage, assertStageTarget, assertIsolated, bindImmediatePreimage,
 } = require('../../scripts/v224-release-package.cjs');
 
 const ROOT = path.resolve(__dirname, '../..');
@@ -26,7 +26,7 @@ test('the release closure covers the API entrypoints and the route grounder', ()
   assert.equal(manifest.service.appMountReadOnly, true);
   assert.equal(manifest.service.historicalRootCompose, 'not-a-launch-command');
   assert.deepEqual(manifest.service.ports, ['127.0.0.1:3001:3001', '127.0.0.1:3002:3002']);
-  assert.equal(manifest.rollbackBaseline, 'served-v215-documents');
+  assert.equal(manifest.rollbackBaseline, 'observed-immediate-preimage-required');
   assert.match(manifest.staticAssets.jsName, /^common\.v225-[0-9a-f]{12}\.js$/);
   assert.notEqual(manifest.staticAssets.jsName, 'common.v224-cbf04e5980fd.js');
   assert.equal(manifest.staticAssets.files.some((file) => file.path === `status/${manifest.staticAssets.jsName}`), true);
@@ -104,4 +104,56 @@ test('a stage with nonprivate permissions is rejected before writing', () => {
     assert.throws(() => stagePackage(ROOT, stage), /private|0700/);
     assert.deepEqual(fs.readdirSync(stage), []);
   } finally { fs.rmSync(stage, { recursive: true, force: true }); }
+});
+
+const CURRENT_DOCS = [
+  'README.md', 'docs/ARCHITECTURE.md', 'docs/API.md', 'docs/CALLIOPE_ASSISTANT.md',
+  'docs/CONFIGURATION.md', 'docs/PRODUCTION_MODE.md', 'docs/USER_GUIDE.md',
+  'docs/TROUBLESHOOTING_NEXTJS_BASEPATH.md',
+];
+
+test('V229: all eight actual reviewed Ask documents are source-bound and privately staged, not an unbound manual overlay', () => {
+  const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'v229-docs-'));
+  try {
+    const { manifest } = stagePackage(ROOT, stage);
+    assert.deepEqual(manifest.reviewedDocs.map(x => x.path), CURRENT_DOCS);
+    for (const row of manifest.reviewedDocs) {
+      const staged = fs.readFileSync(path.join(stage, 'api-source', row.path));
+      assert.deepEqual(staged, fs.readFileSync(path.join(ROOT, row.path)));
+      assert.equal(sha256(staged), row.sha256);
+      assert.equal(fs.statSync(path.join(stage, 'api-source', row.path)).mode & 0o777, 0o600);
+    }
+    assert.equal(manifest.preimage.observed, false);
+    assert.equal(manifest.activationAuthorized, false);
+  } finally { fs.rmSync(stage, { recursive: true, force: true }); }
+});
+
+test('V229: dirty source bytes cannot be described as the Git source commit', t => {
+  const actual = fs.readFileSync;
+  t.mock.method(fs, 'readFileSync', (file, ...args) => {
+    const result = actual(file, ...args);
+    if (typeof file === 'string' && file === path.join(ROOT, 'docs/API.md')) {
+      return Buffer.isBuffer(result) ? Buffer.concat([result, Buffer.from('\nfixture drift')]) : result + '\nfixture drift';
+    }
+    return result;
+  });
+  assert.throws(() => buildManifest(ROOT), /source drift|source identity|reviewed doc/i);
+});
+
+test('V229: rollback must restore the immediately observed running API, never an older retained generation', () => {
+  const current = { containerId: 'a'.repeat(64), imageId: 'sha256:'+'b'.repeat(64), sourceSha256: 'c'.repeat(64), ipAddress: '172.18.0.6' };
+  const older = { ...current, containerId: 'd'.repeat(64), sourceSha256: 'e'.repeat(64) };
+  const digest = 'f'.repeat(64);
+  const args = { manifestDigest:digest, observedCurrent:current, rollbackTarget:{...current}, historicalRetainedIds:[older.containerId] };
+  const ok = bindImmediatePreimage(args);
+  assert.equal(ok.ok, true);
+  assert.equal(ok.rollbackContainerId, current.containerId);
+  assert.equal(ok.productionChangeAuthorized, false);
+  assert.equal(bindImmediatePreimage({...args,rollbackTarget:older}).ok,false);
+  assert.equal(bindImmediatePreimage({...args,rollbackTarget:{...current,sourceSha256:'0'.repeat(64)}}).ok,false);
+  assert.equal(bindImmediatePreimage({...args,rollbackTarget:{...current,ipAddress:'172.18.0.7'}}).ok,false);
+  assert.equal(bindImmediatePreimage({...args,rollbackTarget:{...current,imageId:'sha256:'+'0'.repeat(64)}}).ok,false);
+  assert.equal(bindImmediatePreimage({...args,manifestDigest:'invalid'}).ok,false);
+  assert.equal(bindImmediatePreimage({...args,historicalRetainedIds:[current.containerId]}).ok,false);
+  assert.equal(bindImmediatePreimage({...args,observedCurrent:null}).ok,false);
 });
