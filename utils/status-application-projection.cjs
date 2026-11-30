@@ -75,6 +75,9 @@ function attentionOf(signals,details){
  // A successful reading on one target does not erase a transport failure on another.
  if(http&&transport)return 'mixed';
  if(!http)return 'unknown';
+ // A required MCP child that cannot be reached is an integration warning.
+ // It is not an application outage, and a 2xx on the primary does not hide it.
+ if(auxiliary.some(s=>s.kind==='transport_error'&&/(^|\/)mcp$/.test(key(s.route))))return 'warning';
  if(own.some(s=>s.kind==='http'&&s.status>=400))return 'reported';
  return 'ok-reported';
 }
