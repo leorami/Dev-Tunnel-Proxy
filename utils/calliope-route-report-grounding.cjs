@@ -97,6 +97,22 @@ function groundRouteQuestion({query,report,now=Date.now()}={}){
  const boundNote=omitted?' Partial result: '+omitted+' additional routes were not included in this answer.':'';
  const time=scanTime(report,now),label=scanLabel(time);
  const explicit=(query.match(/\/(?:\.well-known|[A-Za-z0-9_-]+)(?:\/[A-Za-z0-9._~-]+)*\/?/g)||[]).filter(validRoute).map(normalizedRoute);
+ // An ordinary inventory request needs application identities, not merely error counts.
+ // Restrict the deterministic list intent so documentation/setup questions remain available.
+ const listIntent=/^(?:please\s+)?(?:list|show(?:\s+me)?|name)\s+(?:(?:all|the|my|known|registered|available)\s+)*(?:apps|applications|services)[.!?]*$/i.test(query.trim())||
+  /^(?:what|which)\s+(?:(?:my|the|known|registered|available)\s+)*(?:apps|applications|services)(?:\s+(?:do you know(?: about)?|are (?:in (?:the|this|my) (?:report|scan|inventory)|known|registered|available)|are there|do (?:i|we) have))?[.!?]*$/i.test(query.trim());
+ if(!explicit.length&&listIntent){
+  const inventory=projectApplicationCards(report,now);
+  if(!inventory.ok)return fail('ROUTE_REPORT_UNAVAILABLE');
+  const safe=inventory.cards.filter(c=>c.route==='/'||validRoute(c.route));
+  const coverage=inventory.partial?'Partial application inventory: '+inventory.cards.length+' applications represented; '+inventory.omitted+' additional routes not grouped. They are not absent.':inventory.cards.length+' known applications in the scan.';
+  const restricted=inventory.cards.length-safe.length;
+  const note=restricted?' '+restricted+' application routes cannot be safely displayed here; use the authenticated Status inventory.':'';
+  const names=safe.map(c=>c.name+' ('+c.route+')');
+  const answer=coverage+note+(names.length?'\n'+names.join('\n'):'')+'\n'+label+' No repair was performed.';
+  const evidence=[Object.freeze({id:'doc:route-scan-inventory',kind:'document',summary:coverage+note+' '+label})];
+  return finish(answer,evidence,safe.map(c=>Object.freeze({route:c.route,readings:Object.freeze(statuses(report,c.route,time).map(Object.freeze))})),time);
+ }
  const GENERIC=new Set(['status','health','healthy','app','apps','application','applications','service','services','route','routes','error','errors','down','unhealthy','failing','broken','issue','issues','api','oauth','mcp','ok','warn','err']);
  const wordsOf=text=>text.toLowerCase().match(/[a-z0-9]+/g)||[];
  const segWords=route=>(route.split('/')[1]||'').toLowerCase().split('-').filter(Boolean);
