@@ -56,12 +56,16 @@ test('unknown question, malformed report, and overlong input fail closed',()=>{
 test('fixed report reader rejects symlink and hardlink; never rewrites source',()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'calliope-route-fixture-'));
  try{
-  const file=path.join(dir,'routes.json'),body=JSON.stringify(report());
+  const reportDir=path.join(dir,'.artifacts','reports');fs.mkdirSync(reportDir,{recursive:true});
+  const file=path.join(reportDir,'scan-apps-latest.json'),body=JSON.stringify(report());
+  fs.writeFileSync(path.join(dir,'routes.json'),JSON.stringify({metadata:{},summary:{}}),{mode:0o600});
   fs.writeFileSync(file,body,{mode:0o600});
-  assert.equal(readRouteReport({root:dir}).ok,true);
+  const selected=readRouteReport({root:dir});assert.equal(selected.ok,true);assert.deepEqual(selected.report,report());
   assert.equal(fs.readFileSync(file,'utf8'),body);
   const other=path.join(dir,'other.json');fs.linkSync(file,other);
   assert.equal(readRouteReport({root:dir}).ok,false);fs.unlinkSync(file);fs.symlinkSync(other,file);
+  assert.equal(readRouteReport({root:dir}).ok,false);
+  fs.unlinkSync(file);fs.unlinkSync(other);fs.rmdirSync(reportDir);fs.symlinkSync(dir,reportDir);
   assert.equal(readRouteReport({root:dir}).ok,false);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
