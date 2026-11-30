@@ -8,9 +8,9 @@ const {answerFromLocalProjectDocs, validateLocalQuestion}=require('../../utils/r
 const BASE=()=>fs.mkdtempSync(path.join(os.tmpdir(),'devproxy-local-evidence-'));
 function makeDocs(){
  const root=BASE();fs.mkdirSync(path.join(root,'docs'),{recursive:true});
- fs.writeFileSync(path.join(root,'README.md'),'# Dev Proxy\n\nThe proxy uses nginx to route local applications.\n');
- fs.writeFileSync(path.join(root,'docs','ARCHITECTURE.md'),'# Route routing\n\nThe proxy config uses a signed private worker to reload nginx after review.\n\n## Sessions\n\nAdmin sessions must be authenticated for changes.\n');
- fs.writeFileSync(path.join(root,'docs','USER_GUIDE.md'),'# Self-healing\n\nCalliope can propose a redirect-loop fix for Next.js assets, and an owner must review before applying it.\n');
+ fs.writeFileSync(path.join(root,'README.md'),'<!-- calliope:current:start -->\n# Dev Proxy\n\nThe proxy uses nginx to route local applications.\n<!-- calliope:current:end -->\n');
+ fs.writeFileSync(path.join(root,'docs','ARCHITECTURE.md'),'<!-- calliope:current:start -->\n# Route routing\n\nThe proxy config uses a signed private worker to reload nginx after review.\n\n## Sessions\n\nAdmin sessions must be authenticated for changes.\n<!-- calliope:current:end -->\n');
+ fs.writeFileSync(path.join(root,'docs','USER_GUIDE.md'),'<!-- calliope:current:start -->\n# Self-healing\n\nCalliope can propose a redirect-loop fix for Next.js assets, and an owner must review before applying it.\n<!-- calliope:current:end -->\n');
  return root;
 }
 const done=(root)=>fs.rmSync(root,{recursive:true,force:true});
@@ -36,7 +36,7 @@ test('RED: world-writable docs and hard-linked aliases never become citations',(
  const root=makeDocs();try{fs.chmodSync(path.join(root,'docs','USER_GUIDE.md'),0o666);const external=path.join(root,'extra.md');fs.linkSync(path.join(root,'README.md'),external);const r=answerFromLocalProjectDocs({root,query:'Calliope self-healing nginx local apps?'});assert.equal(r.sources.includes('docs/USER_GUIDE.md'),false);assert.equal(r.sources.includes('README.md'),false);}finally{done(root);}
 });
 test('RED: bounded output and no file-list disclosure for oversized docs',()=>{
- const root=makeDocs();try{fs.writeFileSync(path.join(root,'docs','USER_GUIDE.md'),'self-healing '.repeat(50000));const r=answerFromLocalProjectDocs({root,query:'self-healing'});assert.ok(r.answer.length<1900,JSON.stringify(r).slice(0,100));assert.equal(r.sources.includes('docs/USER_GUIDE.md'),false);}finally{done(root);}
+ const root=makeDocs();try{fs.writeFileSync(path.join(root,'docs','USER_GUIDE.md'),'<!-- calliope:current:start -->\n'+'self-healing '.repeat(50000)+'\n<!-- calliope:current:end -->\n');const r=answerFromLocalProjectDocs({root,query:'self-healing'});assert.ok(r.answer.length<1900,JSON.stringify(r).slice(0,100));assert.equal(r.sources.includes('docs/USER_GUIDE.md'),false);}finally{done(root);}
 });
 test('RED: reject overlong/control-char/malformed query and untrusted maxDocs',()=>{
  assert.equal(validateLocalQuestion('a'.repeat(1500)).ok,false);assert.equal(validateLocalQuestion('a\r\nb').ok,false);assert.equal(validateLocalQuestion('').ok,false);

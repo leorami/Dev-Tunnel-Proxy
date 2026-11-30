@@ -1,5 +1,18 @@
 # Troubleshooting Next.js Apps with basePath
 
+## Current secure-mode guidance
+
+<!-- calliope:current:start -->
+
+For a Next.js application behind a path prefix, compare the app's configured basePath and asset URLs with the approved reverse-proxy route. A local response and a tunnel error are distinct observations. A 503 or redirect can have several causes; neither one alone proves a rewrite error or application outage.
+
+Use existing authenticated Status evidence and a read-only Diagnose observation to narrow the problem. A verified redirect-loop diagnosis requires appropriate browser and redirect evidence. Any configuration repair must be separately reviewed, authorized, and verified; the current Ask and Diagnose paths do not perform it.
+
+<!-- calliope:current:end -->
+
+> **Historical reference:** The original guide below is retained for design and implementation history. Its examples, commands and autonomous-repair descriptions are not current secure-mode authority. Consult the current guidance and actual runtime evidence before operating the proxy.
+
+
 ## Issue: Public ngrok URL returns 503 JSON; localhost app port works
 
 ### Symptoms

@@ -1,5 +1,18 @@
 # API Reference
 
+## Current secure-mode guidance
+
+<!-- calliope:current:start -->
+
+Secure management API calls require an authenticated owner session and the configured trusted Origin for protected writes. The existing POST /devproxy/api/ai/ask accepts a bounded query and optional read-only model consent, not arbitrary URLs, credentials, repair instructions, or host action authority. An Ask response distinguishes local route report, local documentation, reviewed capability explanation, or separately consented local model interpretation.
+
+The existing POST /devproxy/api/ai/audit is an authenticated, bounded fixed-host HTTP HEAD observation. It does not follow redirects or apply repairs. The public health endpoint is intentionally minimal and is not proof of the health of all private applications.
+
+<!-- calliope:current:end -->
+
+> **Historical reference:** The original guide below is retained for design and implementation history. Its examples, commands and autonomous-repair descriptions are not current secure-mode authority. Consult the current guidance and actual runtime evidence before operating the proxy.
+
+
 **Last Updated**: December 2025  
 **Version**: 1.0
 

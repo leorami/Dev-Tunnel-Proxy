@@ -59,6 +59,22 @@ function safeFile(root,relative){
   }finally{fs.closeSync(fd);}
  }catch{return null;}
 }
+// The fixed allowlist is necessary but not sufficient: those documents contain
+// historical examples of capabilities the secure runtime does not provide.
+// Only one explicitly reviewed current section per document is eligible.
+// Missing, duplicate, or malformed markers fail closed, including legacy prose.
+function currentKnowledge(markdown){
+ const lines=markdown.replace(/\r/g,'').split('\n');
+ const start='<!-- calliope:current:start -->',end='<!-- calliope:current:end -->';
+ const starts=[],ends=[];
+ for(let i=0;i<lines.length;i++){
+  if(lines[i].trim()===start)starts.push(i);
+  if(lines[i].trim()===end)ends.push(i);
+ }
+ if(starts.length!==1||ends.length!==1||starts[0]>=ends[0])return null;
+ const body=lines.slice(starts[0]+1,ends[0]).join('\n').trim();
+ return body.length?body:null;
+}
 function segmentsFromDoc(markdown){
  // Search paragraphs rather than copying entire documentation; no source writing.
  return markdown.replace(/\r/g,'').split(/\n\s*\n/g).map(x=>x.replace(/\s+/g,' ').trim()).filter(x=>x.length>20&&x.length<5000).slice(0,160);
@@ -78,8 +94,10 @@ function answerFromLocalProjectDocs({root,query,maxDocs=3}={}){
  for(const rel of DOCS){
   const markdown=safeFile(root,rel);
   if(markdown===null)continue;
+  const current=currentKnowledge(markdown);
+  if(current===null)continue;
   readable++;
-  for(const paragraph of segmentsFromDoc(markdown)){
+  for(const paragraph of segmentsFromDoc(current)){
    const hits=score(paragraph,t);
    if(hits===0)continue;
    findings.push({rel,text:paragraph,hits});

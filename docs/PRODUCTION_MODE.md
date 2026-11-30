@@ -1,5 +1,18 @@
 # Production Mode & Performance Optimization Guide
 
+## Current secure-mode guidance
+
+<!-- calliope:current:start -->
+
+Production release qualification requires exact source and loaded runtime identity, applicable full tests, a single canonical app, actual authenticated owner journeys and a verified reversible inverse. A synthetic browser test, source-only commit or successful build does not establish installed runtime or visual acceptance.
+
+Preserve the existing nonroot user, read-only root and source mounts, no-new-privileges, network boundaries, persisted data, and trusted origins during release. Use the approved management path and current inspected configuration, not an unchecked historical Compose command.
+
+<!-- calliope:current:end -->
+
+> **Historical reference:** The original guide below is retained for design and implementation history. Its examples, commands and autonomous-repair descriptions are not current secure-mode authority. Consult the current guidance and actual runtime evidence before operating the proxy.
+
+
 **Last Updated:** January 7, 2026  
 **Status:** Source configuration documented; actual installed mode must be verified before any rollout
 
