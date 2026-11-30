@@ -1,0 +1,67 @@
+'use strict';
+// Public synthetic fixtures only. No owner data, provider, listener, or external request.
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const os=require('node:os');
+const {groundRouteQuestion,readRouteReport}=require('../../utils/calliope-route-report-grounding.cjs');
+const {buildGroundedReadOnlyMessages}=require('../../utils/calliope-grounded-local-turn.cjs');
+const NOW=Date.parse('2026-01-02T12:00:00Z');
+function report(){return {
+ generatedAt:'2026-01-02T11:59:00Z',
+ metadata:{'/sample-app/':{sourceFile:'/private/fixture.conf',upstream:'PRIVATE_UPSTREAM'},'/sample-app-extra/':{},'/other/':{},'/sample-app/api/':{}},
+ summary:{localhost:{'/sample-app/':{status:503,body:'PRIVATE_BODY'},'/other/':{status:200},'/sample-app/api/':{status:200}},ngrok:{'/sample-app/':{status:503},'/sample-app-extra/':{status:404}},'private-target':{'/sample-app/':{status:200}}},
+ ngrok:'https://private.invalid',secret:'PRIVATE_SECRET'
+};}
+test('known app is grounded in the same historical report shape as the Status card',()=>{
+ const out=groundRouteQuestion({query:'How is sample-app doing?',report:report(),now:NOW});
+ assert.equal(out.ok,true);assert.equal(out.usedAI,false);
+ assert.match(out.answer,/sample-app/);assert.match(out.answer,/localhost: 503/);assert.match(out.answer,/ngrok: 503/);
+ assert.match(out.answer,/2026-01-02T11:59:00/);assert.match(out.answer,/not live/i);
+ assert.match(out.answer,/cause.*not established/i);assert.doesNotMatch(out.answer,/sample-app-extra/);
+ assert.equal(out.healingPerformed,false);assert.equal(out.liveAttested,false);
+ assert.equal(out.networkTransferAuthorized,false);
+ const context=buildGroundedReadOnlyMessages({query:'How is sample-app doing?',evidence:out.evidence});
+ assert.equal(context.ok,true);
+ assert.doesNotMatch(JSON.stringify(out),/PRIVATE_|private\.invalid|private-target|\/private\/fixture/);
+});
+test('explicit child route uses its own readings, not the parent or prefix neighbor',()=>{
+ const out=groundRouteQuestion({query:'Status of /sample-app/api/?',report:report(),now:NOW});
+ assert.equal(out.ok,true);assert.match(out.answer,/localhost: 200/);assert.doesNotMatch(out.answer,/503/);
+});
+test('stale and future-dated reports cannot masquerade as live observations',()=>{
+ let r=report();r.generatedAt='2025-12-01T00:00:00Z';
+ const old=groundRouteQuestion({query:'Is sample-app up?',report:r,now:NOW});
+ assert.match(old.answer,/stale/i);assert.equal(old.liveAttested,false);
+ r.generatedAt='2027-01-01T00:00:00Z';
+ const future=groundRouteQuestion({query:'Is sample-app up?',report:r,now:NOW});
+ assert.match(future.answer,/time.*unknown/i);assert.doesNotMatch(future.answer,/503/);
+});
+test('known route without usable status is not a claim of health or an unknown app',()=>{
+ const r=report();r.summary={localhost:{'/sample-app/':{status:'503'}},ngrok:{'/sample-app/':{status:999}}};
+ const out=groundRouteQuestion({query:'Is /sample-app/ healthy?',report:r,now:NOW});
+ assert.equal(out.ok,true);assert.match(out.answer,/no usable/i);assert.doesNotMatch(out.answer,/503|999/);
+});
+test('overview distinguishes reported server errors, HTTP 4xx and unmeasured targets',()=>{
+ const out=groundRouteQuestion({query:'Which routes are reporting errors?',report:report(),now:NOW});
+ assert.equal(out.ok,true);assert.match(out.answer,/5xx/);assert.match(out.answer,/4xx/);
+ assert.match(out.answer,/2/);assert.match(out.answer,/not live/i);assert.equal(out.liveAttested,false);
+});
+test('unknown question, malformed report, and overlong input fail closed',()=>{
+ assert.equal(groundRouteQuestion({query:'Tell me about apples',report:report(),now:NOW}).ok,false);
+ assert.equal(groundRouteQuestion({query:'sample-app',report:{summary:{}},now:NOW}).ok,false);
+ assert.equal(groundRouteQuestion({query:'x'.repeat(513),report:report(),now:NOW}).ok,false);
+});
+test('fixed report reader rejects symlink and hardlink; never rewrites source',()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'calliope-route-fixture-'));
+ try{
+  const file=path.join(dir,'routes.json'),body=JSON.stringify(report());
+  fs.writeFileSync(file,body,{mode:0o600});
+  assert.equal(readRouteReport({root:dir}).ok,true);
+  assert.equal(fs.readFileSync(file,'utf8'),body);
+  const other=path.join(dir,'other.json');fs.linkSync(file,other);
+  assert.equal(readRouteReport({root:dir}).ok,false);fs.unlinkSync(file);fs.symlinkSync(other,file);
+  assert.equal(readRouteReport({root:dir}).ok,false);
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
