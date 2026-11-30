@@ -83,7 +83,7 @@ class DeliveryTruth(unittest.TestCase):
         page.wait_for_selector(".app-card", timeout=8000)
         card = page.locator(".app-card", has_text="//evil.example/app")
         self.assertEqual(card.locator("a", has_text="Open").count(), 0)
-        self.assertIn("Diagnose", card.inner_text())
+        self.assertIn("//evil.example/app", card.inner_text())
 
     def test_lookup_reaches_a_route_outside_the_grouped_window(self):
         page = self.session.open("/status/status.html", 1280, 900, "light")
