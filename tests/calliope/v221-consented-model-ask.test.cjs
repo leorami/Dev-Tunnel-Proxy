@@ -149,10 +149,12 @@ test('consented authenticated Ask prefers a verified local model, then explain, 
     const disabled = await request('POST', '/devproxy/api/ai/ask', {query: Q_DOCS, readOnlyModelConsent: true}, session);
     assert.equal(disabled.body.usedAI, false);
     assert.equal(disabled.body.mode, 'local_documentation');
+    assert.deepEqual(disabled.body.localModel, {requested: true, outcome: 'not_enabled'});
     process.env.DEVPROXY_CALLIOPE_LOCAL_MODEL = '1';
     const plain = await request('POST', '/devproxy/api/ai/ask', {query: Q_DOCS}, session);
     assert.equal(plain.body.usedAI, false);
     assert.equal(plain.body.mode, 'local_documentation');
+    assert.deepEqual(plain.body.localModel, {requested: false, outcome: 'not_enabled'});
     assert.match(plain.body.answer, /zephyr/i);
     const again = await request('POST', '/devproxy/api/ai/ask', {query: Q_DOCS}, session);
     assert.equal(again.body.answer, plain.body.answer);
@@ -169,6 +171,9 @@ test('consented authenticated Ask prefers a verified local model, then explain, 
     assert.equal(consented.body.ok, true);
     assert.equal(consented.body.usedAI, true);
     assert.equal(consented.body.mode, 'local_model_readonly');
+    assert.deepEqual(consented.body.localModel, {requested: true, outcome: 'used'});
+    assert.equal(JSON.stringify(consented.body.localModel).includes('11434'), false);
+    assert.equal(JSON.stringify(consented.body.localModel).includes('qwen'), false);
     assert.match(consented.body.answer, /cannot repair or mutate/);
     for (const flag of FLAGS) assert.equal(consented.body[flag], false, flag);
     const template = explainLocalCalliopeCapability(Q_REPAIR);
@@ -183,6 +188,7 @@ test('consented authenticated Ask prefers a verified local model, then explain, 
     assert.equal(modelCalls, 1);
     assert.equal(fallen.body.usedAI, false);
     assert.equal(fallen.body.mode, template.mode);
+    assert.deepEqual(fallen.body.localModel, {requested: true, outcome: 'unavailable'});
     assert.equal(fallen.body.answer, template.answer);
     for (const flag of FLAGS) assert.equal(fallen.body[flag], false, flag);
     completeImpl = async () => JSON.stringify({
@@ -211,6 +217,11 @@ test('consented authenticated Ask prefers a verified local model, then explain, 
     }, session);
     assert.equal(grounded.body.usedAI, true);
     assert.equal(grounded.body.mode, 'local_model_readonly');
+    const health = await request('GET', '/devproxy/api/ai/health', undefined, session);
+    assert.equal(health.body.mode, 'local_documentation');
+    assert.equal(Object.hasOwn(health.body, 'localModel'), false);
+    const config = await request('GET', '/config');
+    assert.equal(Object.hasOwn(config.body, 'localModel'), false);
     await request('POST', '/admin/logout', undefined, session);
     completeImpl = async ({messages}) => {
       const data = JSON.parse(messages[1].content);

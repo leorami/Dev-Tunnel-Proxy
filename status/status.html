@@ -566,6 +566,11 @@
       .card-title{font-family:var(--font-display);letter-spacing:.01em}
       .ai-send-btn{background:linear-gradient(180deg,var(--pacific),color-mix(in srgb,var(--pacific) 70%, #0b1220));border-color:color-mix(in srgb,var(--sea-glass) 55%, var(--pacific));color:#041018}
       .ai-send-btn:focus-visible,.btn:focus-visible,.icon-btn:focus-visible,textarea:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--sea-glass);outline-offset:2px}
+      .ai-consent{display:flex;flex-direction:column;gap:4px;margin:0 0 8px}
+      .ai-consent-choice{display:flex;gap:8px;align-items:flex-start;font-size:13px;line-height:1.35;min-height:44px}
+      .ai-consent-choice input{width:1.1rem;height:1.1rem;margin-top:2px;flex:0 0 auto}
+      .ai-consent-note,.ai-attribution{margin:0;color:var(--muted);font-size:12px;line-height:1.35}
+      .ai-attribution{margin-top:6px}
       .ai-ask-programmatic{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important}
       details.settings-disclosure{padding:0}
       details.settings-disclosure>summary{list-style:none;cursor:pointer;padding:16px;border-radius:12px}
@@ -581,9 +586,9 @@
         *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
       }
     </style>
-    <link rel="stylesheet" href="/status/common.v215-42c0928ec30a.css" data-dtp-shared-style="v215" />
+    <link rel="stylesheet" href="/status/common.v222-24eeab798cad.css" data-dtp-shared-style="v222" />
     <script src="/status/config.js"></script>
-    <script src="/status/common.v215-dfd52e64df59.js"></script>
+    <script src="/status/common.v222-4ee198ef1ead.js"></script>
   </head>
   <body data-page="status">
     <script>window.addEventListener('DOMContentLoaded', function(){ try{ window.DTP && DTP.attachHeader && DTP.attachHeader('status'); }catch{} try{ window.DTP && DTP.initTheme && DTP.initTheme(); }catch{} });</script>
@@ -665,6 +670,13 @@
                 <button type="button" class="ai-send-btn" id="aiSendBtn" title="Send" aria-label="Send">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2L11 13"></path><path d="M22 2L15 22L11 13L2 9L22 2Z"></path></svg>
                 </button>
+              </div>
+              <div class="ai-consent">
+                <label class="ai-consent-choice" for="aiLocalModelConsent">
+                  <input type="checkbox" id="aiLocalModelConsent" aria-describedby="aiLocalModelDisclosure">
+                  Use local AI for this question (read-only)
+                </label>
+                <p class="ai-consent-note" id="aiLocalModelDisclosure">This question, limited same-session context, and selected local evidence are sent to the local model configured on this proxy host. That is local processing, not zero transfer, and it cannot heal.</p>
               </div>
               <div class="ai-actions">
                 <button class="btn" id="aiCopyBtn" title="Copy conversation to clipboard">Copy</button>
@@ -4475,10 +4487,29 @@ docker exec dev-proxy nginx -t && docker exec dev-proxy nginx -s reload`;
           return lines.join('\n');
         }
 
+        function calliopeAskBody(query, requested){
+          const body = {query: query};
+          if (requested === true) body.readOnlyModelConsent = true;
+          return body;
+        }
+        function calliopeAttribution(result, requested){
+          let label = 'Unavailable';
+          if (result && result.httpOk !== false && result.ok !== false){
+            if (result.mode === 'local_model_readonly' && result.usedAI === true) label = 'Local AI (read-only)';
+            else if (result.mode === 'local_observation_limits' || result.mode === 'local_reviewed_heal_explain') label = 'Explanation';
+            else if (result.mode === 'local_documentation') label = 'Documentation';
+          }
+          if (requested === true && label !== 'Local AI (read-only)') label += ' — local AI was not used';
+          return label;
+        }
+
         async function onAsk(){
           if (activeAskSeq !== 0) return;
           const q = (queryEl.value||'').trim();
           if (!q) return;
+          const consentBox = document.getElementById('aiLocalModelConsent');
+          const localModelRequested = !!(consentBox && consentBox.checked);
+          if (consentBox) consentBox.checked = false;
           const sequence = ++nextAskSeq;
           activeAskSeq = sequence;
           activeAskAbort = new AbortController();
@@ -4492,9 +4523,10 @@ docker exec dev-proxy nginx -t && docker exec dev-proxy nginx -s reload`;
           queryEl.value = '';
           appendBubble('user', q);
           // Repair-intent follow-ups prefer the typed last observation over docs Ask.
-          if (isRepairIntentFollowUp(q)){
+          // A checked local-AI choice is the one case that asks the API instead.
+          if (!localModelRequested && isRepairIntentFollowUp(q)){
             if (lastVerifiedRouteObservation){
-              appendBubble('assistant', calliopeReplyForRepairFollowUp(lastVerifiedRouteObservation, q));
+              appendBubble('assistant', calliopeReplyForRepairFollowUp(lastVerifiedRouteObservation, q), {attribution:'Explanation'});
               activeAskSeq = 0;
               activeAskAbort = null;
               askBtn.disabled = false;
@@ -4504,7 +4536,7 @@ docker exec dev-proxy nginx -t && docker exec dev-proxy nginx -s reload`;
             }
             const secureBlock = recentSecureHealBlock();
             if (secureBlock){
-              appendBubble('assistant', secureHealBlockedReply(secureBlock, q));
+              appendBubble('assistant', secureHealBlockedReply(secureBlock, q), {attribution:'Explanation'});
               activeAskSeq = 0;
               activeAskAbort = null;
               askBtn.disabled = false;
@@ -4512,7 +4544,7 @@ docker exec dev-proxy nginx -t && docker exec dev-proxy nginx -s reload`;
               try{ if (sendBtn) sendBtn.disabled = false; }catch{}
               return;
             }
-            appendBubble('assistant', calliopeReplyForRepairFollowUp(null, q));
+            appendBubble('assistant', calliopeReplyForRepairFollowUp(null, q), {attribution:'Explanation'});
             activeAskSeq = 0;
             activeAskAbort = null;
             askBtn.disabled = false;
@@ -4525,24 +4557,28 @@ docker exec dev-proxy nginx -t && docker exec dev-proxy nginx -s reload`;
             const response = await fetch(window.DTP.config.apiPath('ai/ask'), {
               method:'POST', credentials:'include',
               headers:{'Content-Type':'application/json'},
-              body:JSON.stringify({query:q}),
+              body:JSON.stringify(calliopeAskBody(q, localModelRequested)),
               signal:controller.signal
             });
             if (activeAskSeq !== sequence || epoch !== chatEpoch) return;
-            if (!response.ok){
-              appendBubble('assistant', 'Local Ask is unavailable (HTTP ' + response.status + '). No action was taken.');
-              return;
-            }
             const data = await response.json().catch(()=>({ok:false}));
             if (activeAskSeq !== sequence || epoch !== chatEpoch) return;
+            const presentation = {
+              plain: !!(data && data.mode === 'local_model_readonly'),
+              attribution: calliopeAttribution(Object.assign({httpOk: response.ok}, data || {}), localModelRequested)
+            };
+            if (!response.ok){
+              appendBubble('assistant', 'Local Ask is unavailable (HTTP ' + response.status + '). No action was taken.', presentation);
+              return;
+            }
             if (data && data.ok && typeof data.answer==='string' && data.answer.trim()){
-              appendBubble('assistant', data.answer);
+              appendBubble('assistant', data.answer, presentation);
             } else {
-              appendBubble('assistant', 'No verified local answer was available. No action was taken.');
+              appendBubble('assistant', 'No verified local answer was available. No action was taken.', presentation);
             }
           }catch(error){
             if (activeAskSeq !== sequence || epoch !== chatEpoch || controller.signal.aborted) return;
-            appendBubble('assistant', 'Local Ask could not be reached. No action was taken.');
+            appendBubble('assistant', 'Local Ask could not be reached. No action was taken.', {attribution: calliopeAttribution({httpOk:false}, localModelRequested)});
           }finally{
             thinking.remove();
             if (activeAskSeq===sequence){
@@ -4578,7 +4614,7 @@ docker exec dev-proxy nginx -t && docker exec dev-proxy nginx -s reload`;
           reindexBtn.disabled = false; reindexBtn.textContent = 'Reindex';
         }
 
-        function appendBubble(who, text){
+        function appendBubble(who, text, presentation){
           const b = document.createElement('div');
           b.className = `bubble ${who}`;
           
@@ -4596,7 +4632,7 @@ docker exec dev-proxy nginx -t && docker exec dev-proxy nginx -s reload`;
           const contentEl = document.createElement('div');
           contentEl.className = 'bubble-content';
           
-          if (who === 'assistant'){
+          if (who === 'assistant' && !(presentation && presentation.plain === true)){
             try{
               const html = DOMPurify.sanitize(marked.parse(text || ''));
               contentEl.innerHTML = html;
@@ -4605,6 +4641,12 @@ docker exec dev-proxy nginx -t && docker exec dev-proxy nginx -s reload`;
             contentEl.textContent = text;
           }
           b.appendChild(contentEl);
+          if (presentation && presentation.attribution){
+            const note = document.createElement('div');
+            note.className = 'ai-attribution';
+            note.textContent = presentation.attribution;
+            b.appendChild(note);
+          }
           
           chatEl.appendChild(b);
           

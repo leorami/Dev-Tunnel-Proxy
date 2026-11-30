@@ -52,16 +52,25 @@ function createNonliveV8ApiHostCloseoutCandidate({
   directory:spoolDirectory,secret,now,
   nonce:()=>crypto.randomBytes(16).toString('hex')
  });
+ // The adapter's deadline can settle while this in-process host is still writing
+ // its private response. Tests must await the same promise before removing the dir.
+ const inProcessSpool=new Set();
  // Host processes each published ticket inside submit so tests stay in-process
  // without a second application/server (Origin single-canonical-app boundary).
  const spoolClient={
   submit:async(args)=>{
    const ticket=await client.submit(args);
-   await worker.processOne(ticket.requestId);
+   let work;
+   work=worker.processOne(ticket.requestId).finally(()=>inProcessSpool.delete(work));
+   inProcessSpool.add(work);
+   await work;
    return ticket;
   },
   readResult:client.readResult
  };
+ async function awaitInProcessSpoolDrain(){
+  while(inProcessSpool.size) await Promise.allSettled([...inProcessSpool]);
+ }
  const activation=createRouteActivationSpoolAdapter({
   approvedRoot:root,spoolClient,timeoutMs,pollMs
  });
@@ -76,6 +85,7 @@ function createNonliveV8ApiHostCloseoutCandidate({
   mutation,
   activation,
   worker,
+  awaitInProcessSpoolDrain,
   createCandidateManifest,
   createRouteActivationSpoolAdapter,
   createGuardedNonliveHostWorker,

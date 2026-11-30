@@ -29,7 +29,9 @@ test('local response contract matches existing chat UI and never claims healing 
  assert.match(src,/usedAI:false,healingPerformed:false,liveAttested:false/);
  const safeStart=src.indexOf("if(req.method==='POST'&&u.pathname===apiPath('ai/ask')&&inlineHostDockerUnavailable())");
  const safeEnd=src.indexOf('// RC2_SECURE_HTTP_AUDIT',safeStart);
- assert.match(src.slice(safeStart,safeEnd),/return send\(res,code,answer\)/);
+ assert.match(src.slice(safeStart,safeEnd),/return send\(res,code,\{...answer,localModel\}\)/);
+ assert.match(src.slice(safeStart,safeEnd),/outcome:'not_enabled'/);
+ assert.doesNotMatch(src.slice(safeStart,safeEnd),/healingPerformed:\s*true/);
 });
 
 test('secure ai/health advertises local_documentation without claiming OpenAI as the only Ask path',()=>{

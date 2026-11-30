@@ -31,7 +31,8 @@ test('status, health, and the shared shell still expose the current toggle and c
   const status = read('status/status.html');
   const health = read('status/health.html');
   const reports = read('status/reports.html');
-  const shared = read('status/common.v215-dfd52e64df59.js');
+  const jsName = reports.match(/common\.v\d+-[0-9a-f]{12}\.js/)[0];
+  const shared = read('status/' + jsName);
   for (const html of [status, health]) {
     assert.match(html, /id="calliopeOpen"/);
     assert.match(html, /aria-pressed="false"/);
@@ -40,7 +41,7 @@ test('status, health, and the shared shell still expose the current toggle and c
   assert.match(status, /ai-drawer collapsed/);
   assert.match(status, /id="aiHealingHistory"/);
   assert.match(status, /id="aiHealingStatus"/);
-  assert.match(reports, /common\.v215-dfd52e64df59\.js/);
+  assert.match(reports, /common\.v222-[0-9a-f]{12}\.js/);
   assert.match(shared, /id="calliopeOpen"/);
   assert.match(shared, /id="aiHealingStatus"/);
   assert.match(shared, /aria-pressed/);

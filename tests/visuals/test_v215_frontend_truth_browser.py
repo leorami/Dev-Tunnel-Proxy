@@ -4,7 +4,9 @@ Pages are served by Playwright interception only. No listener is started.
 """
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 import unittest
 from pathlib import Path
 
@@ -242,11 +244,20 @@ class FrontendTruthBrowser(unittest.TestCase):
             })"""
         )
         shared = [item for item in state["links"] if item["href"] and "common" in item["href"]]
+        health = (ROOT / "status" / "health.html").read_text(encoding="utf-8")
+        css = re.search(r'href="(/status/common\.v222-[0-9a-f]{12}\.css)" data-dtp-shared-style="(v222)"', health)
+        script = re.search(r'src="(/status/common\.v222-[0-9a-f]{12}\.js)"', health)
+        self.assertIsNotNone(css)
+        self.assertIsNotNone(script)
+        css_name = css.group(1).rsplit("/", 1)[1]
+        css_bytes = (ROOT / "status" / css_name).read_bytes()
+        self.assertTrue(css_name.endswith(hashlib.sha256(css_bytes).hexdigest()[:12] + ".css"))
         self.assertEqual(shared, [{
-            "href": "/status/common.v215-42c0928ec30a.css",
-            "marker": "v215",
+            "href": css.group(1),
+            "marker": css.group(2),
         }], state)
-        self.assertEqual(state["script"], "/status/common.v215-dfd52e64df59.js")
+        self.assertEqual(state["script"], script.group(1))
+        self.assertNotIn("/status/common.css", [item["href"] for item in state["links"]])
 
     def test_dashboard_header_is_its_own_in_the_browser(self):
         page = self.session.open("/dashboard/index.html", 1365, 900, "light", ready="dashboard")
