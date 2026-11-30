@@ -134,20 +134,23 @@ function readBoundedLocalQuestionBody(req){
    let data;
    try{data=JSON.parse(Buffer.concat(pieces).toString('utf8'));}
    catch{return finish({ok:false,code:'INVALID_LOCAL_CHAT_JSON'});}
-   // Existing Calliope UI sends {query}; optional maxDocs is for client
-   // callers that want fewer excerpts. No other caller-supplied options.
-   if(!data||typeof data!=='object'||Array.isArray(data)||
-      Object.getPrototypeOf(data)!==Object.prototype||
-      (Object.keys(data).length!==1&&Object.keys(data).length!==2)||
-      !Object.hasOwn(data,'query')||
-      (Object.keys(data).length===2&&!Object.hasOwn(data,'maxDocs')))
+   // Existing Calliope UI sends {query}. Optional maxDocs asks for fewer
+   // excerpts. Optional readOnlyModelConsent must be a real boolean and is
+   // not a URL, model name, root, or permission. Every other field is rejected.
+   const allowed=['query','maxDocs','readOnlyModelConsent'];
+   const keys=data&&typeof data==='object'&&!Array.isArray(data)&&
+     Object.getPrototypeOf(data)===Object.prototype?Object.keys(data):null;
+   if(!keys||keys.length<1||keys.length>3||keys.some(key=>!allowed.includes(key))||
+      !Object.hasOwn(data,'query'))
+    return finish({ok:false,code:'INVALID_LOCAL_CHAT_SCHEMA'});
+   if(Object.hasOwn(data,'readOnlyModelConsent')&&typeof data.readOnlyModelConsent!=='boolean')
     return finish({ok:false,code:'INVALID_LOCAL_CHAT_SCHEMA'});
    const maxDocs=Object.hasOwn(data,'maxDocs')?data.maxDocs:3;
    if(!Number.isSafeInteger(maxDocs)||maxDocs<1||maxDocs>MAX_DOCS)
     return finish({ok:false,code:'INVALID_LOCAL_CHAT_SCHEMA'});
    const valid=validateLocalQuestion(data.query);
    if(!valid.ok)return finish({ok:false,code:valid.code});
-   return finish({ok:true,query:valid.query,maxDocs});
+   return finish({ok:true,query:valid.query,maxDocs,readOnlyModelConsent:data.readOnlyModelConsent===true});
   }
   function onError(){finish({ok:false,code:'INVALID_LOCAL_CHAT_REQUEST'});}
   function onAbort(){finish({ok:false,code:'LOCAL_CHAT_REQUEST_ABORTED'});}
