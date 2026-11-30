@@ -1,4 +1,18 @@
-# Dev Tunnel Proxy — current operational state (2026-11-20)
+# Dev Tunnel Proxy — current operational state
+
+**Evidence cutoff: 2026-11-29.** This is source documentation on a reviewed integration candidate, not independent observation of the running owner application. Recheck actual lifecycle, source and runtime before any release claim.
+
+## Current evidence and priorities
+
+- **V218:** Engineer reported one approved reversible frontend delivery, three documents and two immutable versioned assets, with the old unversioned assets retained. CTO reconciled all five returned hashes to the accepted V217 source. No restart or protected merge. Actual served bytes and browser journeys are Engineer evidence; the six private original images remain inaccessible to CTO. Verified synthetic previews are not live pixel acceptance. See issue #271 comments 7243476405 and 7243608693.
+- **V219:** MCP remains dependent on Trajectory mounting and qualifying its canonical ingress, actual trusted transport and configured OAuth. No route candidate, new listener or deployment. See #271 comment 7245676572. Preserve Trajectory's own active assignment and the shared proxy.
+- **V220:** The selected single-file configuration bind cannot receive the already-tested eight-prefix security hardening through atomic host rename. Engineer reports a disposable fixture that retained the old inode and produced a stale-file-handle error. Existing source-only correction passed 12/12 relevant tests; actual exposure is not established. No live reload, blind overwrite or substitute runtime. See #271 comment 7267474245. Eventual managed delivery is a separate safe-window and explicit authority decision, not another preflight loop.
+- **Current source anchor:** V217 returned `00b613b97bfe0e01827e4d8bf9cfff68ee64a4b4`, draft #294; protected main `590bcf2a980b434f533ddacac43a24a777a933e7`. The tested candidate is not wholly deployed. Current source and separately prepared historic Calliope model-first proposals differ; do not claim the loaded API supports a source-only capability or infer current process identity from a file hash.
+- **Design direction:** [Project identity and experience](design/PROJECT_DESIGN_DIRECTION.md). Prioritize what is known, observation freshness and actionable choices, with progressively disclosed internals, consistent control placement and no false live-health claims.
+
+## Preserved historical context
+
+## Historical operational record (2026-11-20)
 
 **Status of this file:** source documentation on an isolated draft branch. It is **not** proof that the owner's live checkout, bind-mounted Status UI, or ChatGPT session has been updated. Recheck protected `main`, Engineer receipts, and the actual runtime before any release claim.
 
