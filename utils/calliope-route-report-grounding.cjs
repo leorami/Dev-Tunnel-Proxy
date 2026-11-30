@@ -8,6 +8,7 @@
  */
 const fs=require('node:fs');
 const path=require('node:path');
+const {projectApplicationCards}=require('./status-application-projection.cjs');
 const MAX_BYTES=4*1024*1024;
 const MAX_ROUTES=4096;
 const MAX_MATCHES=4;
@@ -102,6 +103,21 @@ function groundRouteQuestion({query,report,now=Date.now()}={}){
  }
  // Keep broad inventory summaries separate from unknown named applications.
  if(explicit.length||!/\b(?:routes?|apps?|applications?|services?)\b/i.test(query)||!/\b(?:errors?|down|unhealthy|failing|broken|issues?|status|health)\b/i.test(query))return fail('NO_MATCHING_ROUTE_QUESTION');
+ // Application questions use the same ownership projection as the Status view.
+ // Do not mistake multiple failed endpoint readings for multiple down apps.
+ if(/\b(?:apps?|applications?|services?)\b/i.test(query)&&!/\broutes?\b/i.test(query)){
+  const inventory=projectApplicationCards(report);
+  if(!inventory.ok)return fail('ROUTE_REPORT_UNAVAILABLE');
+  const app5xx=inventory.cards.filter(c=>statuses(report,c.route,time).some(x=>x.status>=500));
+  const app4xx=inventory.cards.filter(c=>statuses(report,c.route,time).some(x=>x.status>=400&&x.status<500));
+  const unknown=inventory.cards.filter(c=>statuses(report,c.route,time).length===0);
+  const auxiliary=[...inventory.cards.flatMap(c=>c.details),...inventory.infrastructure];
+  const tech4xx=auxiliary.reduce((n,d)=>n+statuses(report,d.route,time).filter(x=>x.status>=400&&x.status<500).length,0);
+  const tech5xx=auxiliary.reduce((n,d)=>n+statuses(report,d.route,time).filter(x=>x.status>=500).length,0);
+  const text=inventory.cards.length+' known applications in the scan; '+app5xx.length+' reported application 5xx, '+app4xx.length+' application 4xx, '+unknown.length+' without usable readings; '+tech4xx+' technical 4xx and '+tech5xx+' technical 5xx readings. Auxiliary errors are not proof of application downtime. '+label;
+  const examples=app5xx.slice(0,MAX_MATCHES).filter(c=>validRoute(c.route)).map(c=>c.route);
+  return finish(text+(examples.length?' Applications with reported 5xx: '+examples.join(', ')+'.':'')+' Cause is not established; no repair was performed.',[Object.freeze({id:'doc:route-scan-overview',kind:'document',summary:text})],[]);
+ }
  const totals={serverErrors:0,clientErrors:0,success:0,other:0,unmeasured:0};
  const examples=[];
  for(const route of routes){
