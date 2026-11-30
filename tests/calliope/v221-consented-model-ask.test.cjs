@@ -150,7 +150,37 @@ test('consented authenticated Ask prefers a verified local model, then explain, 
     assert.equal(disabled.body.usedAI, false);
     assert.equal(disabled.body.mode, 'local_documentation');
     assert.deepEqual(disabled.body.localModel, {requested: true, outcome: 'not_enabled'});
+    // V223: actual nginx report alias, not a fabricated ROOT/routes.json.
+    const reportDir=path.join(scratch,'.artifacts','reports');
+    fs.mkdirSync(reportDir);
+    const report={generatedAt:new Date().toISOString(),metadata:{'/fixture-app/':{sourceFile:'apps/fixture-app.conf'}},summary:{localhost:{'/fixture-app/':{status:503}},ngrok:{'/fixture-app/':{status:503}}}};
+    fs.writeFileSync(path.join(reportDir,'scan-apps-latest.json'),JSON.stringify(report),{mode:0o600});
+    const routeQuery='How is fixture-app doing?';
+    const named=await request('POST','/devproxy/api/ai/ask',{query:routeQuery},session);
+    assert.equal(named.code,200);
+    assert.equal(named.body.mode,'local_route_report');
+    assert.match(named.body.answer,/localhost: 503/);
+    assert.match(named.body.answer,/ngrok: 503/);
+    assert.match(named.body.answer,/not live/i);
+    assert.equal(named.body.usedAI,false);
+    assert.equal((await request('POST','/devproxy/api/ai/ask',{query:routeQuery},{origin})).code,401);
+    assert.equal((await request('POST','/devproxy/api/ai/ask',{query:routeQuery},{...session,origin:'https://untrusted.invalid'})).code,403);
     process.env.DEVPROXY_CALLIOPE_LOCAL_MODEL = '1';
+    completeImpl=async ({messages})=>{
+      const data=JSON.parse(messages[1].content);
+      assert.ok(data.evidence.some(e=>e.id==='doc:route-scan-1'&&e.summary.includes('localhost: 503')));
+      return GOOD;
+    };
+    const withModel=await request('POST','/devproxy/api/ai/ask',{query:routeQuery,readOnlyModelConsent:true},session);
+    assert.equal(withModel.body.usedAI,true);
+    assert.match(withModel.body.answer,/localhost: 503/);
+    assert.match(withModel.body.answer,/ngrok: 503/);
+    completeImpl=async()=>{throw Error('offline');};
+    const routeFallback=await request('POST','/devproxy/api/ai/ask',{query:routeQuery,readOnlyModelConsent:true},session);
+    assert.equal(routeFallback.body.mode,'local_route_report');
+    assert.equal(routeFallback.body.usedAI,false);
+    assert.match(routeFallback.body.answer,/ngrok: 503/);
+    completeImpl=async()=>GOOD;
     const plain = await request('POST', '/devproxy/api/ai/ask', {query: Q_DOCS}, session);
     assert.equal(plain.body.usedAI, false);
     assert.equal(plain.body.mode, 'local_documentation');
