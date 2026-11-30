@@ -75,3 +75,28 @@ test('unmarked, incomplete and ambiguous historical documents cannot become curr
   assert.doesNotMatch(JSON.stringify(out),/HISTORICAL_ONLY|repairs routes automatically/);
  }
 });
+
+test('generic explanations are not confused with a live operational incident',()=>{
+ for(const query of ['Why does nginx use a reverse proxy?','Why is TLS needed?','How is TLS configured?']){
+  assert.equal(groundRouteQuestion({query,report,now}).ok,false,query);
+ }
+});
+test('named app Ask preserves the same required integration warning as Status',()=>{
+ const r={generatedAt:report.generatedAt,metadata:{'/alpha/':{sourceFile:'apps/alpha.conf'},'/alpha/mcp':{sourceFile:'apps/alpha.conf'},'/beta/':{sourceFile:'apps/beta.conf'},'/beta/mcp':{sourceFile:'apps/beta.conf'}},summary:{
+  'local-proxy':{'/alpha/':{status:200},'/beta/':{status:200}},
+  ngrok:{'/alpha/mcp':{error:'PRIVATE_TRANSPORT_DETAIL'},'/beta/mcp':{status:503}}
+ }};
+ const projection=require('../../utils/status-application-projection.cjs').projectApplicationCards(r,now);
+ assert.equal(projection.cards.find(c=>c.route==='/alpha/').attention,'warning');
+ const out=groundRouteQuestion({query:'How is alpha doing?',report:r,now});
+ assert.equal(out.ok,true);
+ assert.match(out.answer,/local-proxy: 200/);
+ assert.match(out.answer,/integration warning/i);
+ assert.match(out.answer,/\/alpha\/mcp/);
+ assert.match(out.answer,/transport error/);
+ assert.match(out.answer,/not proof.*outage/i);
+ assert.doesNotMatch(JSON.stringify(out),/PRIVATE_TRANSPORT_DETAIL|\/beta\/mcp/);
+ assert.equal(out.healingPerformed,false);
+ const future=groundRouteQuestion({query:'How is alpha doing?',report:{...r,generatedAt:'2027-01-01T00:00:00Z'},now});
+ assert.doesNotMatch(future.answer,/transport error|integration warning|local-proxy: 200/);
+});
