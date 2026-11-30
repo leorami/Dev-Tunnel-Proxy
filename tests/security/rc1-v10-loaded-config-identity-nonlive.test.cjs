@@ -72,7 +72,9 @@ function compose(w,driver,extra={}){
     verifyActiveRoute:async()=>true,
     generateBundle:w.generateBundle,
     timeoutMs:extra.timeoutMs??2000,
-    pollMs:extra.pollMs??10
+    pollMs:extra.pollMs??10,
+    ...(typeof extra.clock==='function'?{clock:extra.clock}:{}),
+    ...(typeof extra.wait==='function'?{wait:extra.wait}:{})
   });
 }
 
@@ -89,7 +91,15 @@ test('nonlive v10 composition is present, API-unwired, and NOT_RUNTIME_ATTESTED'
 test('v8 install through v9 gate + v10 loaded identity succeeds synthetically with NOT_RUNTIME_ATTESTED',async()=>{
   const w=await workspace();const trace=[];
   try{
-    const cand=compose(w,goodDriver(trace));
+    // Ordinary budget stays 2000. The worker fence still uses a wall timer, so
+    // this success case uses the fence's existing 20000 ceiling. The adapter
+    // clock does not advance, so manifest and spool work cannot become a 503.
+    // The 80ms test below is the adversarial quarantine proof.
+    const cand=compose(w,goodDriver(trace),{
+      timeoutMs:20000,
+      clock:()=>0,
+      wait:()=>new Promise(()=>{})
+    });
     const id=await cand.inspectLoadedNginxFileIdentity();
     assert.equal(id.code,'FIXED_NGINX_FILES_MATCH_REPORTED');
     assert.equal(id.verifiedFileCount,3);

@@ -64,7 +64,9 @@ function trackedBytes(root, commit, rel) {
     if (!st.isDirectory() || st.isSymbolicLink()) throw new Error('source identity unavailable');
   }
   file = path.join(file,parts.at(-1));
-  const st = fs.lstatSync(file);
+  let st;
+  try { st = fs.lstatSync(file); }
+  catch { throw new Error('source identity unavailable'); }
   if (!st.isFile() || st.isSymbolicLink() || st.nlink !== 1 || (st.mode & 0o022) !== 0 || st.size > 16*1024*1024) throw new Error('source identity unavailable');
   const object = spawnSync('git', ['cat-file','blob',commit+':'+rel], {cwd:root,maxBuffer:16*1024*1024});
   if (object.status !== 0 || !Buffer.isBuffer(object.stdout)) throw new Error('source identity unavailable');

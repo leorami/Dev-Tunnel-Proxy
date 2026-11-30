@@ -17,7 +17,14 @@ const NONCE=/^[0-9a-f]{32,64}$/;
 const SUCCESS='RELOAD_AND_VERIFICATION_REPORTED';
 const REJECT='NGINX_VALIDATION_FAILED';
 const result=status=>Object.freeze({status,productionChangeAuthorized:false,liveAttested:false});
-const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+// The default wait is still a wall-clock timer. It is cancellable so a finished
+// task does not leave a late deadline rejection behind. Tests may inject wait.
+function pause(ms){
+ let timer;
+ const promise=new Promise(resolve=>{timer=setTimeout(resolve,ms);});
+ promise.cancel=()=>clearTimeout(timer);
+ return promise;
+}
 function validManifest(m){
  if(!m||typeof m!=='object'||m.protocol!==PROTOCOL||!HEX.test(m.candidateSha256||'')||
   !Array.isArray(m.parts)||m.parts.length!==CANDIDATE_PATHS.length)return false;
@@ -57,11 +64,14 @@ function createRouteActivationSpoolAdapter({approvedRoot,spoolClient,
   async function bounded(task){
    const remaining=timeoutMs-(clock()-started);
    if(!Number.isFinite(remaining)||remaining<=0)throw Error('HOST_DEADLINE_EXPIRED');
-   let timer;
-   return await Promise.race([
-    Promise.resolve().then(task),
-    new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('HOST_DEADLINE_EXPIRED')),remaining);})
-   ]).finally(()=>clearTimeout(timer));
+   const sleeper=wait(remaining);
+   const deadline=Promise.resolve(sleeper).then(()=>{throw Error('HOST_DEADLINE_EXPIRED');});
+   deadline.catch(()=>{});
+   try{
+    return await Promise.race([Promise.resolve().then(task),deadline]);
+   }finally{
+    if(sleeper&&typeof sleeper.cancel==='function')sleeper.cancel();
+   }
   }
   let candidate;
   try{candidate=await bounded(()=>checkedCandidate(expectedBundleSha256));}

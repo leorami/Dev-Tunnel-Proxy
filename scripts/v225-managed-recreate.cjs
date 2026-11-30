@@ -3,6 +3,7 @@
 // Plans the one V205-style stop/rename/recreate and the document inverse.
 // It does not start Docker. The hosted nginx lane calls rehearseIsolated().
 
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -94,6 +95,7 @@ function rehearseIsolated() {
   const preimage = `${network}-preimage`;
   const failed = `${network}-failed`;
   const proxy = `${network}-proxy`;
+  const historical = `${network}-historical`;
   const started = Date.now();
   try {
     docker(['network', 'create', '--subnet', '172.30.225.0/24', network]);
@@ -102,7 +104,19 @@ function rehearseIsolated() {
     fs.writeFileSync(path.join(root, 'proxy.conf'), proxyConf(api));
     startNginx(api, network, '172.30.225.10', path.join(root, 'api-a.conf'));
     startNginx(proxy, network, '172.30.225.2', path.join(root, 'proxy.conf'));
+    startNginx(historical, network, '172.30.225.12', path.join(root, 'api-a.conf'));
+    docker(['stop', historical]);
+    const historicalId = docker(['inspect', '-f', '{{.Id}}', historical]);
+    if (docker(['inspect', '-f', '{{.State.Status}}', historicalId]) !== 'exited') {
+      throw new Error('historical generation was not left stopped');
+    }
+    const sourceBytes = fs.readFileSync(path.join(root, 'api-a.conf'));
+    const sourceSha256 = crypto.createHash('sha256').update(sourceBytes).digest('hex');
+    const immediateId = docker(['inspect', '-f', '{{.Id}}', api]);
+    const imageId = docker(['inspect', '-f', '{{.Image}}', api]);
+    const sourceMode = fs.statSync(path.join(root, 'api-a.conf')).mode & 0o777;
     const before = address(api, network);
+    if (immediateId === historicalId) throw new Error('historical generation reused the running id');
     if (!waitFor(proxy, 'gen-a')) {
       const observed = fetchProxy(proxy);
       throw new Error(`forward listener did not serve the original (${observed.status} ${JSON.stringify(observed.body)}) ${diagnose(api)} ${diagnose(proxy)}`);
@@ -123,8 +137,41 @@ function rehearseIsolated() {
     const reloadMs = Date.now() - started;
     docker(['stop', api]);
     docker(['rename', api, failed]);
+    const failedId = docker(['inspect', '-f', '{{.Id}}', failed]);
+    docker(['rm', failedId]);
+    const removed = spawnSync('docker', ['inspect', '-f', '{{.Id}}', failedId], { encoding: 'utf8', timeout: 10000 });
+    if (removed.status === 0) throw new Error('failed candidate id was not removed');
     docker(['rename', preimage, api]);
     docker(['start', api]);
+    const restoredId = docker(['inspect', '-f', '{{.Id}}', api]);
+    if (restoredId !== immediateId) throw new Error('inverse started a different container');
+    if (docker(['inspect', '-f', '{{.State.Status}}', api]) !== 'running') throw new Error('restored generation is not running');
+    if (docker(['inspect', '-f', '{{.Id}} {{.State.Status}}', historicalId]) !== `${historicalId} exited`) {
+      throw new Error('historical generation was disturbed');
+    }
+    if (crypto.createHash('sha256').update(fs.readFileSync(path.join(root, 'api-a.conf'))).digest('hex') !== sourceSha256) {
+      throw new Error('restored source bytes changed');
+    }
+    if ((fs.statSync(path.join(root, 'api-a.conf')).mode & 0o777) !== sourceMode) throw new Error('restored source mode changed');
+    const { bindImmediatePreimage } = require('./v224-release-package.cjs');
+    const observed = { containerId: immediateId, imageId, sourceSha256, ipAddress: before };
+    const manifestDigest = crypto.createHash('sha256').update(`v229-fixture\n${immediateId}\n${sourceSha256}`).digest('hex');
+    const bound = bindImmediatePreimage({
+      manifestDigest,
+      observedCurrent: observed,
+      rollbackTarget: { ...observed },
+      historicalRetainedIds: [historicalId],
+    });
+    if (!bound.ok || bound.rollbackContainerId !== immediateId || bound.productionChangeAuthorized !== false || bound.liveAttested !== false) {
+      throw new Error('immediate preimage was not bound');
+    }
+    const older = bindImmediatePreimage({
+      manifestDigest,
+      observedCurrent: observed,
+      rollbackTarget: { ...observed, containerId: historicalId },
+      historicalRetainedIds: [historicalId],
+    });
+    if (older.ok || older.productionChangeAuthorized !== false) throw new Error('historical generation was accepted as the inverse');
     const restored = address(api, network);
     const back = routingDecision(after, restored);
     if (!back.reload) throw new Error('inverse address change was not classified');
@@ -145,11 +192,16 @@ function rehearseIsolated() {
       reloadCount: 2,
       proxyIdentityPreserved: true,
       documentInverse: true,
+      immediateRollbackId: immediateId,
+      historicalRetainedId: historicalId,
+      candidateRemoved: true,
+      previousGenerationRestored: true,
+      immediatePreimageBound: true,
       elapsedMs: Date.now() - started,
       reloadMs,
     });
   } finally {
-    for (const name of [api, preimage, failed, proxy]) {
+    for (const name of [api, preimage, failed, proxy, historical]) {
       spawnSync('docker', ['rm', '-f', name], { encoding: 'utf8', timeout: 20000 });
     }
     spawnSync('docker', ['network', 'rm', network], { encoding: 'utf8', timeout: 20000 });

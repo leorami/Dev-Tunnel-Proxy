@@ -87,7 +87,7 @@ async function seedClosedCandidatePair({approvedRoot,runtimeRoot,bundleText=CLOS
  */
 function createNonliveV10LoadedConfigIdentityCandidate({
   root,runtimeRoot,spoolDirectory,fenceDirectory,secret,driver,verifyActiveRoute,
-  generateBundle,now=Date.now,timeoutMs=12000,pollMs=20
+  generateBundle,now=Date.now,timeoutMs=12000,pollMs=20,clock,wait
 }={}){
   if(typeof root!=='string'||!path.isAbsolute(root)||
      typeof runtimeRoot!=='string'||!path.isAbsolute(runtimeRoot)||root===runtimeRoot||
@@ -120,7 +120,9 @@ function createNonliveV10LoadedConfigIdentityCandidate({
     generateBundle:syncingGenerateBundle,
     now,
     timeoutMs,
-    pollMs
+    pollMs,
+    ...(typeof clock==='function'?{clock}:{}),
+    ...(typeof wait==='function'?{wait}:{})
   });
   return Object.freeze({
     ...NONLIVE,

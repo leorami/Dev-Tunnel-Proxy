@@ -157,3 +157,111 @@ test('V229: rollback must restore the immediately observed running API, never an
   assert.equal(bindImmediatePreimage({...args,historicalRetainedIds:[current.containerId]}).ok,false);
   assert.equal(bindImmediatePreimage({...args,observedCurrent:null}).ok,false);
 });
+
+function rejectStat(rel, mutate) {
+  const actual = fs.lstatSync;
+  const target = path.join(ROOT, rel);
+  const mocked = test.mock.method(fs, 'lstatSync', (file, ...args) => {
+    const st = actual(file, ...args);
+    if (file !== target) return st;
+    return new Proxy(st, {
+      get(obj, prop, receiver) {
+        const replaced = mutate(obj, prop);
+        if (replaced !== undefined) return replaced;
+        const value = Reflect.get(obj, prop, receiver);
+        return typeof value === 'function' ? value.bind(obj) : value;
+      },
+    });
+  });
+  try {
+    assert.throws(() => buildManifest(ROOT), /source identity unavailable/);
+  } finally {
+    mocked.mock.restore();
+  }
+}
+
+test('V229: missing, linked, hard-linked or group-writable reviewed bytes are not a package', () => {
+  const actual = fs.lstatSync;
+  const missing = path.join(ROOT, 'docs/API.md');
+  const mocked = test.mock.method(fs, 'lstatSync', (file, ...args) => {
+    if (file === missing) {
+      const error = new Error('missing');
+      error.code = 'ENOENT';
+      throw error;
+    }
+    return actual(file, ...args);
+  });
+  try {
+    assert.throws(() => buildManifest(ROOT), /source identity unavailable/);
+  } finally {
+    mocked.mock.restore();
+  }
+  rejectStat('docs/API.md', (_st, prop) => (prop === 'isSymbolicLink' ? () => true : undefined));
+  rejectStat('docs/USER_GUIDE.md', (_st, prop) => (prop === 'nlink' ? 2 : undefined));
+  rejectStat('status/health.html', (st, prop) => (prop === 'mode' ? (st.mode | 0o022) : undefined));
+  rejectStat('utils/proxyConfigAPI.js', (_st, prop) => (prop === 'nlink' ? 2 : undefined));
+});
+
+test('V229: changed static or code bytes cannot be described as the Git blob', t => {
+  const actual = fs.readFileSync;
+  for (const rel of ['status/health.html', 'utils/proxyConfigAPI.js']) {
+    t.mock.method(fs, 'readFileSync', (file, ...args) => {
+      const result = actual(file, ...args);
+      if (typeof file === 'string' && file === path.join(ROOT, rel)) {
+        return Buffer.isBuffer(result) ? Buffer.concat([result, Buffer.from('\nfixture drift')]) : result + '\nfixture drift';
+      }
+      return result;
+    });
+    assert.throws(() => buildManifest(ROOT), /source drift|source identity/i);
+    t.mock.restoreAll();
+  }
+});
+
+test('V229: staging leaves the original tree bytes and mode unchanged and discloses no private path', () => {
+  const watched = ['docs/API.md', 'status/health.html', 'utils/proxyConfigAPI.js'];
+  const before = watched.map((rel) => {
+    const file = path.join(ROOT, rel);
+    return { rel, sha256: sha256(fs.readFileSync(file)), mode: fs.statSync(file).mode };
+  });
+  const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'v229-unchanged-'));
+  try {
+    const { manifest, inverse } = stagePackage(ROOT, stage);
+    const raw = JSON.stringify({ manifest, inverse });
+    assert.doesNotMatch(raw, /\/Users\/|\/opt\/v224-|PRIVATE_|BEGIN [A-Z ]*PRIVATE|docker\.sock/);
+    for (const row of before) {
+      const file = path.join(ROOT, row.rel);
+      assert.equal(sha256(fs.readFileSync(file)), row.sha256);
+      assert.equal(fs.statSync(file).mode, row.mode);
+    }
+  } finally { fs.rmSync(stage, { recursive: true, force: true }); }
+});
+
+test('V229: the stopped older generation is not an acceptable immediate rollback target', () => {
+  const current = {
+    containerId: '5e8c6f5e8de46aec12d0296b075ef693dc16a6c89f9607ce841d353fe469fba0',
+    imageId: 'sha256:f44b069ce4b5d00cb4f7dff81821a4a6953e3790420040abf300139b1d317c6c',
+    sourceSha256: 'b0c96e03a8bd8f037a9f723d5ea60b25907f5a56ba97a594f82951d0af00c5b4',
+    ipAddress: '172.18.0.6',
+  };
+  const older = '5029fb45374218a62b57e00006b67cf1667ec746c909590bb776d7fe32f2e46d';
+  const denied = bindImmediatePreimage({
+    manifestDigest: 'a'.repeat(64),
+    observedCurrent: current,
+    rollbackTarget: { ...current, containerId: older },
+    historicalRetainedIds: [older],
+  });
+  assert.equal(denied.ok, false);
+  assert.equal(denied.code, 'IMMEDIATE_PREIMAGE_MISMATCH');
+  assert.equal(denied.productionChangeAuthorized, false);
+  assert.equal(denied.liveAttested, false);
+  const accepted = bindImmediatePreimage({
+    manifestDigest: 'a'.repeat(64),
+    observedCurrent: current,
+    rollbackTarget: { ...current },
+    historicalRetainedIds: [older],
+  });
+  assert.equal(accepted.ok, true);
+  assert.equal(accepted.rollbackContainerId, current.containerId);
+  assert.equal(accepted.productionChangeAuthorized, false);
+  assert.equal(accepted.liveAttested, false);
+});
