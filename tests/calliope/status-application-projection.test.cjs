@@ -2,7 +2,7 @@
 // Synthetic Status inventory: no owner data, service, or route mutation.
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {projectApplicationCards}=require('../../utils/status-application-projection.cjs');
+const {projectApplicationCards,openPathFor,findRoute}=require('../../utils/status-application-projection.cjs');
 const report={
  metadata:{
   '/alpha/':{sourceFile:'apps/alpha.conf'},
@@ -110,4 +110,70 @@ test('a report larger than the measured headroom is partial instead of discarded
  assert.equal(out.partial,true);
  assert.equal(out.omitted,1);
  assert.equal(out.cards.length,512);
+});
+
+test('a local success plus a tunnel transport failure is a mixed observation, not a clean card',()=>{
+ const out=projectApplicationCards({generatedAt:'2026-01-02T11:59:00.000Z',metadata:{'/alpha/':{sourceFile:'apps/alpha.conf'}},summary:{
+  'local-proxy':{'/alpha/':{status:200}},
+  ngrok:{'/alpha/':{error:'connect ECONNREFUSED 10.9.8.7 secret'}}
+ }},Date.parse('2026-01-02T12:00:00Z'));
+ const card=out.cards[0];
+ assert.equal(card.attention,'mixed');
+ assert.equal(card.disposition,'mixed');
+ assert.notEqual(card.attention,'ok-reported');
+ assert.notEqual(card.attention,'failing');
+ assert.equal(card.signals['local-proxy'].kind,'http');
+ assert.equal(card.signals.ngrok.kind,'transport_error');
+ assert.equal(out.generatedAt,'2026-01-02T11:59:00.000Z');
+ assert.doesNotMatch(JSON.stringify(out),/ECONNREFUSED|10\.9\.8\.7|secret|apps\/alpha|down/);
+});
+
+test('a transport problem stays distinct from an unmeasured reading without claiming the app is down',()=>{
+ const out=projectApplicationCards({metadata:{
+  '/alpha/':{sourceFile:'apps/alpha.conf'},
+  '/alpha/mcp':{sourceFile:'apps/alpha.conf'},
+  '/beta/':{}
+ },summary:{
+  'local-proxy':{'/alpha/':{error:'connect ECONNREFUSED secret'},'/alpha/mcp':{error:'auxiliary reset'}},
+  ngrok:{'/beta/':{}}
+ }});
+ const alpha=out.cards.find(c=>c.route==='/alpha/');
+ const beta=out.cards.find(c=>c.route==='/beta/');
+ const mcp=alpha.details.find(d=>d.route==='/alpha/mcp');
+ assert.equal(alpha.attention,'unknown');
+ assert.equal(alpha.disposition,'transport');
+ assert.equal(mcp.disposition,'transport');
+ assert.equal(beta.disposition,'unmeasured');
+ assert.notEqual(alpha.disposition,beta.disposition);
+ assert.notEqual(alpha.attention,'failing');
+ assert.doesNotMatch(JSON.stringify(out),/ECONNREFUSED|secret|reset|apps\/alpha/);
+});
+
+test('routes past the grouping window stay reachable and are not called absent',()=>{
+ const metadata={};
+ for(let i=0;i<513;i++) metadata['/app-'+String(i).padStart(4,'0')+'/']={sourceFile:'apps/app-'+i+'.conf'};
+ const report={metadata,summary:{'local-proxy':{'/app-0512/':{status:200}}}};
+ const out=projectApplicationCards(report);
+ assert.equal(out.ungrouped.length,1);
+ assert.equal(out.ungrouped[0].route,'/app-0512/');
+ assert.equal(out.ungrouped[0].placement,'not-grouped');
+ const found=findRoute(report,'/app-0512/');
+ assert.equal(found.route,'/app-0512/');
+ assert.equal(found.placement,'not-grouped');
+ assert.equal(found.readings['local-proxy'],200);
+ assert.equal(findRoute(report,'/app-0000/').placement,'grouped');
+ assert.equal(findRoute(report,'/missing/'),null);
+ assert.doesNotMatch(JSON.stringify(out),/absent/);
+});
+
+test('open navigation accepts a same-origin route and rejects network-path and backslash forms',()=>{
+ assert.equal(openPathFor('/alpha/'),'/alpha/');
+ assert.equal(openPathFor('/oauth-console/'),'/oauth-console/');
+ assert.equal(openPathFor('/status-board/'),'/status-board/');
+ assert.equal(openPathFor('//evil.example/app'),null);
+ assert.equal(openPathFor('/\\evil.example\\app'),null);
+ assert.equal(openPathFor('https://evil.example/app'),null);
+ assert.equal(openPathFor('javascript:alert(1)'),null);
+ assert.equal(openPathFor('/alpha/\u0000'),null);
+ assert.equal(openPathFor('/foo/../bar'),null);
 });

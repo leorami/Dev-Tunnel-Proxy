@@ -4,6 +4,8 @@
     "pure-node": [
       "test/calliope-embeddings-integration.test.js",
       "test/collect-docs.test.js",
+      "test/dashboard-dropdown-bug.test.js",
+      "test/unit/route-promotion-filtering.test.js",
       "tests/docs/v177-current-capability-truth.test.cjs",
       "tests/security/admin-session-foundation.test.mjs",
       "tests/security/calliope-async-history-and-cancel-consistency.test.cjs",
@@ -179,13 +181,12 @@
       "tests/security/v216-frontend-install.test.cjs",
       "tests/security/v216-release-lanes.test.cjs",
       "tests/security/v216-response-contract.test.cjs",
+      "tests/security/v217-coverage-dispositions.test.cjs",
+      "tests/security/v217-current-source-ui.test.cjs",
       "tests/security/v217-frontend-install-safety.test.cjs",
       "tests/security/v217-release-lane-python.test.cjs",
-      "test/dashboard-dropdown-bug.test.js",
-      "test/unit/route-promotion-filtering.test.js",
-      "tests/security/v217-current-source-ui.test.cjs",
       "tests/security/v222-calliope-consent-ui.test.cjs",
-      "tests/security/v217-coverage-dispositions.test.cjs"
+      "tests/security/v224-release-package.test.cjs"
     ],
     "nginx-fixture": [
       "tests/security/v171-four-auth-prefix-nginx.test.cjs",
@@ -207,7 +208,8 @@
       "tests/visuals/test_v214_status_ux_browser.py",
       "tests/visuals/test_v215_frontend_truth_browser.py",
       "tests/visuals/test_v222_calliope_consent_browser.py",
-    "tests/visuals/test_v223_application_cards_browser.py",
+      "tests/visuals/test_v223_application_cards_browser.py",
+      "tests/visuals/test_v224_delivery_truth_browser.py",
       "tests/visuals/test_verified_public_login_artifact.py"
     ],
     "blocked-capability": [
@@ -331,7 +333,7 @@
         "capability": "an isolated browser session that can resize a disposable status origin",
         "originalTests": [
           "Responsive Layout & Masonry",
-          "Desktop Layout (≥1400px)",
+          "Desktop Layout (\u22651400px)",
           "Tablet/Desktop Layout (900-1399px)"
         ],
         "evidence": "tests/security/fixtures/v217-dispositions.cjs",

@@ -159,6 +159,24 @@ test('partial application projection cannot be presented as a complete inventory
  assert.match(out.answer,/1 additional route/i);
  assert.doesNotMatch(out.answer,/512 known applications in the scan/);
 });
+test('a local success plus a tunnel transport failure is not a clean or down application',()=>{
+ const r={generatedAt:'2026-01-02T11:59:00Z',metadata:{'/alpha/':{sourceFile:'apps/alpha.conf'}},summary:{
+  'local-proxy':{'/alpha/':{status:200}},
+  ngrok:{'/alpha/':{error:'connect ECONNREFUSED 10.9.8.7 secret'}}
+ }};
+ const named=groundRouteQuestion({query:'How is alpha doing?',report:r,now:NOW});
+ assert.equal(named.ok,true);
+ assert.match(named.answer,/local-proxy: 200/);
+ assert.match(named.answer,/ngrok: transport error/);
+ assert.match(named.answer,/2026-01-02T11:59:00/);
+ assert.match(named.answer,/Diagnose/);
+ assert.doesNotMatch(named.answer,/application is down|Reported reachable/i);
+ assert.doesNotMatch(JSON.stringify(named),/ECONNREFUSED|10\.9\.8\.7|secret/);
+ const overview=groundRouteQuestion({query:'Which applications are failing?',report:r,now:NOW});
+ assert.match(overview.answer,/transport error/i);
+ assert.doesNotMatch(overview.answer,/1 reported application 5xx/);
+});
+
 test('a named route beyond the processing window must not be called absent',()=>{
  const metadata={};
  for(let i=0;i<4097;i++)metadata['/fixture-'+String(i).padStart(4,'0')+'/']={};

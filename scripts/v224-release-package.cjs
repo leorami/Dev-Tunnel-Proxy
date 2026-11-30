@@ -1,0 +1,216 @@
+'use strict';
+
+// Builds a non-running release manifest and, when asked, a private stage.
+// It does not start Docker, write the active /app bind, or install into a
+// git checkout. Static replacement stays on scripts/v216-frontend-install.cjs,
+// whose temporary-directory guard is unchanged.
+
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { spawnSync } = require('node:child_process');
+const { assertIsolated } = require('./v216-frontend-install.cjs');
+const { createProductionComposeCandidate } = require('../utils/rc2-production-compose-candidate.cjs');
+
+const ENTRYPOINTS = Object.freeze([
+  'scripts/rc2-create-api-spool.cjs',
+  'utils/notificationsAPI.js',
+  'utils/proxyConfigAPI.js',
+]);
+const DOCUMENTS = Object.freeze(['health.html', 'reports.html', 'status.html']);
+const ORDER = Object.freeze([
+  'stage-static-assets',
+  'stage-api-closure',
+  'switch-three-documents',
+  'replace-existing-hardened-api',
+]);
+const INVERSE = Object.freeze([
+  'restore-three-document-preimages',
+  'restore-api-closure-preimage',
+  'retain-new-hashed-assets-for-open-tabs',
+]);
+
+function sha256(bytes) {
+  return crypto.createHash('sha256').update(bytes).digest('hex');
+}
+
+function git(root, args) {
+  const result = spawnSync('git', args, { cwd: root, encoding: 'utf8' });
+  if (result.status !== 0) throw new Error('source identity unavailable');
+  return result.stdout.trim();
+}
+
+function readSource(file) {
+  return fs.readFileSync(file).toString('utf8').replaceAll('\u0000', '');
+}
+
+function builtin(spec) {
+  if (spec.startsWith('node:')) return true;
+  return require('node:module').builtinModules.includes(spec);
+}
+
+function resolveLocal(fromFile, spec) {
+  const base = path.resolve(path.dirname(fromFile), spec);
+  const candidates = [base, `${base}.js`, `${base}.cjs`, `${base}.mjs`, `${base}.json`, path.join(base, 'index.js')];
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) return candidate;
+  }
+  throw new Error(`missing dependency ${spec}`);
+}
+
+function closureFiles(root) {
+  const files = new Set();
+  const pending = ENTRYPOINTS.map((rel) => path.join(root, rel));
+  while (pending.length) {
+    const file = pending.pop();
+    const rel = path.relative(root, file);
+    if (rel.startsWith('..') || path.isAbsolute(rel)) throw new Error('dependency escaped the source root');
+    if (files.has(rel)) continue;
+    if (!fs.existsSync(file) || !fs.statSync(file).isFile()) throw new Error(`missing entry ${rel}`);
+    files.add(rel);
+    const specs = readSource(file).matchAll(/require\(\s*['"]([^'"]+)['"]\s*\)/g);
+    for (const match of specs) {
+      const spec = match[1];
+      if (builtin(spec)) continue;
+      if (!spec.startsWith('.')) throw new Error(`unapproved dependency ${spec}`);
+      pending.push(resolveLocal(file, spec));
+    }
+  }
+  return [...files].sort();
+}
+
+function serviceIdentity() {
+  const image = `example/node@sha256:${'a'.repeat(64)}`;
+  const names = [
+    'sourceRoot', 'ownerEnvFile', 'secretHostFile', 'spoolHostDir', 'appsDir', 'overridesDir',
+    'sitesDir', 'artifactsDir', 'nginxConf', 'defaultConf', 'nginxEntrypoint', 'certsDir',
+    'statusDir', 'dashboardDir',
+  ];
+  const paths = {};
+  names.forEach((name, index) => { paths[name] = `/opt/v224-identity/${index}-${name}`; });
+  paths.secretHostFile = '/opt/v224-secret/activation.secret';
+  paths.spoolHostDir = '/opt/v224-spool/ipc';
+  paths.ownerEnvFile = '/opt/v224-env/owner.env';
+  const built = createProductionComposeCandidate({
+    proxyImage: image, apiImage: image, apiUid: 504, apiGid: 20, paths,
+  });
+  const api = built.compose.services['proxy-config-api'];
+  return Object.freeze({
+    readOnly: api.read_only === true,
+    capDrop: api.cap_drop.slice(),
+    noNewPrivileges: api.security_opt.includes('no-new-privileges:true'),
+    inlineDockerDenied: api.environment.DEVPROXY_DENY_INLINE_DOCKER === '1' && api.environment.DEVPROXY_ALLOW_INLINE_DOCKER === '0',
+    ports: api.ports.slice(),
+    appMountReadOnly: api.volumes.some((volume) => volume.target === '/app' && volume.read_only === true),
+    separateSecretMount: api.volumes.some((volume) => volume.target === '/app/.artifacts/rc2-activation.secret'),
+    productionChangeAuthorized: built.productionChangeAuthorized === false,
+    deployed: built.deployed === false,
+    historicalRootCompose: 'not-a-launch-command',
+  });
+}
+
+function staticAssets(root) {
+  const health = fs.readFileSync(path.join(root, 'status/health.html'), 'utf8');
+  const cssName = health.match(/\/status\/(common\.v224-[0-9a-f]{12}\.css)/)[1];
+  const jsName = health.match(/\/status\/(common\.v224-[0-9a-f]{12}\.js)/)[1];
+  const files = [cssName, jsName, ...DOCUMENTS].map((name) => {
+    const bytes = fs.readFileSync(path.join(root, 'status', name));
+    return { path: `status/${name}`, sha256: sha256(bytes) };
+  });
+  return { cssName, jsName, files };
+}
+
+function buildManifest(root) {
+  const files = closureFiles(root).map((rel) => ({
+    path: rel,
+    sha256: sha256(fs.readFileSync(path.join(root, rel))),
+  }));
+  const identity = serviceIdentity();
+  const manifest = {
+    code: 'V224_RELEASE_PACKAGE',
+    running: false,
+    activationAuthorized: false,
+    sourceCommit: git(root, ['rev-parse', 'HEAD']),
+    sourceTree: git(root, ['rev-parse', 'HEAD^{tree}']),
+    entrypoints: ENTRYPOINTS.slice(),
+    closure: files,
+    staticAssets: staticAssets(root),
+    service: identity,
+    installer: 'scripts/v216-frontend-install.cjs',
+    installerGuard: 'temporary-directory-and-not-a-git-checkout',
+    order: ORDER.slice(),
+    inverse: INVERSE.slice(),
+    preimage: { documents: null, apiClosure: null, observed: false },
+    rollbackBaseline: 'served-v215-documents',
+  };
+  const serialized = JSON.stringify(manifest);
+  if (/\/Users\/|\/opt\/v224-|PRIVATE_|BEGIN [A-Z ]*PRIVATE/.test(serialized)) {
+    throw new Error('public manifest contains a private path');
+  }
+  manifest.digest = sha256(Buffer.from(JSON.stringify({ ...manifest, digest: undefined })));
+  return manifest;
+}
+
+function assertStageTarget(target, root) {
+  const resolved = fs.realpathSync(target);
+  const source = fs.realpathSync(root);
+  if (resolved === source || resolved.startsWith(source + path.sep)) {
+    throw new Error('stage target must not be a git checkout');
+  }
+  if (resolved.includes(`${path.sep}stage${path.sep}product`)) throw new Error('stage target is the active bind');
+  const stat = fs.lstatSync(resolved);
+  if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error('stage target must be a real directory');
+  return resolved;
+}
+
+function stagePackage(root, target) {
+  const dest = assertStageTarget(target, root);
+  const manifest = buildManifest(root);
+  fs.mkdirSync(path.join(dest, 'api-source'), { recursive: true, mode: 0o700 });
+  fs.mkdirSync(path.join(dest, 'static'), { recursive: true, mode: 0o700 });
+  for (const file of manifest.closure) {
+    const out = path.join(dest, 'api-source', file.path);
+    fs.mkdirSync(path.dirname(out), { recursive: true, mode: 0o700 });
+    const bytes = fs.readFileSync(path.join(root, file.path));
+    if (sha256(bytes) !== file.sha256) throw new Error(`drift:${file.path}`);
+    fs.writeFileSync(out, bytes, { mode: 0o600 });
+  }
+  for (const file of manifest.staticAssets.files) {
+    const name = path.basename(file.path);
+    const bytes = fs.readFileSync(path.join(root, file.path));
+    if (sha256(bytes) !== file.sha256) throw new Error(`drift:${file.path}`);
+    fs.writeFileSync(path.join(dest, 'static', name), bytes, { mode: 0o600 });
+  }
+  const inverse = {
+    order: INVERSE.slice(),
+    documents: DOCUMENTS.slice(),
+    assetsRetainedForOpenTabs: [manifest.staticAssets.cssName, manifest.staticAssets.jsName],
+    apiClosure: manifest.closure.map((file) => file.path),
+  };
+  fs.writeFileSync(path.join(dest, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600 });
+  fs.writeFileSync(path.join(dest, 'inverse.json'), `${JSON.stringify(inverse, null, 2)}\n`, { mode: 0o600 });
+  return { manifest, inverse, dest };
+}
+
+function main(argv) {
+  const root = path.resolve(__dirname, '..');
+  if (argv[0] === '--stage') {
+    if (!argv[1]) throw new Error('stage directory required');
+    stagePackage(root, argv[1]);
+    return;
+  }
+  if (argv.length) throw new Error('usage: [--stage directory]');
+  process.stdout.write(`${JSON.stringify(buildManifest(root), null, 2)}\n`);
+}
+
+module.exports = {
+  ENTRYPOINTS, ORDER, INVERSE, sha256, closureFiles, buildManifest, stagePackage, assertStageTarget, assertIsolated,
+};
+
+if (require.main === module) {
+  try { main(process.argv.slice(2)); }
+  catch (error) {
+    console.error(error && error.message ? error.message : error);
+    process.exitCode = 1;
+  }
+}
