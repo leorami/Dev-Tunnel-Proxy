@@ -6,7 +6,7 @@
  */
 const {buildGroundedReadOnlyMessages, validateGroundedReadOnlyReply} = require('./calliope-grounded-local-turn.cjs');
 
-const ASK_FIELDS = ['authenticated', 'ownerSessionId', 'query'];
+const ASK_FIELDS = ['authenticated', 'ownerSessionId', 'query', 'routeEvidence'];
 const MAX_SESSIONS = 32;
 const MAX_HISTORY = 6;
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -94,7 +94,7 @@ function createCalliopeOwnerSessionBrain({complete, getEvidence} = {}){
     try {
     let evidence;
     try {
-      evidence = await getEvidence({query: input.query, ownerSessionId});
+      evidence = await getEvidence({query: input.query, ownerSessionId, routeEvidence: input.routeEvidence});
     } catch {
       return denied('CALLIOPE_EVIDENCE_UNAVAILABLE');
     }
