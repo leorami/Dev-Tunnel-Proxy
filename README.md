@@ -13,9 +13,9 @@
 
 <!-- calliope:current:start -->
 
-Dev Tunnel Proxy connects local development applications through a shared reverse proxy and an approved tunnel. Status groups known applications from the route scan; technical endpoints are disclosed beneath their application or Infrastructure. Health, Reports, and Calliope are available through the authenticated management experience.
+Dev Tunnel Proxy connects local development applications through a shared reverse proxy and an approved tunnel. Status groups known applications from the route scan; technical endpoints sit under their application or Infrastructure. Health, Reports, and Calliope stay in the authenticated management experience.
 
-Calliope Ask is read-only in secure mode. It can explain known applications, historical route measurements, and current reviewed documentation. The local model is disabled by default; a separately enabled local read-only model requires per-turn consent. Ask does not run scans, restart containers, edit nginx, or perform repairs from chat text.
+Calliope Ask is read-only in secure mode. It explains known applications, historical route measurements, and reviewed documentation. The local model is off by default and needs per-turn consent when separately enabled. Ask does not scan, restart containers, edit nginx, or repair from chat.
 
 <!-- calliope:current:end -->
 

@@ -4,9 +4,9 @@
 
 <!-- calliope:current:start -->
 
-Open the authenticated Status page to see application cards and their last scan date. Filter by application or exact route. Expand technical details or Infrastructure for additional endpoints; a mixed observation or required integration warning does not mean the whole application is down. Open uses the existing same-origin application route.
+Open authenticated Status to see application cards and the last scan date. Filter by application or exact route. Technical details and Infrastructure show more endpoints. A mixed observation or integration warning does not mean the whole application is down. Open uses the existing application route.
 
-Use Calliope Ask on Status, Health, or Reports to ask which applications are known, what was recorded for a named route, and what a result does or does not prove. Use the existing read-only Diagnose or Self-Check control for a separate bounded observation. Chat text cannot authorize a repair. For a Next.js redirect-loop repair, a separate owner-reviewed change workflow is required; Ask can explain the distinction but does not apply a fix.
+Ask on Status, Health, or Reports can cover known applications, a named route's recorded result, and what that result does not prove. Diagnose or Self-Check is a separate read-only observation. Chat cannot authorize a repair. A Next.js redirect-loop change needs a separate reviewed workflow; Ask does not apply it.
 
 <!-- calliope:current:end -->
 

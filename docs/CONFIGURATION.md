@@ -6,7 +6,7 @@
 
 A route maps an approved path to an existing application upstream. Configuration changes must preserve reserved management paths, trusted origins, application identity and route ownership. Review the effective configuration and conflicts before an authorized change.
 
-The normal Status search can reveal an application or its auxiliary route without changing configuration. A scan or Diagnose observation alone does not authorize a configuration edit, reload, or repair. Use the separately reviewed management workflow for changes; do not bypass authentication or copy private configuration into chat.
+Status search can show an application or auxiliary route without changing configuration. A scan or Diagnose observation does not authorize an edit, reload, or repair. Use the reviewed management workflow. Do not bypass authentication or paste private configuration into chat.
 
 <!-- calliope:current:end -->
 
