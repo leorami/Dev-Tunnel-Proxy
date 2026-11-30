@@ -55,15 +55,41 @@ function signalsFor(report,route){
  }
  return Object.freeze(out);
 }
+function dispositionOf(signals){
+ const own=Object.values(signals||{});
+ const http=own.some(s=>s.kind==='http');
+ const transport=own.some(s=>s.kind==='transport_error');
+ if(http&&transport)return 'mixed';
+ if(transport)return 'transport';
+ if(!http)return 'unmeasured';
+ return 'http';
+}
 function attentionOf(signals,details){
  const own=Object.values(signals);
  if(own.some(s=>s.kind==='http'&&s.status>=500))return 'failing';
  const auxiliary=details.flatMap(d=>Object.values(d.signals||{}).map(s=>({route:d.route,...s})));
  if(auxiliary.some(s=>s.kind==='http'&&s.status>=500))return 'warning';
  if(auxiliary.some(s=>s.kind==='http'&&s.status>=400&&/(^|\/)mcp$/.test(key(s.route))))return 'warning';
- if(!own.some(s=>s.kind==='http'))return 'unknown';
+ const http=own.some(s=>s.kind==='http');
+ const transport=own.some(s=>s.kind==='transport_error');
+ // A successful reading on one target does not erase a transport failure on another.
+ if(http&&transport)return 'mixed';
+ if(!http)return 'unknown';
  if(own.some(s=>s.kind==='http'&&s.status>=400))return 'reported';
  return 'ok-reported';
+}
+function openPathFor(route){
+ if(typeof route!=='string'||route.length<1||route.length>512)return null;
+ if(route[0]!=='/'||route[1]==='/')return null;
+ if(/[\\\x00-\x1f\x7f\s%?#:]/.test(route))return null;
+ if(route.includes('//'))return null;
+ if(route.split('/').some(part=>part==='.'||part==='..'))return null;
+ return route;
+}
+function findRoute(report,route){
+ if(!plain(report)||!plain(report.metadata)||typeof route!=='string'||!Object.hasOwn(report.metadata,route))return null;
+ const ordered=Object.keys(report.metadata).sort();
+ return Object.freeze({route,readings:readings(report,route),signals:signalsFor(report,route),placement:ordered.indexOf(route)<PROCESS_ROUTE_LIMIT?'grouped':'not-grouped'});
 }
 function freshnessOf(report,now){
  const raw=get(report,'generatedAt');
@@ -77,11 +103,12 @@ function freshnessOf(report,now){
 function projectApplicationCards(report,now=Date.now()){
  if(!plain(report)||!plain(report.metadata)||!plain(report.summary))return {ok:false,code:'ROUTE_REPORT_UNAVAILABLE'};
  const meta=report.metadata;
- let routes=Object.keys(meta).sort();
- if(routes.some(r=>typeof r!=='string'||!r.length||r.length>512||/[\x00-\x1f\x7f]/.test(r)))
+ const all=Object.keys(meta).sort();
+ if(all.some(r=>typeof r!=='string'||!r.length||r.length>512||/[\x00-\x1f\x7f]/.test(r)))
   return {ok:false,code:'ROUTE_REPORT_UNSUPPORTED'};
- const omitted=routes.length>PROCESS_ROUTE_LIMIT?routes.length-PROCESS_ROUTE_LIMIT:0;
- if(omitted)routes=routes.slice(0,PROCESS_ROUTE_LIMIT);
+ const omitted=all.length>PROCESS_ROUTE_LIMIT?all.length-PROCESS_ROUTE_LIMIT:0;
+ const routes=omitted?all.slice(0,PROCESS_ROUTE_LIMIT):all;
+ const rest=omitted?all.slice(PROCESS_ROUTE_LIMIT):[];
  const ordinary=routes.filter(r=>r.startsWith('/')&&!isTechnical(r));
  const sameOwner=(r,p)=>source(meta,r)!==null&&source(meta,r)===source(meta,p);
  const roots=ordinary.filter(r=>!ordinary.some(p=>p!==r&&childOf(r,p)&&sameOwner(r,p)));
@@ -89,7 +116,8 @@ function projectApplicationCards(report,now=Date.now()){
  const infrastructure=[];
  for(const route of routes){
   if(roots.includes(route))continue;
-  const item={route,readings:readings(report,route),signals:signalsFor(report,route)};
+  const signals=signalsFor(report,route);
+  const item={route,readings:readings(report,route),signals,disposition:dispositionOf(signals)};
   // Prefer an explicit route hierarchy with the exact same source.
   let owners=cards.filter(c=>childOf(route,c.route)&&sameOwner(route,c.route));
   if(owners.length>1){
@@ -109,6 +137,10 @@ function projectApplicationCards(report,now=Date.now()){
   else infrastructure.push(Object.freeze(item));
  }
  const time=freshnessOf(report,now);
- return Object.freeze({ok:true,partial:omitted>0,omitted,generatedAt:time.generatedAt,freshness:time.freshness,cards:Object.freeze(cards.map(c=>Object.freeze({...c,attention:attentionOf(c.signals,c.details),details:Object.freeze(c.details)}))),infrastructure:Object.freeze(infrastructure)});
+ const ungrouped=rest.map(route=>{
+  const signals=signalsFor(report,route);
+  return Object.freeze({route,readings:readings(report,route),signals,disposition:dispositionOf(signals),placement:'not-grouped'});
+ });
+ return Object.freeze({ok:true,partial:omitted>0,omitted,generatedAt:time.generatedAt,freshness:time.freshness,cards:Object.freeze(cards.map(c=>Object.freeze({...c,attention:attentionOf(c.signals,c.details),disposition:dispositionOf(c.signals),details:Object.freeze(c.details)}))),infrastructure:Object.freeze(infrastructure),ungrouped:Object.freeze(ungrouped)});
 }
-module.exports=Object.freeze({projectApplicationCards,PROCESS_ROUTE_LIMIT});
+module.exports=Object.freeze({projectApplicationCards,PROCESS_ROUTE_LIMIT,openPathFor,findRoute});

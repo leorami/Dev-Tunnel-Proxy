@@ -27,8 +27,8 @@ function read(name) {
 }
 
 function currentAsset(html, kind) {
-  const match = html.match(new RegExp(`/status/(common\\.v223-[0-9a-f]{12}\\.${kind})`));
-  assert.ok(match, `missing v223 ${kind} reference`);
+  const match = html.match(new RegExp(`/status/(common\\.v224-[0-9a-f]{12}\\.${kind})`));
+  assert.ok(match, `missing v224 ${kind} reference`);
   return match[1];
 }
 
@@ -62,12 +62,14 @@ test('v222 documents share one hashed pair and the v215 bytes stay immutable', (
   const jsName = currentAsset(health, 'js');
   const cssBytes = fs.readFileSync(path.join(STATUS, cssName));
   const jsBytes = fs.readFileSync(path.join(STATUS, jsName));
-  assert.equal(cssName, `common.v223-${sha256(cssBytes).slice(0, 12)}.css`);
-  assert.equal(jsName, `common.v223-${sha256(jsBytes).slice(0, 12)}.js`);
+  assert.equal(cssName, `common.v224-${sha256(cssBytes).slice(0, 12)}.css`);
+  assert.equal(jsName, `common.v224-${sha256(jsBytes).slice(0, 12)}.js`);
+  assert.equal(sha256(fs.readFileSync(path.join(STATUS, 'common.v223-690b457cf425.css'))).slice(0, 12), '690b457cf425');
+  assert.equal(sha256(fs.readFileSync(path.join(STATUS, 'common.v223-52b33a397593.js'))).slice(0, 12), '52b33a397593');
   assert.equal(sha256(fs.readFileSync(path.join(STATUS, 'common.v222-24eeab798cad.css'))).slice(0, 12), '24eeab798cad');
   assert.equal(sha256(fs.readFileSync(path.join(STATUS, 'common.v222-4ee198ef1ead.js'))).slice(0, 12), '4ee198ef1ead');
   for (const html of [health, reports, status]) {
-    assert.match(html, new RegExp(`href="/status/${cssName}" data-dtp-shared-style="v223"`));
+    assert.match(html, new RegExp(`href="/status/${cssName}" data-dtp-shared-style="v224"`));
     assert.match(html, new RegExp(`src="/status/${jsName}"`));
     assert.doesNotMatch(html, /href="\/status\/common\.css"/);
     assert.doesNotMatch(html, /src="\/status\/common\.js"/);

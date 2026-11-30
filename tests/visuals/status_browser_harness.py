@@ -34,12 +34,19 @@ def load_fixture(path: Path = FIXTURE_PATH) -> dict:
     return fixture
 
 
+def _reading(route: dict, status_key: str, error_key: str) -> dict:
+    error = route.get(error_key)
+    if isinstance(error, str) and error:
+        return {"error": "synthetic-transport-failure"}
+    return {"status": route[status_key]}
+
+
 def routes_document(fixture: dict, conflict_key: str) -> dict:
     summary = {"local-proxy": {}, "ngrok": {}}
     metadata = {}
     for route in fixture["routes"]:
-        summary["local-proxy"][route["path"]] = {"status": route["localStatus"]}
-        summary["ngrok"][route["path"]] = {"status": route["tunnelStatus"]}
+        summary["local-proxy"][route["path"]] = _reading(route, "localStatus", "localError")
+        summary["ngrok"][route["path"]] = _reading(route, "tunnelStatus", "tunnelError")
         metadata[route["path"]] = {
             "sourceFile": route["sourceFile"],
             "upstream": route["upstream"],
