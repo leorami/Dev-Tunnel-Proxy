@@ -132,3 +132,39 @@ test('a cause question stays uncertain and points at the existing read-only Diag
  assert.equal(out.scanStale,false);
  assert.equal(out.scanGeneratedAt,'2026-01-02T11:59:00.000Z');
 });
+
+test('transport failures remain distinct in both operational overviews',()=>{
+ const r={generatedAt:'2026-01-02T11:59:00Z',metadata:{'/alpha/':{sourceFile:'a.conf'},'/alpha/mcp':{sourceFile:'a.conf'},'/beta/':{},'/gamma/':{}},summary:{
+  'local-proxy':{'/alpha/':{status:200},'/alpha/mcp':{error:'PRIVATE_AUXILIARY'},'/beta/':{error:'PRIVATE_APP'}},
+  ngrok:{'/alpha/':{error:'PRIVATE_TUNNEL'},'/beta/':{status:503}}
+ }};
+ const apps=groundRouteQuestion({query:'Which applications are failing?',report:r,now:NOW});
+ assert.equal(apps.ok,true);
+ assert.match(apps.answer,/2 applications with reported transport errors/);
+ assert.match(apps.answer,/1 technical transport error/);
+ assert.match(apps.answer,/1 without usable readings/);
+ assert.doesNotMatch(JSON.stringify(apps),/PRIVATE_/);
+ const routes=groundRouteQuestion({query:'Which routes are reporting errors?',report:r,now:NOW});
+ assert.match(routes.answer,/3 reported transport errors/);
+ assert.match(routes.answer,/3 unmeasured target\/route pairs/);
+ assert.doesNotMatch(JSON.stringify(routes),/PRIVATE_/);
+});
+test('partial application projection cannot be presented as a complete inventory',()=>{
+ const metadata={};
+ for(let i=0;i<513;i++)metadata['/fixture-'+String(i).padStart(4,'0')+'/']={};
+ const r={generatedAt:'2026-01-02T11:59:00Z',metadata,summary:{'local-proxy':{}}};
+ const out=groundRouteQuestion({query:'What is the status of my applications?',report:r,now:NOW});
+ assert.equal(out.ok,true);
+ assert.match(out.answer,/partial/i);
+ assert.match(out.answer,/1 additional route/i);
+ assert.doesNotMatch(out.answer,/512 known applications in the scan/);
+});
+test('a named route beyond the processing window must not be called absent',()=>{
+ const metadata={};
+ for(let i=0;i<4097;i++)metadata['/fixture-'+String(i).padStart(4,'0')+'/']={};
+ const r={generatedAt:'2026-01-02T11:59:00Z',metadata,summary:{'local-proxy':{'/fixture-4096/':{status:503}}}};
+ const out=groundRouteQuestion({query:'Status of /fixture-4096/?',report:r,now:NOW});
+ assert.equal(out.ok,true);
+ assert.match(out.answer,/local-proxy: 503/);
+ assert.doesNotMatch(out.answer,/not present/);
+});
