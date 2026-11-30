@@ -37,6 +37,7 @@ const {runSecureSelfCheck,readSecureSelfCheckRequestBody}=require('./rc2-secure-
 const {answerFromLocalProjectDocs,readBoundedLocalQuestionBody}=require('./rc2-local-calliope-evidence.cjs');
 const {explainLocalCalliopeCapability}=require('./rc2-local-calliope-observe-explain.cjs');
 const {createCalliopeAskRuntime}=require('./calliope-owner-session-runtime.cjs');
+const {readRouteReport,groundRouteQuestion}=require('./calliope-route-report-grounding.cjs');
 const {createMinimalPublicCalliopeHealth,publicCalliopeHealthCacheHeaders}=require('./rc2-public-calliope-health-privacy.cjs');
 const {safeAdminPasswordMatches,extractAdminSessionToken,adminSessionCookie,writeSecureSessionFile,readSecureSessionFile,adminRequestOriginAllowed,normalizeTrustedOrigins} = require('./admin-session-security.cjs');
 const TRUSTED_ORIGINS = normalizeTrustedOrigins(process.env.DEVPROXY_TRUSTED_ORIGINS || '');
@@ -922,17 +923,20 @@ async function handle(req, res){
       const requested=request.readOnlyModelConsent === true;
       const modelEnabled=process.env.DEVPROXY_CALLIOPE_LOCAL_MODEL === '1';
       let modelOutcome=requested&&modelEnabled?'unavailable':'not_enabled';
+      // One immutable-per-turn projection of the same scan the Status page reads.
+      const scan=readRouteReport({root:ROOT});
+      const routeFacts=scan.ok?groundRouteQuestion({query:request.query,report:scan.report}):null;
       if(requested&&modelEnabled){
         const ownerSessionId=calliopeAskRuntime().sessionKey(extractSessionToken(req));
         if(ownerSessionId){
           let local=null;
           // Recheck again after local inference, before any reply or fallback.
-          try{local=await calliopeAskRuntime().ask({ownerSessionId,query:request.query});}catch{local=null;}
+          try{local=await calliopeAskRuntime().ask({ownerSessionId,query:request.query,routeEvidence:routeFacts?.ok?routeFacts.evidence:[]});}catch{local=null;}
           if(!requireAuth(req,res,u)){calliopeAskRuntime().invalidate(ownerSessionId);return;}
           if(local&&local.ok===true&&local.usedAI===true&&local.mode==='local_model_readonly'){
             return send(res,200,{
               ok:true,
-              answer:calliopeAskRuntime().present(local),
+              answer:routeFacts?.ok?routeFacts.answer+'\n\nLocal AI interpretation (not independently verified):\n'+calliopeAskRuntime().present(local):calliopeAskRuntime().present(local),
               sources:local.evidenceIds,
               evidenceIds:local.evidenceIds,
               hypotheses:local.hypotheses,
@@ -951,6 +955,10 @@ async function handle(req, res){
         modelOutcome='unavailable';
       }
       const localModel={requested,outcome:modelOutcome};
+      if(routeFacts?.ok){
+        const {evidence,facts,...reply}=routeFacts;
+        return send(res,200,{...reply,localModel});
+      }
       const explained=explainLocalCalliopeCapability(request.query);
       if(explained.ok)return send(res,200,{...explained,localModel});
       const answer=answerFromLocalProjectDocs({root:ROOT,query:request.query,maxDocs:request.maxDocs});
