@@ -908,6 +908,8 @@ async function handle(req, res){
     // The session and trusted Origin gate above must run BEFORE this handler.
     if(req.method==='POST'&&u.pathname===apiPath('ai/ask')&&inlineHostDockerUnavailable()){
       const request=await readBoundedLocalQuestionBody(req);
+      // The same authentication must still hold when the asynchronous body completes.
+      if(!requireAuth(req,res,u))return;
       if(!request.ok)return send(res,400,{ok:false,
         answer:'I could not read that request. Please ask one shorter question.',
         sources:[],mode:'local_documentation',error:request.code,
@@ -919,8 +921,7 @@ async function handle(req, res){
         const ownerSessionId=calliopeAskRuntime().sessionKey(extractSessionToken(req));
         if(ownerSessionId){
           let local=null;
-          // A request may have been revoked while its body or local model was pending.
-          if(!requireAuth(req,res,u))return;
+          // Recheck again after local inference, before any reply or fallback.
           try{local=await calliopeAskRuntime().ask({ownerSessionId,query:request.query});}catch{local=null;}
           if(!requireAuth(req,res,u)){calliopeAskRuntime().invalidate(ownerSessionId);return;}
           if(local&&local.ok===true&&local.usedAI===true&&local.mode==='local_model_readonly'){
