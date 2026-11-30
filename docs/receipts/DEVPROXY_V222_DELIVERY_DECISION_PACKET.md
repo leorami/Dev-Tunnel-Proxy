@@ -44,7 +44,7 @@ API and fixture files a later replacement would have to carry together. Candidat
 | `utils/proxyConfigAPI.js` | `9f69293830686789382c3a8a3bbe9b285a146f316663ee558dbf2571ff6c6a77` | `55e0eb0af69ec4e5efb6b44ed3e55e68ab4e58fc81b32bbc3b2eec8c9744d867` |
 | `utils/calliope-owner-session-brain.cjs` | `206fbdd2e7d0d3e4767057305143cdbf2f9c40c206fed149210c4c0c20d00e4f` | `3f905d3bc41d1b000f8766d2f0f58d6ba78ad9cf4109e55678b92b9d6b29884a` |
 | `utils/calliope-local-model-complete.cjs` | `fa2ece71d74f3f8ece94d6ba090b654b28f24fc05c0623d40649b8cc0d905279` | `70ed053d2d7cb5df1d3a262930ff280a50373286bb94876cb40071242714121b` |
-| `utils/rc1-v8-api-host-closeout-nonlive.cjs` | `7bc004781dc55d5d5b2e59fc04732b3ad9f5fa1edbc1a211abcae4f157ed78b3` | `85f6babba5e0a009ee49d1d90699352956407fdb80ee5a5b5465d9bbcd75129f` |
+| `utils/rc1-v8-api-host-closeout-nonlive.cjs` | `f939edd2cf0357e47063fa4d6d7fd0c105835765ee297f2427778cc8f2def901` | `85f6babba5e0a009ee49d1d90699352956407fdb80ee5a5b5465d9bbcd75129f` |
 | `utils/rc1-v10-loaded-config-identity-nonlive.cjs` | `27cb91ef374dae01bf6787edb953a369919b2c06e69e77c78ffe9a2f77a6c7c3` | `2a0ec66396d04be09218fae0e8a0887c6490bdb72bfb7a2dddec95bc3bd041fa` |
 
 `utils/calliope-owner-session-runtime.cjs` is unchanged at `022c983c7b1397e37c76478f399264a5ab811ddaeb5847e4fd705486c79691b7`. The local-model client still has no caller-supplied host or model. The only endpoints remain `127.0.0.1:11434` and `host.docker.internal:11434`, model `qwen3:4b-instruct-2507-q4_K_M`. That identity is not verified against a running process.

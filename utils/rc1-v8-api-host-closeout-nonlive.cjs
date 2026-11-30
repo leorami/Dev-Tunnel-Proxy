@@ -60,9 +60,9 @@ function createNonliveV8ApiHostCloseoutCandidate({
  const spoolClient={
   submit:async(args)=>{
    const ticket=await client.submit(args);
-   const work=worker.processOne(ticket.requestId);
+   let work;
+   work=worker.processOne(ticket.requestId).finally(()=>inProcessSpool.delete(work));
    inProcessSpool.add(work);
-   work.finally(()=>inProcessSpool.delete(work));
    await work;
    return ticket;
   },
