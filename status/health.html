@@ -206,7 +206,7 @@
         return value;
       }
       function healthRecord(value){
-        return value !== null && typeof value === 'object' && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype;
+        return value !== null && typeof value === 'object' && !Array.isArray(value);
       }
       function conflictText(routes){
         const count = routes && routes.nginxConflicts && routes.nginxConflicts.totalConflicts;
@@ -249,7 +249,7 @@
           observed.textContent = 'Proxy not ok';
           observed.className = 'value err';
         }
-        const routesObject = !routesFailed && healthRecord(routes) && healthRecord(routes.metadata) && healthRecord(routes.summary);
+        const routesObject = !routesFailed && healthRecord(routes);
         const reportFact = document.getElementById('report-available');
         reportFact.textContent = routesObject ? 'Available' : 'Unavailable';
         reportFact.className = 'value';
@@ -267,7 +267,7 @@
         conflicts.textContent = conflictLabel;
         const conflictKnown = scanTimeKnown && conflictLabel !== 'Unknown';
         conflicts.className = 'value' + (!conflictKnown ? '' : (conflictCount > 0 ? ' err' : ' ok'));
-        const names = routesObject ? Object.keys(routes.summary).filter(key => healthRecord(routes.summary[key])) : [];
+        const names = routesObject && healthRecord(routes.summary) ? Object.keys(routes.summary).filter(key => healthRecord(routes.summary[key])) : [];
         document.getElementById('targets').textContent = names.length ? names.join(', ') : 'Unknown';
         document.getElementById('status-json').textContent = report ? JSON.stringify(report, null, 2) : 'Unavailable';
         document.getElementById('routes-json').textContent = routesObject ? JSON.stringify(routes, null, 2) : 'Unavailable';
