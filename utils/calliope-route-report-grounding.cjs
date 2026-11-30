@@ -12,7 +12,7 @@ const MAX_BYTES=4*1024*1024;
 const MAX_ROUTES=4096;
 const MAX_MATCHES=4;
 const STALE_AFTER_MS=15*60*1000;
-const TARGETS=Object.freeze(['localhost','ngrok']);
+const TARGETS=Object.freeze(['localhost','local-proxy','ngrok']);
 const FLAGS=Object.freeze({usedAI:false,healingPerformed:false,liveAttested:false,
  executionAuthorized:false,productionChangeAuthorized:false,networkTransferAuthorized:false});
 const fail=code=>Object.freeze({ok:false,code,...FLAGS});
@@ -25,7 +25,15 @@ function readRouteReport({root}={}){
  let fd;
  try{
   const dir=fs.lstatSync(root);if(!dir.isDirectory()||dir.isSymbolicLink())return fail('ROUTE_REPORT_UNAVAILABLE');
-  const file=path.join(root,'routes.json');
+  // Match the existing authenticated /routes.json nginx alias. Never fall back
+  // to a different root-level file which could be stale or unrelated.
+  let reportDir=root;
+  for(const segment of ['.artifacts','reports']){
+   reportDir=path.join(reportDir,segment);
+   const stat=fs.lstatSync(reportDir);
+   if(!stat.isDirectory()||stat.isSymbolicLink())return fail('ROUTE_REPORT_UNAVAILABLE');
+  }
+  const file=path.join(reportDir,'scan-apps-latest.json');
   const a=fs.lstatSync(file,{bigint:true});if(!safeStat(a))return fail('ROUTE_REPORT_UNAVAILABLE');
   fd=fs.openSync(file,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK);
   const b=fs.fstatSync(fd,{bigint:true});if(!safeStat(b)||!same(a,b))return fail('ROUTE_REPORT_UNAVAILABLE');
@@ -41,7 +49,7 @@ function readRouteReport({root}={}){
  finally{if(fd!==undefined){try{fs.closeSync(fd);}catch{}}}
 }
 function validRoute(route){
- return typeof route==='string'&&route.length<=160&&/^\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9._~-]+)*\/?$/.test(route)&&!route.split('/').some(x=>x==='.'||x==='..');
+ return typeof route==='string'&&route.length<=160&&/^\/(?:\.well-known|[A-Za-z0-9_-]+)(?:\/[A-Za-z0-9._~-]+)*\/?$/.test(route)&&!route.split('/').some(x=>x==='.'||x==='..');
 }
 function scanTime(report,now){
  const raw=own(report,'generatedAt');
@@ -73,7 +81,7 @@ function groundRouteQuestion({query,report,now=Date.now()}={}){
  if(all.length>MAX_ROUTES)return fail('ROUTE_REPORT_TOO_LARGE');
  const routes=all.filter(validRoute).sort();
  const time=scanTime(report,now),label=scanLabel(time);
- const explicit=(query.match(/\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9._~-]+)*\/?/g)||[]).filter(validRoute).map(normalizedRoute);
+ const explicit=(query.match(/\/(?:\.well-known|[A-Za-z0-9_-]+)(?:\/[A-Za-z0-9._~-]+)*\/?/g)||[]).filter(validRoute).map(normalizedRoute);
  const tokens=new Set((query.toLowerCase().match(/[a-z0-9_-]+/g)||[]));
  let matches;
  if(explicit.length)matches=routes.filter(route=>explicit.includes(normalizedRoute(route)));
@@ -98,7 +106,7 @@ function groundRouteQuestion({query,report,now=Date.now()}={}){
  const examples=[];
  for(const route of routes){
   const readings=statuses(report,route,time);
-  totals.unmeasured+=TARGETS.length-readings.length;
+  totals.unmeasured+=TARGETS.filter(t=>plain(own(report.summary,t))).length-readings.length;
   for(const {target,status} of readings){
    if(status>=500){totals.serverErrors++;if(examples.length<MAX_MATCHES)examples.push(route+' '+target+': '+status);}
    else if(status>=400)totals.clientErrors++;
