@@ -23,7 +23,7 @@ const isTechnical=r=>{
 };
 function readings(report,r){
  const out={};
- for(const target of ['localhost','ngrok']){
+ for(const target of ['localhost','local-proxy','ngrok']){
   const code=get(get(get(report.summary,target),r),'status');
   if(Number.isSafeInteger(code)&&code>=100&&code<=599)out[target]=code;
  }
