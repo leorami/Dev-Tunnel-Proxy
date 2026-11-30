@@ -919,7 +919,10 @@ async function handle(req, res){
         const ownerSessionId=calliopeAskRuntime().sessionKey(extractSessionToken(req));
         if(ownerSessionId){
           let local=null;
+          // A request may have been revoked while its body or local model was pending.
+          if(!requireAuth(req,res,u))return;
           try{local=await calliopeAskRuntime().ask({ownerSessionId,query:request.query});}catch{local=null;}
+          if(!requireAuth(req,res,u)){calliopeAskRuntime().invalidate(ownerSessionId);return;}
           if(local&&local.ok===true&&local.usedAI===true&&local.mode==='local_model_readonly'){
             return send(res,200,{
               ok:true,
@@ -956,8 +959,10 @@ async function handle(req, res){
     if (req.method==='POST' && u.pathname===apiPath('ai/audit') && inlineHostDockerUnavailable()){
       const rc2SafeAuditInput=await readBoundedAuditBody(req);
       if(!rc2SafeAuditInput)return send(res,400,{ok:false,error:'INVALID_AUDIT_BODY'});
+      if(!requireAuth(req,res,u))return;
       const auditObservation=await rc2SafeLocalAudit.audit(rc2SafeAuditInput);
       const {httpStatus,...auditResult}=auditObservation;
+      if(!requireAuth(req,res,u))return;
       try{
         calliopeAskRuntime().rememberAudit(
           calliopeAskRuntime().sessionKey(extractSessionToken(req)),
