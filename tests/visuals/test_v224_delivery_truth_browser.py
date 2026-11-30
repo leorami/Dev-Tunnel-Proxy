@@ -182,3 +182,19 @@ class DeliveryTruth(unittest.TestCase):
         page.wait_for_timeout(500)
         self.assertLessEqual(page.evaluate("() => document.documentElement.scrollWidth"), 320)
         self._shot(page, "SOURCE_RECONSTRUCTED_PREVIEW-approved-applications-compact-light.png")
+
+
+    def test_historical_conflict_summary_keeps_application_actions_in_the_desktop_first_fold(self):
+        page = self.session.open("/status/status.html", 1365, 900, "light")
+        page.wait_for_selector(".app-card", timeout=8000)
+        page.wait_for_timeout(250)
+        conflict = page.locator("#conflictCard")
+        self.assertIn("Reported conflict count", conflict.inner_text())
+        self.assertIn("details unavailable", conflict.inner_text())
+        self.assertLessEqual(conflict.bounding_box()["height"], 205)
+        first = page.locator(".app-card").first
+        self.assertLess(first.bounding_box()["y"], 680)
+        action = first.locator(".app-card-actions .btn").first.bounding_box()
+        self.assertLessEqual(action["y"] + action["height"], 900)
+        self.assertTrue(page.locator("#conflictFixBtn").is_visible())
+        self.assertTrue(page.locator("#conflictAckBtn").is_visible())
