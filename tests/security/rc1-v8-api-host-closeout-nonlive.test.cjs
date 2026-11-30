@@ -30,7 +30,7 @@ function hangReloadDriver(){
  };
 }
 async function workspace(){
- const root=await fs.mkdtemp(path.join(os.tmpdir(),'dpv8-closeout-'));
+ const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'dpv8-closeout-')));
  await fs.chmod(root,0o700);
  for(const d of ['apps','overrides','config','build','build/sites-enabled','.artifacts',
   '.artifacts/route-mutation-locks','spool','fence']){

@@ -6,7 +6,7 @@ const os=require('node:os');
 const path=require('node:path');
 const {createHostOperationQuarantine}=require('../../utils/rc1-host-operation-quarantine.cjs');
 async function fixture(){
-  const root=await fs.mkdtemp(path.join(os.tmpdir(),'dpv7-host-'));
+  const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'dpv7-host-')));
   await fs.chmod(root,0o700);
   return {root,close:()=>fs.rm(root,{recursive:true,force:true})};
 }

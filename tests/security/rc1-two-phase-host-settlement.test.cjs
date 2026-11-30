@@ -10,7 +10,7 @@ const {createSignedCandidateRequest}=require('../../utils/rc1-content-bound-acti
 const {createTwoPhaseHostSettlement,createVerifiedApiSettlementAck,verifySignedFinalSettlement}=require('../../utils/rc1-two-phase-host-settlement.cjs');
 const SECRET=Buffer.from('2d'.repeat(32),'hex');
 async function fixture(){
- const dir=await fs.mkdtemp(path.join(os.tmpdir(),'dpv12-settle-'));
+ const dir=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'dpv12-settle-')));
  await fs.chmod(dir,0o700);
  const approvedRoot=path.join(dir,'approved');
  const leaseDir=path.join(dir,'lease');

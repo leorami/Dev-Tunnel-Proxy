@@ -16,7 +16,7 @@ const EXPECTED=[
  {destination:'/etc/nginx/conf.d/sites-enabled',source:'/private/dp-test/sites',readOnly:true}
 ];
 async function setup(){
- const base=await fs.mkdtemp(path.join(os.tmpdir(),'dp11-host-'));
+ const base=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'dp11-host-')));
  const approvedRoot=path.join(base,'approved'),runtimeRoot=path.join(base,'runtime');
  for(const d of [approvedRoot,runtimeRoot,path.join(approvedRoot,'config'),
    path.join(approvedRoot,'build/sites-enabled'),path.join(runtimeRoot,'etc/nginx/conf.d/sites-enabled')])

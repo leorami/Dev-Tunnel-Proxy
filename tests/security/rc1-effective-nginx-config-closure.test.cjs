@@ -10,7 +10,7 @@ const MAIN=`user nginx;\nevents { worker_connections 1024; }\nhttp { include /et
 const DEFAULT=`server { listen 80;\n include /etc/nginx/conf.d/sites-enabled/*.conf;\n location / { return 200 'include /not/a/directive'; }\n}\n`;
 const BUNDLE=`# generated routes\nlocation /app/ { proxy_pass http://app:3000; }\n`;
 async function fixture(){
- const root=await fs.mkdtemp(path.join(os.tmpdir(),'dpv9-closure-'));await fs.chmod(root,0o700);
+ const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'dpv9-closure-')));await fs.chmod(root,0o700);
  for(const p of ['build','build/sites-enabled','config'])await fs.mkdir(path.join(root,p),{mode:0o700});
  const files={main:path.join(root,'config/nginx.production.conf'),default:path.join(root,'config/default.production.conf'),bundle:path.join(root,'build/sites-enabled/apps.generated.conf')};
  for(const [k,s]of [['main',MAIN],['default',DEFAULT],['bundle',BUNDLE]])await fs.writeFile(files[k],s,{mode:0o600});

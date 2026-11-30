@@ -81,8 +81,13 @@ test('unversioned shared assets stay the V214 bytes', () => {
 
 test('the three documents name one shared css and js, and the names are their hashes', () => {
   const release = releaseFromRepo();
-  assert.equal(release.cssName, `common.v222-${sha256(release.cssBytes).slice(0, 12)}.css`);
-  assert.equal(release.jsName, `common.v222-${sha256(release.jsBytes).slice(0, 12)}.js`);
+  assert.equal(release.cssName, `common.v223-${sha256(release.cssBytes).slice(0, 12)}.css`);
+  assert.equal(release.jsName, `common.v223-${sha256(release.jsBytes).slice(0, 12)}.js`);
+  const frozenV222Css = fs.readFileSync(path.join(STATUS, 'common.v222-24eeab798cad.css'));
+  const frozenV222Js = fs.readFileSync(path.join(STATUS, 'common.v222-4ee198ef1ead.js'));
+  assert.equal(sha256(frozenV222Css).slice(0, 12), '24eeab798cad');
+  assert.equal(sha256(frozenV222Js).slice(0, 12), '4ee198ef1ead');
+  assert.equal(release.jsBytes.includes(fs.readFileSync(path.join(ROOT, 'utils/status-application-projection.cjs'))), true);
   const frozenCss = fs.readFileSync(path.join(STATUS, 'common.v215-42c0928ec30a.css'));
   assert.deepEqual(frozenCss, fs.readFileSync(path.join(STATUS, 'common.css')));
   assert.ok(release.cssBytes.subarray(0, frozenCss.length).equals(frozenCss));
@@ -92,7 +97,7 @@ test('the three documents name one shared css and js, and the names are their ha
   assert.doesNotMatch(js, /href\s*=\s*['"]\/status\/common\.css['"]/);
   for (const name of DOCUMENTS) {
     const html = fs.readFileSync(path.join(STATUS, name), 'utf8');
-    assert.match(html, new RegExp(`href="/status/${release.cssName}" data-dtp-shared-style="v222"`));
+    assert.match(html, new RegExp(`href="/status/${release.cssName}" data-dtp-shared-style="v223"`));
     assert.match(html, new RegExp(`src="/status/${release.jsName}"`));
     assert.doesNotMatch(html, /href="\/status\/common\.css"/);
     assert.doesNotMatch(html, /src="\/status\/common\.js"/);

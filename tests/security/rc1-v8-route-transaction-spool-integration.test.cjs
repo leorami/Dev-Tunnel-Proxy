@@ -12,7 +12,7 @@ const {createSpoolClient,createSpoolHost,provisionPrivateQueue}=require('../../u
 
 const SUCCESS='RELOAD_AND_VERIFICATION_REPORTED';
 async function fixture({hostStatus=SUCCESS,respond=true}={}){
- const root=await fs.mkdtemp(path.join(os.tmpdir(),'dpv8-txn-'));await fs.chmod(root,0o700);
+ const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'dpv8-txn-')));await fs.chmod(root,0o700);
  for(const d of ['apps','overrides','config','build','build/sites-enabled','.artifacts','.artifacts/route-mutation-locks','queue']){
   await fs.mkdir(path.join(root,d),{mode:0o700});
  }

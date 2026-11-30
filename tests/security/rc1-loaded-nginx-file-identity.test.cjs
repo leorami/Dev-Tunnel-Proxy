@@ -6,7 +6,7 @@ const path=require('node:path');
 const os=require('node:os');
 const {inspectLoadedNginxFileIdentity}=require('../../utils/rc1-loaded-nginx-file-identity.cjs');
 async function fixture(){
- const base=await fs.mkdtemp(path.join(os.tmpdir(),'dpv9-loaded-'));
+ const base=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'dpv9-loaded-')));
  const approved=path.join(base,'approved'),live=path.join(base,'runtime');
  for(const d of [approved,live,'build','build/sites-enabled','config','etc','etc/nginx','etc/nginx/conf.d','etc/nginx/conf.d/sites-enabled']){
   const root=['approved','runtime'].includes(d)?base:d.startsWith('etc')?live:approved;

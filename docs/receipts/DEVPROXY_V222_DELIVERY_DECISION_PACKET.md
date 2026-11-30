@@ -66,3 +66,40 @@ Each step has a preflight and an inverse. Stop on the first failed preflight. Do
 ## One decision
 
 Qualify this source candidate, or do not. Live replacement, model enablement, protected merge, and owner UAT are not included.
+
+## V223 successor — one replacement, still not authorized
+
+V223 does not add a second app, a second listener, or a model flag. The V222 order above remains the inverse back to the V222 documents. The next live step, if the owner later authorizes it on an idle Trajectory boundary, is one managed replacement of the components below. V220 already showed the read-only single-file bind cannot take a host rename. This packet does not repeat that probe and does not overwrite a live file in place.
+
+Observed once, read-only, on 2026-11-30 before any source edit. No container was restarted.
+
+- `dev-proxy` image `sha256:9b2ae98f11d8fee29d1f62e7eb08b0a3f2a43cae081b081fb48740154636f0b1`, created 2026-11-06, running. Its `/usr/share/nginx/html/status` mount is the owner checkout, not this candidate.
+- `dev-proxy-config-api` image `sha256:f44b069ce4b5d00cb4f7dff81821a4a6953e3790420040abf300139b1d317c6c`, created 2026-11-25, running.
+- Selected nginx config `/Users/leorami/Library/Application Support/devproxy-rc2-durable/stage/overlay/default.production.conf`, 19008 bytes, SHA-256 `41fca1f8ec25bacfb202bbd4073835bef60499992485ba9227afce02f04f86b1`.
+- Served status documents in that mount: `status.html` `8ead4bbf3437c6364517a3f9834b732b7776fe7f60069c2eaa4a926255b43d35`, `health.html` `11380567f1dba63faf2ce52262a6edbc0f31ea829401c5cd62dfe150bf4834ac`, `reports.html` `ee545a532e43c26bf502656d74d477aa04ac9540f7e552e24f3896ffec8b399f`. The v222 and v223 bundles are not in that directory.
+- Existing scan report: 34313 bytes, 28 routes, summary targets `local-proxy` and `ngrok`, `generatedAt` present. Route names and bodies were not recorded. `PROCESS_ROUTE_LIMIT` in the projection is 512, headroom over that measured 28, and a larger report is an explicit partial result.
+
+Add only:
+
+| Path | SHA-256 |
+| --- | --- |
+| `status/common.v223-690b457cf425.css` | `690b457cf42507dc763bea5f488f2dd61eb3a3905008523c37efc71df11e651d` |
+| `status/common.v223-52b33a397593.js` | `52b33a397593ecf00e04a4ee5c6cf8a6f1a90a5051fd752c557ee50aca5ae8c8` |
+
+The v223 script contains the exact bytes of `utils/status-application-projection.cjs` (`dc21261fcc0c43f4f4d02e000daf6b44f7aa2fb0421e89923de9e051365b524d`). v215 and v222 bytes in the tables above stay. `utils/proxyConfigAPI.js` is unchanged in this successor (`b0c96e03a8bd8f037a9f723d5ea60b25907f5a56ba97a594f82951d0af00c5b4` at the V223 pin plus this branch's other edits). Changed with the projection: `utils/calliope-route-report-grounding.cjs` `343c28a3b819a4b27807ff3bb441af587740f47c3e19e05e3fde7baefdfa586d`.
+
+Document targets, three references each, marker `v223`:
+
+| Document | Candidate SHA-256 |
+| --- | --- |
+| `status/health.html` | `393ee479f0a39bb15ff05148f8a678903ef1c5043bb5bb29c520b113b4e2815b` |
+| `status/reports.html` | `acfb11d7e519ff3c286a50410b81250b60ee507e86d17210de6d6cf708d565e2` |
+| `status/status.html` | `cc3cc00a7844fad9757a924940eeb14b3caa32a81c487b61541866df8feb362a` |
+
+Order, still gated. Stop on the first failed preflight. No reload, no recreate, no model flag.
+
+1. Preflight: the running image ids and the three served document hashes still match this section, and the two v223 names are absent on the served tree. Action: add only the two v223 files next to the existing served files. Inverse: delete those two names. Open tabs keep the names they already loaded.
+2. Preflight: the two new files match the table. Action: switch the three served documents to the candidate bytes in one replacement. Inverse: restore the three served hashes in this section. Owner route data, promotions, and the scan report are not part of the replacement.
+3. Preflight: an authenticated Ask with the model flag unset still returns `usedAI: false`. The grounding module change is source for the API image, which is not the running Nov 25 image. Shipping that module is a separate explicit grant, not this document switch, and not a single-file bind. Inverse of a later API grant: restore the previous API image. Do not enable `DEVPROXY_CALLIOPE_LOCAL_MODEL`.
+
+Trajectory `leorami/human-trajectory-ops` #90 was rechecked before this section. The engineer terminal is still #7269881554. Comment #7270184535 after it is a READY record, not a shared-runtime claim. No shared proxy operation was performed. Origin namespaces visible to this session were empty, so Core blob `fda5e7311b8e0cc692827ad0918fb8fdec1f0250` and registry blob `60d1ad8497f921333aa470ea794716070f6cfe69` were not re-read. No private mirror was created. The registration gap stands.

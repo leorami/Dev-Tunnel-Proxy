@@ -96,3 +96,39 @@ test('a mixed explicit question does not silently drop the route absent from the
  assert.match(out.answer,/absent-app/);assert.match(out.answer,/not present in (?:the |this )?route report/i);
  assert.equal(out.liveAttested,false);
 });
+
+test('a producer transport error is not an unmeasured reading and its text stays internal',()=>{
+ const r=report();
+ r.summary={'local-proxy':{'/sample-app/':{error:'connect ECONNREFUSED 10.9.8.7 secret'}}};
+ const out=groundRouteQuestion({query:'How is sample-app doing?',report:r,now:NOW});
+ assert.equal(out.ok,true);
+ assert.match(out.answer,/local-proxy: transport error/);
+ assert.doesNotMatch(JSON.stringify(out),/ECONNREFUSED|10\.9\.8\.7|secret/);
+ assert.equal(out.executionAuthorized,false);
+});
+
+test('a readable application name does not collide with a longer name or the word status',()=>{
+ const named=groundRouteQuestion({query:'How is sample app doing?',report:report(),now:NOW});
+ assert.equal(named.ok,true);
+ assert.match(named.answer,/\/sample-app\//);
+ assert.doesNotMatch(named.answer,/sample-app-extra/);
+ const r=report();
+ r.metadata['/status/']={sourceFile:'apps/status.conf'};
+ r.summary.localhost['/status/']={status:500};
+ const overview=groundRouteQuestion({query:'What is the status of my applications?',report:r,now:NOW});
+ assert.equal(overview.ok,true);
+ assert.match(overview.answer,/known applications/);
+ assert.doesNotMatch(overview.answer,/\/status\/ is in the route report/);
+});
+
+test('a cause question stays uncertain and points at the existing read-only Diagnose',()=>{
+ const out=groundRouteQuestion({query:'Why is sample-app failing?',report:report(),now:NOW});
+ assert.equal(out.ok,true);
+ assert.match(out.answer,/cause is unknown|not established/i);
+ assert.match(out.answer,/Diagnose/);
+ assert.match(out.answer,/\/sample-app\//);
+ assert.doesNotMatch(out.answer,/root cause is|because the upstream/i);
+ assert.equal(out.healingPerformed,false);
+ assert.equal(out.scanStale,false);
+ assert.equal(out.scanGeneratedAt,'2026-01-02T11:59:00.000Z');
+});
