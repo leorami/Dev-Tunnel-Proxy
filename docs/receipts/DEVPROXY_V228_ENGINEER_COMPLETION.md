@@ -34,7 +34,7 @@ Adoption, only after a later grant and an idle shared runtime. Do not use this p
 
 1. Refuse if the running API is not `5e8c6f5e8de46aec12d0296b075ef693dc16a6c89f9607ce841d353fe469fba0`, the image is not `sha256:f44b069ce4b5d00cb4f7dff81821a4a6953e3790420040abf300139b1d317c6c`, or the address is not `172.18.0.6`.
 2. Keep proxy `3506d7fe0b819a2603e069b09cd8fe5483c9e514959f7c267e177dfe30942192` unreloaded.
-3. Inverse is the retained stopped container `5029fb45374218a62b57e00006b67cf1667ec746c909590bb776d7fe32f2e46d`, by that exact id. Do not create a second inverse.
+3. CORRECTED by V229: the immediate rollback is the pre-transaction running API `5e8c6f5e8de46aec12d0296b075ef693dc16a6c89f9607ce841d353fe469fba0`, retained by that exact id when it is stopped. The already stopped container `5029fb45374218a62b57e00006b67cf1667ec746c909590bb776d7fe32f2e46d` is historical retention only. The earlier sentence that named that stopped id as the inverse is wrong and must not be followed.
 
 ## Runtime baseline, read-only
 

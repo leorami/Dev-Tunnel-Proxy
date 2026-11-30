@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { rehearseIsolated } = require('../../scripts/v225-managed-recreate.cjs');
+const { rehearseIsolated, journalOrder } = require('../../scripts/v225-managed-recreate.cjs');
 
 test('hosted fixture proves stale static DNS, one reload, and the document inverse', { timeout: 120000 }, () => {
   const result = rehearseIsolated();
@@ -12,6 +12,14 @@ test('hosted fixture proves stale static DNS, one reload, and the document inver
   assert.equal(result.reloadCount, 2);
   assert.equal(result.proxyIdentityPreserved, true);
   assert.equal(result.documentInverse, true);
+  const order = journalOrder();
+  assert.ok(order.inverse.indexOf('remove-failed-candidate') < order.inverse.indexOf('restore-retained-api'));
+  assert.match(result.immediateRollbackId, /^[a-f0-9]{64}$/);
+  assert.match(result.historicalRetainedId, /^[a-f0-9]{64}$/);
+  assert.notEqual(result.immediateRollbackId, result.historicalRetainedId);
+  assert.equal(result.candidateRemoved, true);
+  assert.equal(result.previousGenerationRestored, true);
+  assert.equal(result.immediatePreimageBound, true);
   assert.ok(result.elapsedMs < 90000, `rehearsal elapsed ${result.elapsedMs}`);
   console.log(`V225_REHEARSAL_MS ${result.elapsedMs} reload_ms ${result.reloadMs}`);
 });

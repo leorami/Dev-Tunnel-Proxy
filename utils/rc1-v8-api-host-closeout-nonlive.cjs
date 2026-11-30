@@ -39,7 +39,7 @@ const NONLIVE=Object.freeze({
  */
 function createNonliveV8ApiHostCloseoutCandidate({
  root,spoolDirectory,fenceDirectory,secret,driver,verifyActiveRoute,
- generateBundle,now=Date.now,timeoutMs=12000,pollMs=20
+ generateBundle,now=Date.now,timeoutMs=12000,pollMs=20,clock,wait
 }={}){
  if(typeof root!=='string'||!path.isAbsolute(root)||typeof generateBundle!=='function'||
     !Buffer.isBuffer(secret)||secret.length<32||!driver||typeof verifyActiveRoute!=='function')
@@ -72,7 +72,9 @@ function createNonliveV8ApiHostCloseoutCandidate({
   while(inProcessSpool.size) await Promise.allSettled([...inProcessSpool]);
  }
  const activation=createRouteActivationSpoolAdapter({
-  approvedRoot:root,spoolClient,timeoutMs,pollMs
+  approvedRoot:root,spoolClient,timeoutMs,pollMs,
+  ...(typeof clock==='function'?{clock}:{}),
+  ...(typeof wait==='function'?{wait}:{})
  });
  const lock=createExclusiveMutationLock({
   directory:path.join(root,'.artifacts','route-mutation-locks')
