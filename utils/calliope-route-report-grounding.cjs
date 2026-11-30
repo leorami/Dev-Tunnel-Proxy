@@ -102,11 +102,12 @@ function groundRouteQuestion({query,report,now=Date.now()}={}){
  const segWords=route=>(route.split('/')[1]||'').toLowerCase().split('-').filter(Boolean);
  const phraseAt=(hay,needle)=>{for(let i=0;i+needle.length<=hay.length;i++)if(needle.every((w,j)=>hay[i+j]===w))return true;return false;};
  let matches;
- if(explicit.length)matches=routes.filter(route=>explicit.includes(normalizedRoute(route)));
+ // Exact lookup spans the complete parsed inventory, not the overview window.
+ if(explicit.length)matches=listed.filter(route=>explicit.includes(normalizedRoute(route)));
  else {
   const hay=wordsOf(query);
-  const rootSegs=new Set(routes.filter(route=>normalizedRoute(route).split('/').filter(Boolean).length===1).map(route=>route.split('/')[1].toLowerCase()));
-  const candidates=routes.filter(route=>{
+  const rootSegs=new Set(listed.filter(route=>normalizedRoute(route).split('/').filter(Boolean).length===1).map(route=>route.split('/')[1].toLowerCase()));
+  const candidates=listed.filter(route=>{
    const needle=segWords(route);
    if(!needle.length||(needle.length===1&&GENERIC.has(needle[0]))||!phraseAt(hay,needle))return false;
    const top=normalizedRoute(route).split('/').filter(Boolean).length===1;
@@ -150,19 +151,24 @@ function groundRouteQuestion({query,report,now=Date.now()}={}){
   if(!inventory.ok)return fail('ROUTE_REPORT_UNAVAILABLE');
   const app5xx=inventory.cards.filter(c=>statuses(report,c.route,time).some(x=>x.status>=500));
   const app4xx=inventory.cards.filter(c=>statuses(report,c.route,time).some(x=>x.status>=400&&x.status<500));
-  const unknown=inventory.cards.filter(c=>statuses(report,c.route,time).length===0);
+  const appTransport=inventory.cards.filter(c=>transportLine(report,c.route,time).length>0);
+  const unknown=inventory.cards.filter(c=>statuses(report,c.route,time).length===0&&transportLine(report,c.route,time).length===0);
   const auxiliary=[...inventory.cards.flatMap(c=>c.details),...inventory.infrastructure];
   const tech4xx=auxiliary.reduce((n,d)=>n+statuses(report,d.route,time).filter(x=>x.status>=400&&x.status<500).length,0);
   const tech5xx=auxiliary.reduce((n,d)=>n+statuses(report,d.route,time).filter(x=>x.status>=500).length,0);
-  const text=inventory.cards.length+' known applications in the scan; '+app5xx.length+' reported application 5xx, '+app4xx.length+' application 4xx, '+unknown.length+' without usable readings; '+tech4xx+' technical 4xx and '+tech5xx+' technical 5xx readings. Auxiliary errors are not proof of application downtime. '+label;
+  const techTransport=auxiliary.reduce((n,d)=>n+transportLine(report,d.route,time).length,0);
+  const coverage=inventory.partial?'Partial application inventory: '+inventory.cards.length+' applications represented; '+inventory.omitted+' additional route'+(inventory.omitted===1?'':'s')+' not included in this projection. ':inventory.cards.length+' known applications in the scan; ';
+  const text=coverage+app5xx.length+' reported application 5xx, '+app4xx.length+' application 4xx, '+appTransport.length+' applications with reported transport errors, '+unknown.length+' without usable readings; '+tech4xx+' technical 4xx, '+tech5xx+' technical 5xx and '+techTransport+' technical transport error'+(techTransport===1?'':'s')+' readings. Application categories can overlap across targets. Auxiliary errors are not proof of application downtime. '+label;
   const examples=app5xx.slice(0,MAX_MATCHES).filter(c=>validRoute(c.route)).map(c=>c.route);
   return finish(text+(examples.length?' Applications with reported 5xx: '+examples.join(', ')+'.':'')+' Cause is not established; no repair was performed.'+boundNote,[Object.freeze({id:'doc:route-scan-overview',kind:'document',summary:text})],[],time);
  }
- const totals={serverErrors:0,clientErrors:0,success:0,other:0,unmeasured:0};
+ const totals={serverErrors:0,clientErrors:0,success:0,other:0,transportErrors:0,unmeasured:0};
  const examples=[];
  for(const route of routes){
   const readings=statuses(report,route,time);
-  totals.unmeasured+=TARGETS.filter(t=>plain(own(report.summary,t))).length-readings.length;
+  const transports=transportLine(report,route,time).length;
+  totals.transportErrors+=transports;
+  totals.unmeasured+=TARGETS.filter(t=>plain(own(report.summary,t))).length-readings.length-transports;
   for(const {target,status} of readings){
    if(status>=500){totals.serverErrors++;if(examples.length<MAX_MATCHES)examples.push(route+' '+target+': '+status);}
    else if(status>=400)totals.clientErrors++;
@@ -170,7 +176,7 @@ function groundRouteQuestion({query,report,now=Date.now()}={}){
    else totals.other++;
   }
  }
- const text=routes.length+' known routes; '+totals.serverErrors+' reported 5xx readings, '+totals.clientErrors+' reported 4xx readings, '+totals.success+' reported 2xx readings, '+totals.other+' other HTTP readings, '+totals.unmeasured+' unmeasured target/route pairs. These are readings, not counts of down applications. '+label;
+ const text=routes.length+' known routes; '+totals.serverErrors+' reported 5xx readings, '+totals.clientErrors+' reported 4xx readings, '+totals.success+' reported 2xx readings, '+totals.other+' other HTTP readings, '+totals.transportErrors+' reported transport errors, '+totals.unmeasured+' unmeasured target/route pairs. These are readings, not counts of down applications. '+label;
  const answer=text+(examples.length?' Examples of 5xx: '+examples.join('; ')+'.':'')+' Cause is not established; no repair was performed.';
  return finish(answer+boundNote,[Object.freeze({id:'doc:route-scan-overview',kind:'document',summary:text})],[Object.freeze(totals)],time);
 }
