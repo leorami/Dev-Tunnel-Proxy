@@ -27,7 +27,7 @@ test('production secure handler: auth, health, local Ask, honest thoughts, legac
     fs.copyFileSync(path.join(root,'utils',entry.name),path.join(scratch,'utils',entry.name));
   }
   for(const d of ['docs','apps','.artifacts'])fs.mkdirSync(path.join(scratch,d));
-  fs.writeFileSync(path.join(scratch,'README.md'),'# Fixture\n\nThe zephyr proxy route uses a signed worker and owner review.\n');
+  fs.writeFileSync(path.join(scratch,'README.md'),'<!-- calliope:current:start -->\n# Fixture\n\nThe zephyr proxy route uses a signed worker and owner review.\n<!-- calliope:current:end -->\n');
   fs.writeFileSync(path.join(scratch,'apps','one.conf'),'# fixture only\n');
   const diagnostics=path.join(scratch,'.artifacts','bundle-diagnostics.json');
   fs.writeFileSync(diagnostics,JSON.stringify({included:[

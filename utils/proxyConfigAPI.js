@@ -925,7 +925,7 @@ async function handle(req, res){
       let modelOutcome=requested&&modelEnabled?'unavailable':'not_enabled';
       // One immutable-per-turn projection of the same scan the Status page reads.
       const scan=readRouteReport({root:ROOT});
-      const routeFacts=scan.ok?groundRouteQuestion({query:request.query,report:scan.report}):null;
+      const routeFacts=groundRouteQuestion({query:request.query,report:scan.ok?scan.report:null});
       if(requested&&modelEnabled){
         const ownerSessionId=calliopeAskRuntime().sessionKey(extractSessionToken(req));
         if(ownerSessionId){

@@ -92,7 +92,7 @@ test('consented authenticated Ask prefers a verified local model, then explain, 
     fs.mkdirSync(path.join(scratch, 'docs'));
     fs.mkdirSync(path.join(scratch, 'apps'));
     fs.mkdirSync(path.join(scratch, '.artifacts'));
-    fs.writeFileSync(path.join(scratch, 'README.md'), '# Fixture\n\nThe zephyr proxy route uses a signed worker and owner review.\n');
+    fs.writeFileSync(path.join(scratch, 'README.md'), '<!-- calliope:current:start -->\n# Fixture\n\nThe zephyr proxy route uses a signed worker and owner review.\n<!-- calliope:current:end -->\n');
     fs.writeFileSync(path.join(scratch, 'apps', 'one.conf'), '# fixture only\n');
     fs.writeFileSync(path.join(scratch, '.artifacts', 'bundle-diagnostics.json'), JSON.stringify({included: [
       {kind: 'app', source: 'apps/one.conf', pathSpec: '/one/'},
@@ -150,11 +150,25 @@ test('consented authenticated Ask prefers a verified local model, then explain, 
     assert.equal(disabled.body.usedAI, false);
     assert.equal(disabled.body.mode, 'local_documentation');
     assert.deepEqual(disabled.body.localModel, {requested: true, outcome: 'not_enabled'});
+    const noScan=await request('POST','/devproxy/api/ai/ask',{query:'Is /fixture-app/ healthy?'},session);
+    assert.equal(noScan.code,200);
+    assert.equal(noScan.body.mode,'local_route_report');
+    assert.match(noScan.body.answer,/report.*unavailable/i);
+    assert.deepEqual(noScan.body.sources,[]);
+    assert.equal(noScan.body.healingPerformed,false);
     // V223: actual nginx report alias, not a fabricated ROOT/routes.json.
     const reportDir=path.join(scratch,'.artifacts','reports');
     fs.mkdirSync(reportDir);
     const report={generatedAt:new Date().toISOString(),metadata:{'/fixture-app/':{sourceFile:'apps/fixture-app.conf'}},summary:{localhost:{'/fixture-app/':{status:503}},ngrok:{'/fixture-app/':{status:503}}}};
     fs.writeFileSync(path.join(reportDir,'scan-apps-latest.json'),JSON.stringify(report),{mode:0o600});
+    for(const query of ['Why is phantom-app failing?','What caused the error?']){
+      const unknown=await request('POST','/devproxy/api/ai/ask',{query},session);
+      assert.equal(unknown.code,200,query);
+      assert.equal(unknown.body.mode,'local_route_report');
+      assert.match(unknown.body.answer,/cause is unknown/i);
+      assert.doesNotMatch(unknown.body.answer,/known applications in the scan|localhost: 503|documentation excerpts/i);
+      assert.equal(unknown.body.healingPerformed,false);
+    }
     const routeQuery='How is fixture-app doing?';
     const named=await request('POST','/devproxy/api/ai/ask',{query:routeQuery},session);
     assert.equal(named.code,200);

@@ -1,5 +1,18 @@
 # Calliope AI Assistant - Complete Guide
 
+## Current secure-mode guidance
+
+<!-- calliope:current:start -->
+
+Calliope is the Dev Proxy's warm, practical assistant. In the currently approved secure mode, she can explain the known application inventory, named route readings, historical scan freshness, and current reviewed documentation. She distinguishes facts from unknown causes and can direct you to an existing read-only check.
+
+Ask does not automatically run diagnostics, edit routes, reload nginx, restart Docker, or repair applications. A separate authenticated Diagnose or Self-Check can obtain a bounded HTTP HEAD observation. A historical error or a single status code cannot establish current browser health or root cause. The local model is off by default; separately enabled local inference requires explicit per-turn consent.
+
+<!-- calliope:current:end -->
+
+> **Historical reference:** The original guide below is retained for design and implementation history. Its examples, commands and autonomous-repair descriptions are not current secure-mode authority. Consult the current guidance and actual runtime evidence before operating the proxy.
+
+
 **Legacy edition:** January 2026, version 1.1. **Operational correction:** November 20, 2026.
 
 > **IMPORTANT — SECURE MODE IS OBSERVATION-ONLY BY DEFAULT.**

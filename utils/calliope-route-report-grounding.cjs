@@ -86,9 +86,40 @@ function finish(answer,evidence,facts,time){
   sources:Object.freeze(['routes.json']),evidence:Object.freeze(evidence),facts:Object.freeze(facts),
   scanGeneratedAt:time?time.iso:null,scanStale:time?time.stale===true:null,...FLAGS});
 }
+// Explicit operational questions with no matching inventory evidence deserve
+// uncertainty, not generic documentation or an unrelated fleet overview.
+function inventoryIntent(query){
+ return /^(?:please\s+)?(?:list|show(?:\s+me)?|name)\s+(?:(?:all|the|my|known|registered|available)\s+)*(?:apps|applications|services)[.!?]*$/i.test(query.trim())||
+  /^(?:what|which)\s+(?:(?:my|the|known|registered|available)\s+)*(?:apps|applications|services)(?:\s+(?:do you know(?: about)?|are (?:in (?:the|this|my) (?:report|scan|inventory)|known|registered|available)|are there|do (?:i|we) have))?[.!?]*$/i.test(query.trim());
+}
+function operationalIntent(query){
+ const q=query.trim().replace(/\s+/g,' ');
+ if(inventoryIntent(q))return true;
+ // Do not divert general documentation or how-to questions to live status.
+ if(/^(?:how (?:do|can|could|should|would) (?:i|we|you)|what does|where (?:can|do|is).*documented)\b/i.test(q))return false;
+ const symptom=/\b(?:fail(?:ing|ed|s|ure)?|errors?|outages?|down|up|unhealthy|healthy|broken|reachable|unreachable|working|doing|missing|unavailable|timeout|timed out|redirect(?:ing|ed)?|respond(?:ing|ed)?|return(?:ing|ed)?|[45]\d\d)\b/i;
+ if(/^(?:why\b|how (?:is|are|was|were)\b)/i.test(q))return symptom.test(q);
+ return /^(?:what (?:caused|happened|(?:is|was) (?:wrong|the cause|the status|the health))\b|what's (?:wrong|the cause|the status)\b|(?:status|health) of\b|is\b.*\b(?:healthy|up|down|failing|broken|reachable|working|available)\b|are\b.*\b(?:healthy|up|down|failing|broken|reachable|working|available)\b|does\b.*\b(?:work|respond)\b|which\b.*\b(?:errors?|failing|down|unhealthy|broken|issues?|status|health)\b)/i.test(q);
+}
+function fleetOverviewIntent(query){
+ const q=query.trim().replace(/\s+/g,' ');
+ // A plural fleet subject, not a named unknown app (e.g. phantom-app).
+ const subject=String.raw`(?:(?:all|the|my|our|known|registered|available|any|these)\s+)*(?:routes|apps|applications|services)\b`;
+ return new RegExp('^(?:which|what|are|how are)\\s+'+subject,'i').test(q)||
+  new RegExp('^(?:what (?:is|was)|what\\x27s)\\s+(?:the\\s+)?(?:status|health)\\s+of\\s+'+subject,'i').test(q);
+}
+function noOperationalEvidence(time,available){
+ const label=available?scanLabel(time):'The route report is unavailable; not a live health observation.';
+ const answer=(available?'I cannot determine the requested status or cause from the route report. The requested application, route, or incident is not identified by the available evidence.':'I cannot determine the requested status or cause because the route report is unavailable.')+' '+label+' The cause is unknown. Use the existing inventory or a read-only Diagnose check; no repair was performed.';
+ if(available)return finish(answer,[Object.freeze({id:'doc:route-scan-unknown',kind:'document',summary:'The report does not establish the requested status or cause. '+label})],[],time);
+ return Object.freeze({ok:true,mode:'local_route_report',answer,sources:Object.freeze([]),evidence:Object.freeze([]),facts:Object.freeze([]),scanGeneratedAt:null,scanStale:null,...FLAGS});
+}
 function groundRouteQuestion({query,report,now=Date.now()}={}){
  if(typeof query!=='string'||!query.trim()||Buffer.byteLength(query,'utf8')>512||/[\x00-\x1f\x7f]/.test(query)||!Number.isSafeInteger(now)||now<0)return fail('INVALID_ROUTE_QUESTION');
- if(!plain(report)||!plain(report.metadata)||!plain(report.summary))return fail('ROUTE_REPORT_UNAVAILABLE');
+ if(!plain(report)||!plain(report.metadata)||!plain(report.summary)){
+  const explicit=(query.match(/\/(?:\.well-known|[A-Za-z0-9_-]+)(?:\/[A-Za-z0-9._~-]+)*\/?/g)||[]).some(validRoute);
+  return (operationalIntent(query)||explicit)?noOperationalEvidence(null,false):fail('ROUTE_REPORT_UNAVAILABLE');
+ }
  const all=Object.keys(report.metadata);
  const listed=all.filter(validRoute).sort();
  // Measured inventory was 28 routes. Above the safety ceiling, say so.
@@ -99,8 +130,7 @@ function groundRouteQuestion({query,report,now=Date.now()}={}){
  const explicit=(query.match(/\/(?:\.well-known|[A-Za-z0-9_-]+)(?:\/[A-Za-z0-9._~-]+)*\/?/g)||[]).filter(validRoute).map(normalizedRoute);
  // An ordinary inventory request needs application identities, not merely error counts.
  // Restrict the deterministic list intent so documentation/setup questions remain available.
- const listIntent=/^(?:please\s+)?(?:list|show(?:\s+me)?|name)\s+(?:(?:all|the|my|known|registered|available)\s+)*(?:apps|applications|services)[.!?]*$/i.test(query.trim())||
-  /^(?:what|which)\s+(?:(?:my|the|known|registered|available)\s+)*(?:apps|applications|services)(?:\s+(?:do you know(?: about)?|are (?:in (?:the|this|my) (?:report|scan|inventory)|known|registered|available)|are there|do (?:i|we) have))?[.!?]*$/i.test(query.trim());
+ const listIntent=inventoryIntent(query);
  if(!explicit.length&&listIntent){
   const inventory=projectApplicationCards(report,now);
   if(!inventory.ok)return fail('ROUTE_REPORT_UNAVAILABLE');
@@ -139,6 +169,26 @@ function groundRouteQuestion({query,report,now=Date.now()}={}){
  const missing=[...new Set(explicit)].filter(route=>!matches.some(match=>normalizedRoute(match)===route));
  const missingLine=missing.length?missing.slice(0,MAX_MATCHES).join(', ')+' not present in the route report.'+(missing.length>MAX_MATCHES?' Additional requested routes are absent.':'')+' Absence is not proof a route does not exist or is down.':'';
  if(matches.length){
+  // Use the Status projection's exact ownership, never infer a child by prefix.
+  // Only a timestamped scan can support integration warning readings.
+  const inventory=time?projectApplicationCards(report,now):null;
+  function integrationWarning(route){
+   const card=inventory?.ok?inventory.cards.find(c=>c.route===route):null;
+   if(!card)return '';
+   const details=card.details.flatMap(d=>{
+    const mcp=/(^|\/)mcp$/.test(normalizedRoute(d.route));
+    const readings=Object.entries(d.signals||{}).flatMap(([target,signal])=>{
+     if(!TARGETS.includes(target))return [];
+     if(signal.kind==='transport_error'&&mcp)return [target+': transport error'];
+     if(signal.kind==='http'&&(signal.status>=500||(mcp&&signal.status>=400)))return [target+': '+signal.status];
+     return [];
+    });
+    return readings.length?[{route:validRoute(d.route)?d.route:'Grouped technical route',readings}]:[];
+   });
+   if(!details.length)return '';
+   const shown=details.slice(0,MAX_MATCHES).map(d=>d.route+' ('+d.readings.join(', ')+')');
+   return ' Recorded integration warning: '+shown.join('; ')+'.'+(details.length>shown.length?' Additional integration warnings are in the Status card.':'')+' This is not proof of an application outage.';
+  }
   const selected=matches.slice(0,MAX_MATCHES);
   const facts=selected.map(route=>Object.freeze({route,readings:Object.freeze(statuses(report,route,time).map(Object.freeze))}));
   const lines=facts.map(({route,readings})=>{
@@ -148,16 +198,20 @@ function groundRouteQuestion({query,report,now=Date.now()}={}){
    const body=http||transportText?(http+(http&&transportText?' ':'')+transportText):'No usable timestamped HTTP readings.';
    return route+' is in the route report. '+body;
   });
+  const warnings=facts.map(fact=>integrationWarning(fact.route));
+  const answerLines=lines.map((line,i)=>line+warnings[i]);
   const truncated=matches.length>selected.length?' More matching routes exist; showing '+selected.length+'.':'';
   const uncertain=/\b(?:why|cause|caused)\b/i.test(query)?' The cause is unknown.':'';
-  const answer=lines.join('\n')+(missingLine?'\n'+missingLine:'')+'\n'+label+truncated+uncertain+' Cause is not established by HTTP codes alone. Use the existing read-only Diagnose check for a fresh observation; no repair was performed.'+boundNote;
-  const evidence=facts.map((fact,i)=>Object.freeze({id:'doc:route-scan-'+(i+1),kind:'document',summary:lines[i]+' '+label+' Cause not established.'}));
+  const answer=answerLines.join('\n')+(missingLine?'\n'+missingLine:'')+'\n'+label+truncated+uncertain+' Cause is not established by HTTP codes alone. Use the existing read-only Diagnose check for a fresh observation; no repair was performed.'+boundNote;
+  const evidence=facts.map((fact,i)=>Object.freeze({id:'doc:route-scan-'+(i+1),kind:'document',summary:lines[i]+' '+label+(warnings[i]?' The Status projection records an integration warning; it does not prove application outage.':'')+' Cause not established.'}));
   return finish(answer,evidence,facts,time);
  }
  if(missingLine){
   const answer=missingLine+' '+label+' Check the existing inventory or use a read-only diagnostic; no repair was performed.'+boundNote;
   return finish(answer,[Object.freeze({id:'doc:route-scan-absence',kind:'document',summary:'Requested route not present in the scan. '+label+' Absence is not proof of nonexistence or downtime.'})],[],time);
  }
+ // An unresolved operational question must never be answered from unrelated historical docs.
+ if(operationalIntent(query)&&!fleetOverviewIntent(query))return noOperationalEvidence(time,true);
  // Keep broad inventory summaries separate from unknown named applications.
  if(explicit.length||!/\b(?:routes?|apps?|applications?|services?)\b/i.test(query)||!/\b(?:errors?|down|unhealthy|failing|broken|issues?|status|health)\b/i.test(query))return fail('NO_MATCHING_ROUTE_QUESTION');
  // Application questions use the same ownership projection as the Status view.

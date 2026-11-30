@@ -1,8 +1,11 @@
 # Dev Tunnel Proxy — current operational state
 
-**Evidence cutoff: 2026-11-29.** This is source documentation on a reviewed integration candidate, not independent observation of the running owner application. Recheck actual lifecycle, source and runtime before any release claim.
+**Evidence cutoff: 2026-11-30.** This is source documentation on a reviewed integration candidate, not independent observation of the running owner application. Recheck actual lifecycle, source and runtime before any release claim.
 
 ## Current evidence and priorities
+
+- **V227:** authentic STARTED #271/7288843882 -> RETURNED/STOPPED #271/7289136624, draft #310, receipt `df64715da929affb4b11d3de80d5612fca1f0891`. The primary reports the corrected Config API and V225 frontend are now served in the existing canonical runtime, the original API is retained stopped for inverse, the proxy/address/worker identity are unchanged, and no reload, Signal or model activation occurred. CTO independently reconciled the reported loaded API SHA-256 to qualified Git source `1ead6a1250577126494ed2b165ed1b1f5f64ffe7`, not direct host observation. R2 and portions of R3/R4 were exercised; unknown route/cause fell through to historical documentation promising self-heal. Current owner UAT and independent original pixels remain HOLD. The installed service is not rolled back merely because follow-on source work is pending.
+- **V228:** CTO source-only candidate corrects operational uncertainty, current-only document retrieval, and named-app required integration warning consistency. See [operational truth contract](architecture/DEVPROXY_V228_CALLIOPE_OPERATIONAL_TRUTH.md). Do not confuse candidate source with the V227 served product or infer authority for a new release transaction. No protected merge.
 
 - **V218:** Engineer reported one approved reversible frontend delivery, three documents and two immutable versioned assets, with the old unversioned assets retained. CTO reconciled all five returned hashes to the accepted V217 source. No restart or protected merge. Actual served bytes and browser journeys are Engineer evidence; the six private original images remain inaccessible to CTO. Verified synthetic previews are not live pixel acceptance. See issue #271 comments 7243476405 and 7243608693.
 - **V219:** MCP remains dependent on Trajectory mounting and qualifying its canonical ingress, actual trusted transport and configured OAuth. No route candidate, new listener or deployment. See #271 comment 7245676572. Preserve Trajectory's own active assignment and the shared proxy.

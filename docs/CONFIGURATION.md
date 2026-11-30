@@ -1,5 +1,18 @@
 # Configuration Management Guide
 
+## Current secure-mode guidance
+
+<!-- calliope:current:start -->
+
+A route maps an approved path to an existing application upstream. Configuration changes must preserve reserved management paths, trusted origins, application identity and route ownership. Review the effective configuration and conflicts before an authorized change.
+
+The normal Status search can reveal an application or its auxiliary route without changing configuration. A scan or Diagnose observation alone does not authorize a configuration edit, reload, or repair. Use the separately reviewed management workflow for changes; do not bypass authentication or copy private configuration into chat.
+
+<!-- calliope:current:end -->
+
+> **Historical reference:** The original guide below is retained for design and implementation history. Its examples, commands and autonomous-repair descriptions are not current secure-mode authority. Consult the current guidance and actual runtime evidence before operating the proxy.
+
+
 **Last Updated**: January 2026  
 **Version**: 1.1
 
