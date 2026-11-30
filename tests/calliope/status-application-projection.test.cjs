@@ -102,6 +102,22 @@ test('an auxiliary mcp failure warns without calling the application down',()=>{
  assert.notEqual(card.attention,'failing');
 });
 
+test('a 200 primary with a required child MCP transport error is an integration warning, not a clean card',()=>{
+ const out=projectApplicationCards({metadata:{
+  '/alpha/':{sourceFile:'apps/alpha.conf'},
+  '/alpha/mcp':{sourceFile:'apps/alpha.conf'}
+ },summary:{'local-proxy':{'/alpha/':{status:200},'/alpha/mcp':{error:'connect ECONNREFUSED 10.9.8.7 mcp secret'}}}});
+ const card=out.cards[0];
+ const mcp=card.details.find(d=>d.route==='/alpha/mcp');
+ assert.equal(card.attention,'warning');
+ assert.notEqual(card.attention,'ok-reported');
+ assert.notEqual(card.attention,'failing');
+ assert.equal(card.disposition,'http');
+ assert.equal(mcp.disposition,'transport');
+ assert.deepEqual(mcp.signals['local-proxy'],{kind:'transport_error'});
+ assert.doesNotMatch(JSON.stringify(out),/ECONNREFUSED|10\.9\.8\.7|secret|apps\/alpha|down/);
+});
+
 test('a report larger than the measured headroom is partial instead of discarded',()=>{
  const metadata={};
  for(let i=0;i<513;i++) metadata['/app-'+i+'/']={sourceFile:'apps/app-'+i+'.conf'};
