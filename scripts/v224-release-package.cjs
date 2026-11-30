@@ -21,8 +21,9 @@ const DOCUMENTS = Object.freeze(['health.html', 'reports.html', 'status.html']);
 const ORDER = Object.freeze([
   'stage-static-assets',
   'stage-api-closure',
-  'switch-three-documents',
   'replace-existing-hardened-api',
+  'verify-existing-api-through-canonical-proxy',
+  'switch-three-documents',
 ]);
 const INVERSE = Object.freeze([
   'restore-three-document-preimages',
@@ -103,8 +104,9 @@ function serviceIdentity() {
     ports: api.ports.slice(),
     appMountReadOnly: api.volumes.some((volume) => volume.target === '/app' && volume.read_only === true),
     separateSecretMount: api.volumes.some((volume) => volume.target === '/app/.artifacts/rc2-activation.secret'),
-    productionChangeAuthorized: built.productionChangeAuthorized === false,
-    deployed: built.deployed === false,
+    identityBasis: 'synthetic-hardened-shape-only',
+    productionChangeAuthorized: false,
+    deployed: false,
     historicalRootCompose: 'not-a-launch-command',
   });
 }
@@ -152,28 +154,39 @@ function buildManifest(root) {
 }
 
 function assertStageTarget(target, root) {
+  const original = fs.lstatSync(target);
+  if (original.isSymbolicLink()) throw new Error('stage target symlink');
   const resolved = fs.realpathSync(target);
   const source = fs.realpathSync(root);
   if (resolved === source || resolved.startsWith(source + path.sep)) {
     throw new Error('stage target must not be a git checkout');
   }
+  // A different worktree is no safer than the source checkout.
+  for (let dir = resolved; ; dir = path.dirname(dir)) {
+    if (fs.existsSync(path.join(dir, '.git'))) throw new Error('stage target must not be a git checkout');
+    if (dir === path.dirname(dir)) break;
+  }
   if (resolved.includes(`${path.sep}stage${path.sep}product`)) throw new Error('stage target is the active bind');
   const stat = fs.lstatSync(resolved);
-  if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error('stage target must be a real directory');
+  if (!stat.isDirectory() || stat.isSymbolicLink() || stat.dev !== original.dev || stat.ino !== original.ino) throw new Error('stage target must be a real directory');
+  if ((stat.mode & 0o777) !== 0o700 || (typeof process.getuid === 'function' && stat.uid !== process.getuid())) {
+    throw new Error('stage target must be private, owner mode 0700');
+  }
+  if (fs.readdirSync(resolved).length !== 0) throw new Error('stage target must be empty');
   return resolved;
 }
 
 function stagePackage(root, target) {
   const dest = assertStageTarget(target, root);
   const manifest = buildManifest(root);
-  fs.mkdirSync(path.join(dest, 'api-source'), { recursive: true, mode: 0o700 });
-  fs.mkdirSync(path.join(dest, 'static'), { recursive: true, mode: 0o700 });
+  fs.mkdirSync(path.join(dest, 'api-source'), { mode: 0o700 });
+  fs.mkdirSync(path.join(dest, 'static'), { mode: 0o700 });
   for (const file of manifest.closure) {
     const out = path.join(dest, 'api-source', file.path);
     fs.mkdirSync(path.dirname(out), { recursive: true, mode: 0o700 });
     const bytes = fs.readFileSync(path.join(root, file.path));
     if (sha256(bytes) !== file.sha256) throw new Error(`drift:${file.path}`);
-    fs.writeFileSync(out, bytes, { mode: 0o600 });
+    fs.writeFileSync(out, bytes, { mode: 0o600, flag: 'wx' });
   }
   for (const file of manifest.staticAssets.files) {
     const name = path.basename(file.path);
@@ -187,8 +200,8 @@ function stagePackage(root, target) {
     assetsRetainedForOpenTabs: [manifest.staticAssets.cssName, manifest.staticAssets.jsName],
     apiClosure: manifest.closure.map((file) => file.path),
   };
-  fs.writeFileSync(path.join(dest, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600 });
-  fs.writeFileSync(path.join(dest, 'inverse.json'), `${JSON.stringify(inverse, null, 2)}\n`, { mode: 0o600 });
+  fs.writeFileSync(path.join(dest, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
+  fs.writeFileSync(path.join(dest, 'inverse.json'), `${JSON.stringify(inverse, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
   return { manifest, inverse, dest };
 }
 
