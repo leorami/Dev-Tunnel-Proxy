@@ -69,3 +69,16 @@ test('fixed report reader rejects symlink and hardlink; never rewrites source',(
   assert.equal(readRouteReport({root:dir}).ok,false);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test('application overview uses the same identity projection as Status and separates technical failures',()=>{
+ const r={generatedAt:'2026-01-02T11:59:00Z',metadata:{
+  '/alpha/':{sourceFile:'apps/alpha.conf'},'/beta/':{sourceFile:'apps/beta.conf'},
+  '/alpha/mcp':{sourceFile:'apps/alpha.conf'},'/.well-known/oauth-authorization-server/alpha':{sourceFile:'apps/alpha.conf'}
+ },summary:{localhost:{'/alpha/':{status:503},'/beta/':{status:200},'/alpha/mcp':{status:404},'/.well-known/oauth-authorization-server/alpha':{status:404}}}};
+ const out=groundRouteQuestion({query:'Which applications are failing?',report:r,now:NOW});
+ assert.equal(out.ok,true);assert.match(out.answer,/2 known applications/);
+ assert.match(out.answer,/1 reported application 5xx/);assert.match(out.answer,/2 technical 4xx/);
+ assert.match(out.answer,/not live/i);
+ const detail=groundRouteQuestion({query:'What about /.well-known/oauth-authorization-server/alpha?',report:r,now:NOW});
+ assert.equal(detail.ok,true);assert.match(detail.answer,/localhost: 404/);
+});
