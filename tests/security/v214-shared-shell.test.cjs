@@ -20,7 +20,12 @@ test('health and reports load the local icon script used by the shared header', 
 test('health report-read path does not instruct a scan or invent the current time', () => {
   assert.doesNotMatch(health, /scanApps/);
   assert.doesNotMatch(health, /smart-build\.sh/);
-  assert.doesNotMatch(health, /new Date\(\)/);
+  // Browser check completion has its own clock; historical report times must never use it.
+  assert.match(health, /const observedAt = new Date\(\)\.toISOString\(\)/);
+  assert.match(health, /observedTime\.dateTime = observedAt/);
+  assert.match(health, /const when = reportedTime\(routesObject \? routes\.generatedAt : '', evidenceNow\)/);
+  assert.match(health, /getElementById\('scan-time'\)\.textContent = when/);
+  assert.match(health, /getElementById\('status-report-time'\)\.textContent = reportedTime\(healthRecord\(report\) \? report\.generatedAt : null\)/);
   assert.doesNotMatch(health, /No conflicts/);
   assert.match(health, /Last scan only; not live health/);
   assert.match(health, /id="observed-health"/);
