@@ -186,3 +186,25 @@ test('a named route beyond the processing window must not be called absent',()=>
  assert.match(out.answer,/local-proxy: 503/);
  assert.doesNotMatch(out.answer,/not present/);
 });
+
+test('ordinary inventory questions name applications from the same Status projection without model consent',()=>{
+ const r={generatedAt:'2026-01-02T11:59:00Z',metadata:{
+  '/alpha-web/':{sourceFile:'apps/alpha.conf',upstream:'PRIVATE_UPSTREAM'},
+  '/beta-docs/':{sourceFile:'apps/beta.conf'},
+  '/alpha-web/mcp':{sourceFile:'apps/alpha.conf'},
+  '/.well-known/oauth-authorization-server/alpha-web':{sourceFile:'apps/alpha.conf'}
+ },summary:{'local-proxy':{'/alpha-web/':{status:200}}}};
+ for(const query of ['List my applications','What apps do you know about?','Which applications are in the report?']){
+  const out=groundRouteQuestion({query,report:r,now:NOW});
+  assert.equal(out.ok,true,query);
+  assert.equal(out.mode,'local_route_report');
+  assert.equal(out.usedAI,false);
+  assert.match(out.answer,/alpha web/i);
+  assert.match(out.answer,/beta docs/i);
+  assert.match(out.answer,/2 known applications/);
+  assert.match(out.answer,/not live/i);
+  assert.doesNotMatch(JSON.stringify(out),/PRIVATE_|apps\/alpha|oauth-authorization-server/);
+  assert.equal(out.healingPerformed,false);
+ }
+ assert.equal(groundRouteQuestion({query:'How do I install apps?',report:r,now:NOW}).ok,false);
+});
