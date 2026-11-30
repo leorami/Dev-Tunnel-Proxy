@@ -67,6 +67,7 @@ test('the nginx lane is the real fixture files and security tests are not blocke
     'tests/security/v190-eight-api-native-nginx.test.cjs',
     'tests/security/v215-frontend-install-nginx.test.cjs',
     'tests/security/v216-frontend-install-nginx.test.cjs',
+    'tests/security/v225-managed-recreate-nginx.test.cjs',
   ]);
   const security = discovered().filter((file) => file.startsWith('tests/security/'));
   assert.ok(security.length >= 176);

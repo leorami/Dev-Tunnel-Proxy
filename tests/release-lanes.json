@@ -186,13 +186,15 @@
       "tests/security/v217-frontend-install-safety.test.cjs",
       "tests/security/v217-release-lane-python.test.cjs",
       "tests/security/v222-calliope-consent-ui.test.cjs",
-      "tests/security/v224-release-package.test.cjs"
+      "tests/security/v224-release-package.test.cjs",
+      "tests/security/v225-managed-recreate.test.cjs"
     ],
     "nginx-fixture": [
       "tests/security/v171-four-auth-prefix-nginx.test.cjs",
       "tests/security/v190-eight-api-native-nginx.test.cjs",
       "tests/security/v215-frontend-install-nginx.test.cjs",
-      "tests/security/v216-frontend-install-nginx.test.cjs"
+      "tests/security/v216-frontend-install-nginx.test.cjs",
+      "tests/security/v225-managed-recreate-nginx.test.cjs"
     ],
     "libsignal-native": [
       "tests/security/v192-libsignal-two-peers.test.mjs",
