@@ -23,10 +23,7 @@ function extractJsonObject(text){
   }
   try {
     const value = JSON.parse(candidate);
-    if (value && Array.isArray(value.hypotheses)) value.hypotheses = value.hypotheses.slice(0, 3);
-    if (value && Array.isArray(value.evidenceIds)){
-      value.evidenceIds = [...new Set(value.evidenceIds)].slice(0, 6);
-    }
+    // Preserve invalid fields for the strict downstream validator.
     return JSON.stringify(value);
   } catch {
     return candidate;
