@@ -7,7 +7,7 @@ const os=require('node:os');
 const {createClosureGatedHostDriver}=require('../../utils/rc1-closure-gated-host-driver.cjs');
 const HOST={confD:['default.conf'],siteEnabled:['apps.generated.conf']};
 async function fixture(){
- const root=await fs.mkdtemp(path.join(os.tmpdir(),'dpv9-host-'));await fs.chmod(root,0o700);
+ const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'dpv9-host-')));await fs.chmod(root,0o700);
  for(const d of ['build','build/sites-enabled','config'])await fs.mkdir(path.join(root,d),{mode:0o700});
  const files={main:path.join(root,'config/nginx.production.conf'),default:path.join(root,'config/default.production.conf'),bundle:path.join(root,'build/sites-enabled/apps.generated.conf')};
  await fs.writeFile(files.main,'events {}\nhttp { include /etc/nginx/mime.types; include /etc/nginx/conf.d/*.conf; }\n');

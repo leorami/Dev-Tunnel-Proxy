@@ -586,9 +586,9 @@
         *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
       }
     </style>
-    <link rel="stylesheet" href="/status/common.v222-24eeab798cad.css" data-dtp-shared-style="v222" />
+    <link rel="stylesheet" href="/status/common.v223-690b457cf425.css" data-dtp-shared-style="v223" />
     <script src="/status/config.js"></script>
-    <script src="/status/common.v222-4ee198ef1ead.js"></script>
+    <script src="/status/common.v223-52b33a397593.js"></script>
   </head>
   <body data-page="status">
     <script>window.addEventListener('DOMContentLoaded', function(){ try{ window.DTP && DTP.attachHeader && DTP.attachHeader('status'); }catch{} try{ window.DTP && DTP.initTheme && DTP.initTheme(); }catch{} });</script>
@@ -2459,6 +2459,130 @@
         return app;
       }
 
+
+      const APP_ATTENTION_LABEL = {failing:'Reported server error',warning:'Integration warning',unknown:'Unknown',reported:'Reported client response','ok-reported':'Reported reachable'};
+      const APP_ATTENTION_RANK = {failing:0,warning:1,unknown:2,stale:3,reported:4,'ok-reported':5};
+      function renderApplicationFirst(appsEl, routes, meta, promotions, targetsArr, filterVal, sortMode){
+        const unavailable = () => {
+          const note = document.createElement('p');
+          note.className = 'app-view-unavailable';
+          note.textContent = 'Application view unavailable. Showing every route without an inferred status.';
+          appsEl.appendChild(note);
+          return false;
+        };
+        const project = window.DTPApplicationProjection && window.DTPApplicationProjection.projectApplicationCards;
+        if (typeof project !== 'function') return unavailable();
+        let projected;
+        try { projected = project(routes); } catch (error) { projected = null; }
+        if (!projected || projected.ok !== true) return unavailable();
+        const summaryWrap = document.getElementById('summaryChips');
+        if (summaryWrap) {
+          summaryWrap.querySelectorAll('[data-app-metric]').forEach(node => node.remove());
+          const technical = projected.cards.reduce((count, card) => count + card.details.length, 0) + projected.infrastructure.length;
+          for (const [label, value] of [['Applications', projected.cards.length], ['Technical routes', technical]]) {
+            const chip = chipEl('', '');
+            chip.dataset.appMetric = '1';
+            const strong = document.createElement('strong');
+            strong.textContent = label;
+            chip.append(strong, document.createTextNode(' ' + String(value)));
+            summaryWrap.appendChild(chip);
+          }
+          if (projected.partial === true) {
+            const chip = chipEl('Partial view', 'warn');
+            chip.dataset.appMetric = '1';
+            chip.appendChild(document.createTextNode(' ' + String(projected.omitted) + ' routes not shown'));
+            summaryWrap.appendChild(chip);
+          }
+        }
+        const filterParts = String(filterVal || '').split(/[\s,]+/).filter(Boolean).map(part => part.toLowerCase());
+        const routeMatches = route => filterParts.some(part => String(route).toLowerCase().includes(part) || (/^\d+$/.test(part) && targetsArr.some(target => {
+          const info = (routes.summary && routes.summary[target] || {})[route];
+          return info && info.status === Number(part);
+        })));
+        const sourceBase = route => {
+          const full = (meta[route] && meta[route].sourceFile) || 'unknown.conf';
+          return String(full).split('/').pop() || 'unknown.conf';
+        };
+        const ranked = projected.cards.slice().sort((a, b) => {
+          if (sortMode === 'alpha') return String(a.name).localeCompare(String(b.name)) || a.route.localeCompare(b.route);
+          const key = card => projected.freshness === 'stale' && card.attention === 'ok-reported' ? 'stale' : card.attention;
+          return (APP_ATTENTION_RANK[key(a)] ?? 9) - (APP_ATTENTION_RANK[key(b)] ?? 9) || a.route.localeCompare(b.route);
+        });
+        const paint = (card, forceOpen) => {
+          const article = document.createElement('article');
+          article.className = 'app app-card';
+          const title = document.createElement('h2');
+          title.className = 'app-card-name';
+          title.textContent = card.name || card.route;
+          const path = document.createElement('p');
+          path.className = 'app-card-route';
+          path.textContent = card.route;
+          const health = document.createElement('p');
+          health.className = 'app-card-health';
+          let label = APP_ATTENTION_LABEL[card.attention] || 'Unknown';
+          if (projected.freshness === 'stale') label += ' · stale scan';
+          else if (projected.freshness === 'unknown') label += ' · scan time unknown';
+          if (projected.generatedAt) label += ' · ' + projected.generatedAt;
+          health.textContent = label;
+          const actions = document.createElement('div');
+          actions.className = 'app-card-actions';
+          const open = document.createElement('a');
+          open.className = 'btn';
+          open.href = card.route;
+          open.target = '_blank';
+          open.rel = 'noopener';
+          open.textContent = 'Open';
+          const needsDiagnosis = card.attention === 'failing' || card.attention === 'warning' || card.attention === 'unknown';
+          if (needsDiagnosis) {
+            const diagnose = document.createElement('button');
+            diagnose.type = 'button';
+            diagnose.className = 'btn';
+            diagnose.textContent = 'Diagnose';
+            diagnose.addEventListener('click', () => {
+              if (typeof openDiagnoseModal === 'function') openDiagnoseModal(card.route, targetsArr, routes);
+              else window.__pendingDiagnoseRoute = card.route;
+            });
+            actions.appendChild(diagnose);
+          }
+          actions.appendChild(open);
+          const details = document.createElement('details');
+          details.className = 'app-technical';
+          if (forceOpen) details.open = true;
+          const summary = document.createElement('summary');
+          summary.textContent = 'Technical details (' + (1 + card.details.length) + ')';
+          details.appendChild(summary);
+          const controls = [card.route, ...card.details.map(item => item.route)];
+          controls.forEach(route => details.appendChild(createRouteCard({route, source: sourceBase(route)}, targetsArr, routes, meta, promotions)));
+          article.append(title, path, health, actions, details);
+          return article;
+        };
+        let shown = 0;
+        ranked.forEach(card => {
+          const detailHit = filterParts.length && card.details.some(item => routeMatches(item.route));
+          const selfHit = !filterParts.length || routeMatches(card.route) || filterParts.some(part => String(card.name || '').toLowerCase().includes(part));
+          if (filterParts.length && !selfHit && !detailHit) return;
+          appsEl.appendChild(paint(card, detailHit && !selfHit));
+          shown += 1;
+        });
+        const infraHits = filterParts.length ? projected.infrastructure.filter(item => routeMatches(item.route)) : projected.infrastructure;
+        if (projected.infrastructure.length) {
+          const infra = document.createElement('details');
+          infra.className = 'app-infrastructure';
+          if (filterParts.length && infraHits.length) infra.open = true;
+          const summary = document.createElement('summary');
+          summary.textContent = 'Infrastructure (' + projected.infrastructure.length + ' routes, ownership unknown)';
+          infra.appendChild(summary);
+          infraHits.forEach(item => infra.appendChild(createRouteCard({route: item.route, source: sourceBase(item.route)}, targetsArr, routes, meta, promotions)));
+          appsEl.appendChild(infra);
+        }
+        if (!shown && filterParts.length && !infraHits.length) {
+          const empty = document.createElement('p');
+          empty.textContent = 'No application or route matches that search.';
+          appsEl.appendChild(empty);
+        }
+        return true;
+      }
+
       async function rebuildApps(){
         const routes = routesData;
         const appsEl = document.getElementById('apps');
@@ -2648,8 +2772,8 @@
             configCard.appendChild(routesContainer);
             appsEl.appendChild(configCard);
           });
-        } else {
-          // Flat view with optional manual promotions
+        } else if (!renderApplicationFirst(appsEl, routes, meta, promotions, targetsArr, filterVal, sortMode)) {
+          // Projection unavailable: keep every route visible, and do not invent a healthy state.
           filteredRoutes.sort(sortFunction);
           
           // Check for promoted routes and group their children (promotions loaded at function start)
@@ -4389,6 +4513,11 @@ docker exec dev-proxy nginx -t && docker exec dev-proxy nginx -s reload`;
           const top = (route.split('/')[1] || '').toLowerCase();
           return !CALLIOPE_BLOCKED_TOP.has(top);
         }
+        function isRouteEvidenceQuestion(q){
+          const text = String(q||'');
+          if (/\/(?:\.well-known|[A-Za-z0-9_-]+)/.test(text)) return true;
+          return /\b(?:apps?|applications?|services?|routes?)\b/i.test(text) && /\b(?:status|health|failing|down|errors?|why|cause)\b/i.test(text);
+        }
         function isRepairIntentFollowUp(q){
           const s = String(q||'').trim();
           if (!s) return false;
@@ -4496,6 +4625,12 @@ docker exec dev-proxy nginx -t && docker exec dev-proxy nginx -s reload`;
           let label = 'Unavailable';
           if (result && result.httpOk !== false && result.ok !== false){
             if (result.mode === 'local_model_readonly' && result.usedAI === true) label = 'Local AI (read-only)';
+            else if (result.mode === 'local_route_report') {
+              label = 'Scan evidence';
+              if (typeof result.scanGeneratedAt === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?Z$/.test(result.scanGeneratedAt)) {
+                label += ' (last scan ' + result.scanGeneratedAt + (result.scanStale === true ? ', stale' : '') + ')';
+              }
+            }
             else if (result.mode === 'local_observation_limits' || result.mode === 'local_reviewed_heal_explain') label = 'Explanation';
             else if (result.mode === 'local_documentation') label = 'Documentation';
           }
@@ -4524,7 +4659,7 @@ docker exec dev-proxy nginx -t && docker exec dev-proxy nginx -s reload`;
           appendBubble('user', q);
           // Repair-intent follow-ups prefer the typed last observation over docs Ask.
           // A checked local-AI choice is the one case that asks the API instead.
-          if (!localModelRequested && isRepairIntentFollowUp(q)){
+          if (!localModelRequested && isRepairIntentFollowUp(q) && !isRouteEvidenceQuestion(q)){
             if (lastVerifiedRouteObservation){
               appendBubble('assistant', calliopeReplyForRepairFollowUp(lastVerifiedRouteObservation, q), {attribution:'Explanation'});
               activeAskSeq = 0;

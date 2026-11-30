@@ -30,7 +30,7 @@ function hangReloadDriver(trace=[]){
 }
 
 async function workspace(){
-  const base=await fs.mkdtemp(path.join(os.tmpdir(),'dpv10-closeout-'));
+  const base=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'dpv10-closeout-')));
   await fs.chmod(base,0o700);
   const root=path.join(base,'approved');
   const runtimeRoot=path.join(base,'runtime');

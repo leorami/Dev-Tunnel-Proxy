@@ -27,8 +27,8 @@ function read(name) {
 }
 
 function currentAsset(html, kind) {
-  const match = html.match(new RegExp(`/status/(common\\.v222-[0-9a-f]{12}\\.${kind})`));
-  assert.ok(match, `missing v222 ${kind} reference`);
+  const match = html.match(new RegExp(`/status/(common\\.v223-[0-9a-f]{12}\\.${kind})`));
+  assert.ok(match, `missing v223 ${kind} reference`);
   return match[1];
 }
 
@@ -62,10 +62,12 @@ test('v222 documents share one hashed pair and the v215 bytes stay immutable', (
   const jsName = currentAsset(health, 'js');
   const cssBytes = fs.readFileSync(path.join(STATUS, cssName));
   const jsBytes = fs.readFileSync(path.join(STATUS, jsName));
-  assert.equal(cssName, `common.v222-${sha256(cssBytes).slice(0, 12)}.css`);
-  assert.equal(jsName, `common.v222-${sha256(jsBytes).slice(0, 12)}.js`);
+  assert.equal(cssName, `common.v223-${sha256(cssBytes).slice(0, 12)}.css`);
+  assert.equal(jsName, `common.v223-${sha256(jsBytes).slice(0, 12)}.js`);
+  assert.equal(sha256(fs.readFileSync(path.join(STATUS, 'common.v222-24eeab798cad.css'))).slice(0, 12), '24eeab798cad');
+  assert.equal(sha256(fs.readFileSync(path.join(STATUS, 'common.v222-4ee198ef1ead.js'))).slice(0, 12), '4ee198ef1ead');
   for (const html of [health, reports, status]) {
-    assert.match(html, new RegExp(`href="/status/${cssName}" data-dtp-shared-style="v222"`));
+    assert.match(html, new RegExp(`href="/status/${cssName}" data-dtp-shared-style="v223"`));
     assert.match(html, new RegExp(`src="/status/${jsName}"`));
     assert.doesNotMatch(html, /href="\/status\/common\.css"/);
     assert.doesNotMatch(html, /src="\/status\/common\.js"/);
@@ -97,7 +99,8 @@ test('both composers offer one per-submission local read-only choice and do not 
   }
   assert.match(shared, /DTP\.config\.apiPath\('ai\/ask'\)/);
   assert.doesNotMatch(shared, /fetch\('\/devproxy\/api\/ai\/ask'/);
-  assert.match(status, /!localModelRequested && isRepairIntentFollowUp\(q\)/);
+  assert.match(status, /!localModelRequested && isRepairIntentFollowUp\(q\) && !isRouteEvidenceQuestion\(q\)/);
+  assert.match(status, /function isRouteEvidenceQuestion/);
   assert.match(status, /activeAskSeq/);
   assert.match(status, /chatEpoch/);
   assert.match(shared, /sharedAskInFlight/);
@@ -113,5 +116,7 @@ test('both composers offer one per-submission local read-only choice and do not 
   assert.equal(fn.calliopeAttribution({httpOk: true, ok: true, mode: 'local_reviewed_heal_explain', usedAI: false}, true), 'Explanation — local AI was not used');
   assert.equal(fn.calliopeAttribution({httpOk: true, ok: true, mode: 'local_documentation', usedAI: false}, false), 'Documentation');
   assert.equal(fn.calliopeAttribution({httpOk: false}, true), 'Unavailable — local AI was not used');
+  assert.equal(fn.calliopeAttribution({httpOk: true, ok: true, mode: 'local_route_report', scanGeneratedAt: '2026-01-02T11:59:00.000Z', scanStale: false, usedAI: false}, false), 'Scan evidence (last scan 2026-01-02T11:59:00.000Z)');
+  assert.equal(fn.calliopeAttribution({httpOk: true, ok: true, mode: 'local_route_report', scanGeneratedAt: '2026-01-02T11:59:00.000Z', scanStale: true, usedAI: false}, true), 'Scan evidence (last scan 2026-01-02T11:59:00.000Z, stale) — local AI was not used');
   assert.equal(loadFunctions(status).calliopeAttribution({httpOk: true, ok: true, mode: 'local_documentation', usedAI: false}, true), 'Documentation — local AI was not used');
 });

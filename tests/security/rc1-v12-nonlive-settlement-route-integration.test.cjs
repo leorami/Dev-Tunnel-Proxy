@@ -10,7 +10,7 @@ const {createNonliveSettlementActivation,NONLIVE}=require('../../utils/rc1-v12-n
 const {createProductionRouteMutationService}=require('../../utils/production-route-mutation.cjs');
 const {createExclusiveMutationLock}=require('../../utils/exclusive-route-mutation-lock.cjs');
 async function fx(){
- const root=await fs.mkdtemp(path.join(os.tmpdir(),'dpv12-route-'));await fs.chmod(root,0o700);
+ const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'dpv12-route-')));await fs.chmod(root,0o700);
  for(const d of ['apps','overrides','config','build','build/sites-enabled','.artifacts',
   '.artifacts/route-mutation-locks','lease','lease/replay'])await fs.mkdir(path.join(root,d),{mode:0o700});
  for(const [p,body] of [['config/default.production.conf','server{listen 80;}\n'],

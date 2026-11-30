@@ -9,7 +9,7 @@ const {createGuardedNonliveHostWorker}=require('../../utils/rc1-v7-guarded-host-
 const {provisionPrivateQueue,createSpoolClient}=require('../../utils/rc1-activation-spool.cjs');
 const {createCandidateManifest}=require('../../utils/rc1-route-candidate-manifest.cjs');
 async function fixture({driver,verifyActiveRoute}={}){
- const root=await fs.mkdtemp(path.join(os.tmpdir(),'dpv8-guard-'));await fs.chmod(root,0o700);
+ const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'dpv8-guard-')));await fs.chmod(root,0o700);
  const approved=path.join(root,'approved'),spool=path.join(root,'spool'),fence=path.join(root,'fence');
  for(const dir of [approved,spool,fence])await fs.mkdir(dir,{mode:0o700});
  for(const dir of ['build','build/sites-enabled','config'])await fs.mkdir(path.join(approved,dir),{mode:0o700});

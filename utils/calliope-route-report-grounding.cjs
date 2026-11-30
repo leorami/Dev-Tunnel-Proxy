@@ -71,26 +71,51 @@ function statuses(report,route,time){
  });
 }
 function scanLabel(time){return time?'Last scan '+time.iso+(time.stale?' (stale)':'')+'; not live health.':'Scan time unknown; readings cannot establish current status.';}
-function finish(answer,evidence,facts){
+function transportLine(report,route,time){
+ if(!time)return [];
+ return TARGETS.flatMap(target=>{
+  const row=own(own(report.summary,target),route);
+  if(!plain(row))return [];
+  const status=own(row,'status');
+  if(Number.isSafeInteger(status)&&status>=100&&status<=599)return [];
+  return typeof own(row,'error')==='string'&&own(row,'error')?[target+': transport error']:[];
+ });
+}
+function finish(answer,evidence,facts,time){
  return Object.freeze({ok:true,mode:'local_route_report',answer,
-  sources:Object.freeze(['routes.json']),evidence:Object.freeze(evidence),facts:Object.freeze(facts),...FLAGS});
+  sources:Object.freeze(['routes.json']),evidence:Object.freeze(evidence),facts:Object.freeze(facts),
+  scanGeneratedAt:time?time.iso:null,scanStale:time?time.stale===true:null,...FLAGS});
 }
 function groundRouteQuestion({query,report,now=Date.now()}={}){
  if(typeof query!=='string'||!query.trim()||Buffer.byteLength(query,'utf8')>512||/[\x00-\x1f\x7f]/.test(query)||!Number.isSafeInteger(now)||now<0)return fail('INVALID_ROUTE_QUESTION');
  if(!plain(report)||!plain(report.metadata)||!plain(report.summary))return fail('ROUTE_REPORT_UNAVAILABLE');
  const all=Object.keys(report.metadata);
- if(all.length>MAX_ROUTES)return fail('ROUTE_REPORT_TOO_LARGE');
- const routes=all.filter(validRoute).sort();
+ const listed=all.filter(validRoute).sort();
+ // Measured inventory was 28 routes. Above the safety ceiling, say so.
+ const omitted=Math.max(0,listed.length-MAX_ROUTES);
+ const routes=omitted?listed.slice(0,MAX_ROUTES):listed;
+ const boundNote=omitted?' Partial result: '+omitted+' additional routes were not included in this answer.':'';
  const time=scanTime(report,now),label=scanLabel(time);
  const explicit=(query.match(/\/(?:\.well-known|[A-Za-z0-9_-]+)(?:\/[A-Za-z0-9._~-]+)*\/?/g)||[]).filter(validRoute).map(normalizedRoute);
- const tokens=new Set((query.toLowerCase().match(/[a-z0-9_-]+/g)||[]));
+ const GENERIC=new Set(['status','health','healthy','app','apps','application','applications','service','services','route','routes','error','errors','down','unhealthy','failing','broken','issue','issues','api','oauth','mcp','ok','warn','err']);
+ const wordsOf=text=>text.toLowerCase().match(/[a-z0-9]+/g)||[];
+ const segWords=route=>(route.split('/')[1]||'').toLowerCase().split('-').filter(Boolean);
+ const phraseAt=(hay,needle)=>{for(let i=0;i+needle.length<=hay.length;i++)if(needle.every((w,j)=>hay[i+j]===w))return true;return false;};
  let matches;
  if(explicit.length)matches=routes.filter(route=>explicit.includes(normalizedRoute(route)));
  else {
-  const named=routes.filter(route=>tokens.has(route.split('/')[1].toLowerCase()));
-  // Bare application name prefers the exact top-level card, not prefix cousins.
-  const roots=new Set(named.filter(route=>normalizedRoute(route).split('/').length===2).map(route=>route.split('/')[1]));
-  matches=named.filter(route=>normalizedRoute(route).split('/').length===2||!roots.has(route.split('/')[1]));
+  const hay=wordsOf(query);
+  const rootSegs=new Set(routes.filter(route=>normalizedRoute(route).split('/').filter(Boolean).length===1).map(route=>route.split('/')[1].toLowerCase()));
+  const candidates=routes.filter(route=>{
+   const needle=segWords(route);
+   if(!needle.length||(needle.length===1&&GENERIC.has(needle[0]))||!phraseAt(hay,needle))return false;
+   const top=normalizedRoute(route).split('/').filter(Boolean).length===1;
+   return top||!rootSegs.has(route.split('/')[1].toLowerCase());
+  });
+  matches=candidates.filter(route=>{
+   const needle=segWords(route);
+   return !candidates.some(other=>other!==route&&segWords(other).length>needle.length&&needle.every((w,i)=>segWords(other)[i]===w)&&phraseAt(hay,segWords(other)));
+  });
  }
  // A named route missing from this historical snapshot is not necessarily
  // nonexistent or down. Preserve that distinction, including mixed questions.
@@ -99,15 +124,22 @@ function groundRouteQuestion({query,report,now=Date.now()}={}){
  if(matches.length){
   const selected=matches.slice(0,MAX_MATCHES);
   const facts=selected.map(route=>Object.freeze({route,readings:Object.freeze(statuses(report,route,time).map(Object.freeze))}));
-  const lines=facts.map(({route,readings})=>route+' is in the route report. '+(readings.length?readings.map(x=>x.target+': '+x.status).join(', ')+'.':'No usable timestamped HTTP readings.'));
+  const lines=facts.map(({route,readings})=>{
+   const http=readings.length?readings.map(x=>x.target+': '+x.status).join(', ')+'.':'';
+   const transport=transportLine(report,route,time);
+   const transportText=transport.length?transport.join(', ')+'.':'';
+   const body=http||transportText?(http+(http&&transportText?' ':'')+transportText):'No usable timestamped HTTP readings.';
+   return route+' is in the route report. '+body;
+  });
   const truncated=matches.length>selected.length?' More matching routes exist; showing '+selected.length+'.':'';
-  const answer=lines.join('\n')+(missingLine?'\n'+missingLine:'')+'\n'+label+truncated+' Cause is not established by HTTP codes alone. Use the existing read-only Diagnose check for a fresh observation; no repair was performed.';
+  const uncertain=/\b(?:why|cause|caused)\b/i.test(query)?' The cause is unknown.':'';
+  const answer=lines.join('\n')+(missingLine?'\n'+missingLine:'')+'\n'+label+truncated+uncertain+' Cause is not established by HTTP codes alone. Use the existing read-only Diagnose check for a fresh observation; no repair was performed.'+boundNote;
   const evidence=facts.map((fact,i)=>Object.freeze({id:'doc:route-scan-'+(i+1),kind:'document',summary:lines[i]+' '+label+' Cause not established.'}));
-  return finish(answer,evidence,facts);
+  return finish(answer,evidence,facts,time);
  }
  if(missingLine){
-  const answer=missingLine+' '+label+' Check the existing inventory or use a read-only diagnostic; no repair was performed.';
-  return finish(answer,[Object.freeze({id:'doc:route-scan-absence',kind:'document',summary:'Requested route not present in the scan. '+label+' Absence is not proof of nonexistence or downtime.'})],[]);
+  const answer=missingLine+' '+label+' Check the existing inventory or use a read-only diagnostic; no repair was performed.'+boundNote;
+  return finish(answer,[Object.freeze({id:'doc:route-scan-absence',kind:'document',summary:'Requested route not present in the scan. '+label+' Absence is not proof of nonexistence or downtime.'})],[],time);
  }
  // Keep broad inventory summaries separate from unknown named applications.
  if(explicit.length||!/\b(?:routes?|apps?|applications?|services?)\b/i.test(query)||!/\b(?:errors?|down|unhealthy|failing|broken|issues?|status|health)\b/i.test(query))return fail('NO_MATCHING_ROUTE_QUESTION');
@@ -124,7 +156,7 @@ function groundRouteQuestion({query,report,now=Date.now()}={}){
   const tech5xx=auxiliary.reduce((n,d)=>n+statuses(report,d.route,time).filter(x=>x.status>=500).length,0);
   const text=inventory.cards.length+' known applications in the scan; '+app5xx.length+' reported application 5xx, '+app4xx.length+' application 4xx, '+unknown.length+' without usable readings; '+tech4xx+' technical 4xx and '+tech5xx+' technical 5xx readings. Auxiliary errors are not proof of application downtime. '+label;
   const examples=app5xx.slice(0,MAX_MATCHES).filter(c=>validRoute(c.route)).map(c=>c.route);
-  return finish(text+(examples.length?' Applications with reported 5xx: '+examples.join(', ')+'.':'')+' Cause is not established; no repair was performed.',[Object.freeze({id:'doc:route-scan-overview',kind:'document',summary:text})],[]);
+  return finish(text+(examples.length?' Applications with reported 5xx: '+examples.join(', ')+'.':'')+' Cause is not established; no repair was performed.'+boundNote,[Object.freeze({id:'doc:route-scan-overview',kind:'document',summary:text})],[],time);
  }
  const totals={serverErrors:0,clientErrors:0,success:0,other:0,unmeasured:0};
  const examples=[];
@@ -140,6 +172,6 @@ function groundRouteQuestion({query,report,now=Date.now()}={}){
  }
  const text=routes.length+' known routes; '+totals.serverErrors+' reported 5xx readings, '+totals.clientErrors+' reported 4xx readings, '+totals.success+' reported 2xx readings, '+totals.other+' other HTTP readings, '+totals.unmeasured+' unmeasured target/route pairs. These are readings, not counts of down applications. '+label;
  const answer=text+(examples.length?' Examples of 5xx: '+examples.join('; ')+'.':'')+' Cause is not established; no repair was performed.';
- return finish(answer,[Object.freeze({id:'doc:route-scan-overview',kind:'document',summary:text})],[Object.freeze(totals)]);
+ return finish(answer+boundNote,[Object.freeze({id:'doc:route-scan-overview',kind:'document',summary:text})],[Object.freeze(totals)],time);
 }
 module.exports=Object.freeze({readRouteReport,groundRouteQuestion});

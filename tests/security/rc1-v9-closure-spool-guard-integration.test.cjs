@@ -11,7 +11,7 @@ const {createClosureGatedHostDriver}=require('../../utils/rc1-closure-gated-host
 const {createGuardedNonliveHostWorker}=require('../../utils/rc1-v7-guarded-host-worker-nonlive.cjs');
 const TRUSTED_HOST_VIEW=Object.freeze({confD:['default.conf'],siteEnabled:['apps.generated.conf']});
 async function fixture({hook,hostView=async()=>TRUSTED_HOST_VIEW}={}){
- const root=await fs.mkdtemp(path.join(os.tmpdir(),'dpv9-spool-'));await fs.chmod(root,0o700);
+ const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'dpv9-spool-')));await fs.chmod(root,0o700);
  const paths={approved:path.join(root,'approved'),spool:path.join(root,'spool'),fence:path.join(root,'fence')};
  for(const k of Object.keys(paths))await fs.mkdir(paths[k],{mode:0o700});
  for(const rel of ['config','build','build/sites-enabled'])await fs.mkdir(path.join(paths.approved,rel),{mode:0o700});

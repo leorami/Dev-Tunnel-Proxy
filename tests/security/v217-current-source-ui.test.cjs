@@ -41,7 +41,8 @@ test('status, health, and the shared shell still expose the current toggle and c
   assert.match(status, /ai-drawer collapsed/);
   assert.match(status, /id="aiHealingHistory"/);
   assert.match(status, /id="aiHealingStatus"/);
-  assert.match(reports, /common\.v222-[0-9a-f]{12}\.js/);
+  assert.match(reports, /common\.v223-[0-9a-f]{12}\.js/);
+  assert.equal(fs.existsSync(path.join(ROOT, 'status/common.v222-4ee198ef1ead.js')), true);
   assert.match(shared, /id="calliopeOpen"/);
   assert.match(shared, /id="aiHealingStatus"/);
   assert.match(shared, /aria-pressed/);
