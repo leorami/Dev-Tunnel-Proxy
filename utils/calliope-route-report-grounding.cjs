@@ -92,14 +92,22 @@ function groundRouteQuestion({query,report,now=Date.now()}={}){
   const roots=new Set(named.filter(route=>normalizedRoute(route).split('/').length===2).map(route=>route.split('/')[1]));
   matches=named.filter(route=>normalizedRoute(route).split('/').length===2||!roots.has(route.split('/')[1]));
  }
+ // A named route missing from this historical snapshot is not necessarily
+ // nonexistent or down. Preserve that distinction, including mixed questions.
+ const missing=[...new Set(explicit)].filter(route=>!matches.some(match=>normalizedRoute(match)===route));
+ const missingLine=missing.length?missing.slice(0,MAX_MATCHES).join(', ')+' not present in the route report.'+(missing.length>MAX_MATCHES?' Additional requested routes are absent.':'')+' Absence is not proof a route does not exist or is down.':'';
  if(matches.length){
   const selected=matches.slice(0,MAX_MATCHES);
   const facts=selected.map(route=>Object.freeze({route,readings:Object.freeze(statuses(report,route,time).map(Object.freeze))}));
   const lines=facts.map(({route,readings})=>route+' is in the route report. '+(readings.length?readings.map(x=>x.target+': '+x.status).join(', ')+'.':'No usable timestamped HTTP readings.'));
   const truncated=matches.length>selected.length?' More matching routes exist; showing '+selected.length+'.':'';
-  const answer=lines.join('\n')+'\n'+label+truncated+' Cause is not established by HTTP codes alone. Use the existing read-only Diagnose check for a fresh observation; no repair was performed.';
+  const answer=lines.join('\n')+(missingLine?'\n'+missingLine:'')+'\n'+label+truncated+' Cause is not established by HTTP codes alone. Use the existing read-only Diagnose check for a fresh observation; no repair was performed.';
   const evidence=facts.map((fact,i)=>Object.freeze({id:'doc:route-scan-'+(i+1),kind:'document',summary:lines[i]+' '+label+' Cause not established.'}));
   return finish(answer,evidence,facts);
+ }
+ if(missingLine){
+  const answer=missingLine+' '+label+' Check the existing inventory or use a read-only diagnostic; no repair was performed.';
+  return finish(answer,[Object.freeze({id:'doc:route-scan-absence',kind:'document',summary:'Requested route not present in the scan. '+label+' Absence is not proof of nonexistence or downtime.'})],[]);
  }
  // Keep broad inventory summaries separate from unknown named applications.
  if(explicit.length||!/\b(?:routes?|apps?|applications?|services?)\b/i.test(query)||!/\b(?:errors?|down|unhealthy|failing|broken|issues?|status|health)\b/i.test(query))return fail('NO_MATCHING_ROUTE_QUESTION');
