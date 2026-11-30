@@ -36,6 +36,8 @@ function createCalliopeOwnerSessionBrain({complete, getEvidence} = {}){
     throw new TypeError('CALLIOPE_SESSION_DEPENDENCIES_REQUIRED');
   }
   const sessions = new Map();
+  // Bound in-flight work; revocation invalidates the actual outstanding ticket.
+  const pending = new Map();
 
   function dropExpired(now){
     for (const [id, row] of sessions){
@@ -66,7 +68,9 @@ function createCalliopeOwnerSessionBrain({complete, getEvidence} = {}){
     sessions.set(id, row);
   }
   function invalidate(ownerSessionId){
-    if (typeof ownerSessionId === 'string') sessions.delete(ownerSessionId);
+    if (typeof ownerSessionId !== 'string') return;
+    sessions.delete(ownerSessionId);
+    pending.delete(ownerSessionId);
   }
   async function ask(input){
     dropExpired(Date.now());
@@ -81,12 +85,18 @@ function createCalliopeOwnerSessionBrain({complete, getEvidence} = {}){
       return denied('CALLIOPE_SESSION_REQUIRED');
     }
     const ownerSessionId = input.ownerSessionId;
+    if (pending.has(ownerSessionId) || pending.size >= MAX_SESSIONS) return denied('CALLIOPE_BUSY');
+    const ticket = {};
+    pending.set(ownerSessionId, ticket);
+    const current = () => pending.get(ownerSessionId) === ticket;
+    try {
     let evidence;
     try {
       evidence = await getEvidence({query: input.query, ownerSessionId});
     } catch {
       return denied('CALLIOPE_EVIDENCE_UNAVAILABLE');
     }
+    if (!current()) return denied('CALLIOPE_SESSION_REVOKED');
     const built = buildGroundedReadOnlyMessages({
       query: input.query,
       history: historyFor(ownerSessionId),
@@ -108,6 +118,7 @@ function createCalliopeOwnerSessionBrain({complete, getEvidence} = {}){
     } finally {
       clearTimeout(timer);
     }
+    if (!current()) return denied('CALLIOPE_SESSION_REVOKED');
     if (typeof raw !== 'string') return denied('INVALID_CALLIOPE_COMPLETION');
     const checked = validateGroundedReadOnlyReply(raw, {allowedEvidenceIds: built.evidenceIds});
     if (!checked.ok) return denied(checked.code);
@@ -122,6 +133,9 @@ function createCalliopeOwnerSessionBrain({complete, getEvidence} = {}){
       nextStep: checked.nextStep,
       ...FALSE_FLAGS,
     });
+    } finally {
+      if (current()) pending.delete(ownerSessionId);
+    }
   }
   return Object.freeze({ask, invalidate});
 }
