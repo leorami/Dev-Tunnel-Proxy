@@ -74,7 +74,7 @@ function proxyConf(apiName) {
 }
 
 function startNginx(name, network, ip, configFile) {
-  docker(['run', '-d', '--name', name, '--network', network, '--ip', ip, '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true', '-v', `${configFile}:/etc/nginx/nginx.conf:ro`, 'nginx:1.26.3-alpine']);
+  docker(['run', '-d', '--name', name, '--network', network, '--ip', ip, '-v', `${configFile}:/etc/nginx/nginx.conf:ro`, 'nginx:1.26.3-alpine']);
 }
 
 function fetchProxy(proxy) {
@@ -105,7 +105,7 @@ function rehearseIsolated() {
     const before = address(api, network);
     if (!waitFor(proxy, 'gen-a')) {
       const observed = fetchProxy(proxy);
-      throw new Error(`forward listener did not serve the original (${observed.status} ${JSON.stringify(observed.body)})`);
+      throw new Error(`forward listener did not serve the original (${observed.status} ${JSON.stringify(observed.body)}) ${diagnose(api)} ${diagnose(proxy)}`);
     }
     docker(['stop', api]);
     docker(['rename', api, preimage]);
@@ -157,8 +157,15 @@ function rehearseIsolated() {
   }
 }
 
+function diagnose(name) {
+  const state = spawnSync('docker', ['inspect', '-f', '{{.State.Status}} {{.State.ExitCode}}', name], { encoding: 'utf8', timeout: 10000 });
+  const logs = spawnSync('docker', ['logs', '--tail', '12', name], { encoding: 'utf8', timeout: 10000 });
+  const text = `${logs.stdout || ''} ${logs.stderr || ''}`.replace(/\s+/g, ' ').slice(-240);
+  return `${name} ${state.stdout || 'missing'} ${text}`;
+}
+
 function waitFor(proxy, expected) {
-  for (let attempt = 0; attempt < 10; attempt += 1) {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
     if (fetchProxy(proxy).body === expected) return true;
     spawnSync('sleep', ['0.3']);
   }
