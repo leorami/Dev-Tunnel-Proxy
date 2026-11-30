@@ -74,7 +74,7 @@ function proxyConf(apiName) {
 }
 
 function startNginx(name, network, ip, configFile) {
-  docker(['run', '-d', '--name', name, '--network', network, '--ip', ip, '--read-only', '--tmpfs', '/var/cache/nginx', '--tmpfs', '/var/run', '--tmpfs', '/tmp', '--tmpfs', '/var/log/nginx', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true', '-v', `${configFile}:/etc/nginx/nginx.conf:ro`, 'nginx:1.26.3-alpine']);
+  docker(['run', '-d', '--name', name, '--network', network, '--ip', ip, '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true', '-v', `${configFile}:/etc/nginx/nginx.conf:ro`, 'nginx:1.26.3-alpine']);
 }
 
 function fetchProxy(proxy) {
@@ -97,13 +97,16 @@ function rehearseIsolated() {
   const started = Date.now();
   try {
     docker(['network', 'create', '--subnet', '172.30.225.0/24', network]);
-    fs.writeFileSync(path.join(root, 'api-a.conf'), apiConf('return 200 "gen-a\\n";'));
-    fs.writeFileSync(path.join(root, 'api-b.conf'), apiConf('return 200 "gen-b\\n";'));
+    fs.writeFileSync(path.join(root, 'api-a.conf'), apiConf("return 200 'gen-a';"));
+    fs.writeFileSync(path.join(root, 'api-b.conf'), apiConf("return 200 'gen-b';"));
     fs.writeFileSync(path.join(root, 'proxy.conf'), proxyConf(api));
     startNginx(api, network, '172.30.225.10', path.join(root, 'api-a.conf'));
     startNginx(proxy, network, '172.30.225.2', path.join(root, 'proxy.conf'));
     const before = address(api, network);
-    if (fetchProxy(proxy).body !== 'gen-a') throw new Error('forward listener did not serve the original');
+    if (!waitFor(proxy, 'gen-a')) {
+      const observed = fetchProxy(proxy);
+      throw new Error(`forward listener did not serve the original (${observed.status} ${JSON.stringify(observed.body)})`);
+    }
     docker(['stop', api]);
     docker(['rename', api, preimage]);
     startNginx(api, network, '172.30.225.11', path.join(root, 'api-b.conf'));
