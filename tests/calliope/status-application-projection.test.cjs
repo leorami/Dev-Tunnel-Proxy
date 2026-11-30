@@ -70,3 +70,8 @@ test('projection is read-only and no raw configuration or transport payload leak
  assert.doesNotMatch(JSON.stringify(out),/PRIVATE_|\/private\/fixture/);
  assert.equal(projectApplicationCards({metadata:[],summary:{}}).ok,false);
 });
+
+test('preserve the existing synthetic browser local-proxy target label',()=>{
+ const out=projectApplicationCards({metadata:{'/alpha/':{}},summary:{'local-proxy':{'/alpha/':{status:503}}}});
+ assert.equal(out.cards[0].primaryReadings['local-proxy'],503);
+});
