@@ -4,7 +4,9 @@
 
 <!-- calliope:current:start -->
 
-Secure management API calls require an authenticated owner session and the configured trusted Origin for protected writes. The existing POST /devproxy/api/ai/ask accepts a bounded query and optional read-only model consent, not arbitrary URLs, credentials, repair instructions, or host action authority. An Ask response distinguishes local route report, local documentation, reviewed capability explanation, or separately consented local model interpretation.
+Secure management calls need an authenticated session and the configured trusted Origin for protected writes. POST /devproxy/api/ai/ask takes a bounded query and optional read-only model consent. It rejects URLs, credentials, repair instructions, and host actions.
+
+An Ask response names one of these: a route report, documentation, a capability explanation, or consented local-model text. None of those is a repair or a live health attestation.
 
 The existing POST /devproxy/api/ai/audit is an authenticated, bounded fixed-host HTTP HEAD observation. It does not follow redirects or apply repairs. The public health endpoint is intentionally minimal and is not proof of the health of all private applications.
 

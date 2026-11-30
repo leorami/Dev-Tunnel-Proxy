@@ -92,14 +92,18 @@ function inventoryIntent(query){
  return /^(?:please\s+)?(?:list|show(?:\s+me)?|name)\s+(?:(?:all|the|my|known|registered|available)\s+)*(?:apps|applications|services)[.!?]*$/i.test(query.trim())||
   /^(?:what|which)\s+(?:(?:my|the|known|registered|available)\s+)*(?:apps|applications|services)(?:\s+(?:do you know(?: about)?|are (?:in (?:the|this|my) (?:report|scan|inventory)|known|registered|available)|are there|do (?:i|we) have))?[.!?]*$/i.test(query.trim());
 }
+function documentationIntent(query){
+ const q=query.trim().replace(/\s+/g,' ');
+ // A procedure can name a real route without asking for its recorded status.
+ return /^(?:how (?:do|can|could|should|would) (?:i|we|you)|what does|where (?:can|do|is).*documented)\b/i.test(q);
+}
 function operationalIntent(query){
  const q=query.trim().replace(/\s+/g,' ');
  if(inventoryIntent(q))return true;
- // Do not divert general documentation or how-to questions to live status.
- if(/^(?:how (?:do|can|could|should|would) (?:i|we|you)|what does|where (?:can|do|is).*documented)\b/i.test(q))return false;
- const symptom=/\b(?:fail(?:ing|ed|s|ure)?|errors?|outages?|down|up|unhealthy|healthy|broken|reachable|unreachable|working|doing|missing|unavailable|timeout|timed out|redirect(?:ing|ed)?|respond(?:ing|ed)?|return(?:ing|ed)?|[45]\d\d)\b/i;
+ if(documentationIntent(q))return false;
+ const symptom=/\b(?:fail(?:ing|ed|s|ure)?|errors?|outages?|down|up|online|offline|unhealthy|healthy|broken|reachable|unreachable|working|doing|missing|unavailable|timeout|timed out|redirect(?:ing|ed)?|respond(?:ing|ed)?|return(?:ing|ed)?|[45]\d\d)\b/i;
  if(/^(?:why\b|how (?:is|are|was|were)\b)/i.test(q))return symptom.test(q);
- return /^(?:what (?:caused|happened|(?:is|was) (?:wrong|the cause|the status|the health))\b|what's (?:wrong|the cause|the status)\b|(?:status|health) of\b|is\b.*\b(?:healthy|up|down|failing|broken|reachable|working|available)\b|are\b.*\b(?:healthy|up|down|failing|broken|reachable|working|available)\b|does\b.*\b(?:work|respond)\b|which\b.*\b(?:errors?|failing|down|unhealthy|broken|issues?|status|health)\b)/i.test(q);
+ return /^(?:what (?:caused|happened|(?:is|was) (?:wrong|the cause|the status|the health))\b|what's (?:wrong|the cause|the status)\b|(?:status|health) of\b|is\b.*\b(?:healthy|up|down|online|offline|failing|broken|reachable|working|available)\b|are\b.*\b(?:healthy|up|down|online|offline|failing|broken|reachable|working|available)\b|does\b.*\b(?:work|respond)\b|which\b.*\b(?:errors?|failing|down|unhealthy|broken|issues?|status|health)\b)/i.test(q);
 }
 function fleetOverviewIntent(query){
  const q=query.trim().replace(/\s+/g,' ');
@@ -116,6 +120,7 @@ function noOperationalEvidence(time,available){
 }
 function groundRouteQuestion({query,report,now=Date.now()}={}){
  if(typeof query!=='string'||!query.trim()||Buffer.byteLength(query,'utf8')>512||/[\x00-\x1f\x7f]/.test(query)||!Number.isSafeInteger(now)||now<0)return fail('INVALID_ROUTE_QUESTION');
+ if(documentationIntent(query))return fail('NO_MATCHING_ROUTE_QUESTION');
  if(!plain(report)||!plain(report.metadata)||!plain(report.summary)){
   const explicit=(query.match(/\/(?:\.well-known|[A-Za-z0-9_-]+)(?:\/[A-Za-z0-9._~-]+)*\/?/g)||[]).some(validRoute);
   return (operationalIntent(query)||explicit)?noOperationalEvidence(null,false):fail('ROUTE_REPORT_UNAVAILABLE');
@@ -168,6 +173,9 @@ function groundRouteQuestion({query,report,now=Date.now()}={}){
  // nonexistent or down. Preserve that distinction, including mixed questions.
  const missing=[...new Set(explicit)].filter(route=>!matches.some(match=>normalizedRoute(match)===route));
  const missingLine=missing.length?missing.slice(0,MAX_MATCHES).join(', ')+' not present in the route report.'+(missing.length>MAX_MATCHES?' Additional requested routes are absent.':'')+' Absence is not proof a route does not exist or is down.':'';
+ const covered=new Set(matches.flatMap(route=>segWords(route)));
+ const unnamed=[...new Set(query.toLowerCase().match(/\b[a-z0-9]+(?:-[a-z0-9]+)+\b/g)||[])].filter(name=>!name.split('-').every(part=>covered.has(part)||GENERIC.has(part)));
+ const unnamedLine=unnamed.length?unnamed.slice(0,MAX_MATCHES).join(', ')+' is not identified in the route report.'+(unnamed.length>MAX_MATCHES?' Additional named targets are not identified.':'')+' Absence is not proof it does not exist or is down.':'';
  if(matches.length){
   // Use the Status projection's exact ownership, never infer a child by prefix.
   // Only a timestamped scan can support integration warning readings.
@@ -202,7 +210,7 @@ function groundRouteQuestion({query,report,now=Date.now()}={}){
   const answerLines=lines.map((line,i)=>line+warnings[i]);
   const truncated=matches.length>selected.length?' More matching routes exist; showing '+selected.length+'.':'';
   const uncertain=/\b(?:why|cause|caused)\b/i.test(query)?' The cause is unknown.':'';
-  const answer=answerLines.join('\n')+(missingLine?'\n'+missingLine:'')+'\n'+label+truncated+uncertain+' Cause is not established by HTTP codes alone. Use the existing read-only Diagnose check for a fresh observation; no repair was performed.'+boundNote;
+  const answer=answerLines.join('\n')+(missingLine?'\n'+missingLine:'')+(unnamedLine?'\n'+unnamedLine:'')+'\n'+label+truncated+uncertain+' Cause is not established by HTTP codes alone. Use the existing read-only Diagnose check for a fresh observation; no repair was performed.'+boundNote;
   const evidence=facts.map((fact,i)=>Object.freeze({id:'doc:route-scan-'+(i+1),kind:'document',summary:lines[i]+' '+label+(warnings[i]?' The Status projection records an integration warning; it does not prove application outage.':'')+' Cause not established.'}));
   return finish(answer,evidence,facts,time);
  }
