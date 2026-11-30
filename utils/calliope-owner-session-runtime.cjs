@@ -65,8 +65,8 @@ function createCalliopeAskRuntime({root, complete, now} = {}){
   const observations = createTrustedObservationCache({now: typeof now === 'function' ? now : Date.now});
   const brain = createCalliopeOwnerSessionBrain({
     complete: complete || createLocalOllamaComplete(),
-    getEvidence: async ({query, ownerSessionId} = {}) => {
-      const items = [];
+    getEvidence: async ({query, ownerSessionId, routeEvidence} = {}) => {
+      const items = Array.isArray(routeEvidence) ? routeEvidence.slice(0,4) : [];
       const observed = observations.read(ownerSessionId);
       const current = observationEvidence(observed);
       if (current) items.push(current);
@@ -82,6 +82,7 @@ function createCalliopeAskRuntime({root, complete, now} = {}){
         authenticated: true,
         ownerSessionId: input && input.ownerSessionId,
         query: input && input.query,
+        routeEvidence: input && input.routeEvidence,
       });
     },
     rememberAudit(ownerSessionId, auditResult){
