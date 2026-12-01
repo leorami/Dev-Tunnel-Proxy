@@ -17,6 +17,9 @@ const B64=/^[A-Za-z0-9_-]+$/;
 const MSG=/^[a-f0-9]{64}\.msg$/;
 const ACK=/^[a-f0-9]{64}\.ack$/;
 const DOMAIN='DEVPROXY-PRIVATE-SIGNAL-MAILBOX-V1\n';
+const RECORD_LIMIT=96*1024; // 64 KiB ciphertext, base64url expansion and metadata.
+const RECORD_FIELDS=['sender','recipient','project','messageId','signalMessageType',
+ 'ciphertextBase64url','byteLength','payloadSha256','storedAtMs','expiresAtMs'];
 const FLAGS=Object.freeze({ownerApprovalGranted:false,exportAuthorized:false,
  executionAuthorized:false,healingPerformed:false,liveAttested:false,
  productionChangeAuthorized:false});
@@ -89,11 +92,24 @@ function readMsg(directory,name){
   if(!st.isFile()||st.nlink!==1||(st.mode&0o777)!==0o600||
      (typeof process.getuid==='function'&&st.uid!==process.getuid()))
    throw Error('UNSAFE_MAILBOX_ENTRY');
+  if(st.size<1||st.size>RECORD_LIMIT)throw Error('UNSAFE_MAILBOX_ENTRY');
   const raw=fs.readFileSync(fd);
-  if(!raw.toString('utf8').startsWith(DOMAIN))throw Error('UNSAFE_MAILBOX_ENTRY');
-  const parsed=JSON.parse(raw.slice(Buffer.byteLength(DOMAIN)).toString('utf8'));
-  if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))
+  if(raw.length!==st.size||!raw.toString('utf8').startsWith(DOMAIN))
    throw Error('UNSAFE_MAILBOX_ENTRY');
+  const parsed=exact(JSON.parse(raw.slice(Buffer.byteLength(DOMAIN)).toString('utf8')),RECORD_FIELDS);
+  if(!parsed||typeof parsed.sender!=='string'||!NAME.test(parsed.sender)||
+     typeof parsed.recipient!=='string'||!NAME.test(parsed.recipient)||parsed.sender===parsed.recipient||
+     typeof parsed.project!=='string'||!NAME.test(parsed.project)||
+     parsed.messageId!==name.slice(0,64)||![2,3].includes(parsed.signalMessageType)||
+     typeof parsed.ciphertextBase64url!=='string'||!B64.test(parsed.ciphertextBase64url)||
+     !Number.isSafeInteger(parsed.byteLength)||parsed.byteLength<32||parsed.byteLength>65536||
+     typeof parsed.payloadSha256!=='string'||!SHA.test(parsed.payloadSha256)||
+     !Number.isSafeInteger(parsed.storedAtMs)||parsed.storedAtMs<=0||
+     !Number.isSafeInteger(parsed.expiresAtMs)||parsed.expiresAtMs<=parsed.storedAtMs||
+     parsed.expiresAtMs-parsed.storedAtMs>60000)throw Error('UNSAFE_MAILBOX_ENTRY');
+  const ciphertext=Buffer.from(parsed.ciphertextBase64url,'base64url');
+  if(ciphertext.length!==parsed.byteLength||ciphertext.toString('base64url')!==parsed.ciphertextBase64url||
+     payloadDigest(ciphertext)!==parsed.payloadSha256)throw Error('UNSAFE_MAILBOX_ENTRY');
   return parsed;
  }finally{if(fd!==undefined)fs.closeSync(fd);}
 }
@@ -107,6 +123,7 @@ function readAckDigest(directory,name){
   if(!st.isFile()||st.nlink!==1||(st.mode&0o777)!==0o600||
      (typeof process.getuid==='function'&&st.uid!==process.getuid()))
    throw Error('UNSAFE_MAILBOX_ENTRY');
+  if(st.size!==68)throw Error('UNSAFE_MAILBOX_ENTRY');
   const raw=fs.readFileSync(fd,'utf8');
   const m=/^V1\n([a-f0-9]{64})\n$/.exec(raw);
   if(!m)throw Error('UNSAFE_MAILBOX_ENTRY');
@@ -143,9 +160,13 @@ function createPrivateSignalMailbox({
     !Number.isSafeInteger(maxTotalBytes)||maxTotalBytes<maxMessageBytes||
     maxTotalBytes>1048576)throw Error('INVALID_MAILBOX_CAPACITY');
  const expected=validateDirectory(directory);
+ function acknowledgments(names){
+  return new Map(names.filter(name=>ACK.test(name)).map(name=>[name.slice(0,64),readAckDigest(directory,name)]));
+ }
  function occupied(names){
   let bytes=0,messages=0;
   const payloads=new Set();
+  const acks=acknowledgments(names);
   for(const name of names){
    if(MSG.test(name)){
     messages+=1;
@@ -153,10 +174,11 @@ function createPrivateSignalMailbox({
     if(st.isSymbolicLink()||!st.isFile())throw Error('UNSAFE_MAILBOX_ENTRY');
     bytes+=st.size;
     const rec=readMsg(directory,name);
-    if(typeof rec.payloadSha256==='string'&&SHA.test(rec.payloadSha256))
-     payloads.add(rec.payloadSha256);
+    if(acks.has(rec.messageId)&&acks.get(rec.messageId)!==rec.payloadSha256)
+     throw Error('UNSAFE_MAILBOX_ENTRY');
+    payloads.add(rec.payloadSha256);
    }else if(ACK.test(name)){
-    payloads.add(readAckDigest(directory,name));
+    payloads.add(acks.get(name.slice(0,64)));
    }
   }
   return {bytes,messages,payloads,files:names.length};
@@ -183,7 +205,7 @@ function createPrivateSignalMailbox({
   const digest=payloadDigest(bytes);
   let at;
   try{at=now();}catch{return DENY;}
-  if(!Number.isSafeInteger(at)||at<=0)return DENY;
+  if(!Number.isSafeInteger(at)||at<=0||at>Number.MAX_SAFE_INTEGER-60000)return DENY;
   function durableReceipt(rec){
    return Object.freeze({
     ok:true,status:'PRIVATE_MAILBOX_ENQUEUED',
@@ -196,6 +218,13 @@ function createPrivateSignalMailbox({
    const names=listSafe(directory,expected);
    const msgName=p.messageId+'.msg';
    const ackName=p.messageId+'.ack';
+   // The durable acknowledgment wins over retained ciphertext after interrupted
+   // cleanup. Validate the tombstone and any surviving record before deciding.
+   if(names.includes(ackName)){
+    const digest=readAckDigest(directory,ackName);
+    if(names.includes(msgName)&&readMsg(directory,msgName).payloadSha256!==digest)return DENY;
+    return deny('PRIVATE_MAILBOX_DUPLICATE');
+   }
    if(names.includes(msgName)){
     const rec=readMsg(directory,msgName);
     if(rec.sender===p.sender&&rec.recipient===p.recipient&&rec.project===p.project&&
@@ -204,11 +233,8 @@ function createPrivateSignalMailbox({
      return durableReceipt(rec);
     return deny('PRIVATE_MAILBOX_DUPLICATE_MISMATCH');
    }
-   if(names.includes(ackName))
-    return deny('PRIVATE_MAILBOX_DUPLICATE');
    const used=occupied(names);
-   if(used.files>=maxMessages*2||used.messages>=maxMessages||
-      used.bytes+bytes.length>maxTotalBytes)return deny('PRIVATE_MAILBOX_FULL');
+   if(used.files>=maxMessages*2||used.messages>=maxMessages)return deny('PRIVATE_MAILBOX_FULL');
    if(used.payloads.has(digest))
     return deny('PRIVATE_MAILBOX_DUPLICATE');
    const record={
@@ -217,11 +243,19 @@ function createPrivateSignalMailbox({
     ciphertextBase64url:p.ciphertextBase64url,byteLength:p.byteLength,
     payloadSha256:digest,storedAtMs:at,expiresAtMs:at+60000
    };
-   writeExclusive(directory,msgName,DOMAIN+JSON.stringify(record),0o600);
+   const serialized=DOMAIN+JSON.stringify(record);
+   if(used.bytes+Buffer.byteLength(serialized)>maxTotalBytes)return deny('PRIVATE_MAILBOX_FULL');
+   writeExclusive(directory,msgName,serialized,0o600);
    return durableReceipt(record);
   }catch(err){
    if(err&&err.code==='EEXIST'){
     try{
+     const names=listSafe(directory,expected);
+     if(names.includes(p.messageId+'.ack')){
+      const digest=readAckDigest(directory,p.messageId+'.ack');
+      if(names.includes(p.messageId+'.msg')&&readMsg(directory,p.messageId+'.msg').payloadSha256!==digest)return DENY;
+      return deny('PRIVATE_MAILBOX_DUPLICATE');
+     }
      const rec=readMsg(directory,p.messageId+'.msg');
      if(rec.sender===p.sender&&rec.recipient===p.recipient&&rec.project===p.project&&
         rec.messageId===p.messageId&&rec.signalMessageType===p.signalMessageType&&
@@ -240,15 +274,17 @@ function createPrivateSignalMailbox({
   if(!Number.isSafeInteger(at)||at<=0)return DENY;
   try{
    const names=listSafe(directory,expected);
-   const acked=new Set(names.filter(n=>ACK.test(n)).map(n=>n.slice(0,64)));
+   const acked=acknowledgments(names);
    const items=[];
    for(const name of names){
     if(!MSG.test(name))continue;
     const id=name.slice(0,64);
-    if(acked.has(id))continue;
     const rec=readMsg(directory,name);
+    if(acked.has(id)){
+     if(acked.get(id)!==rec.payloadSha256)return DENY;
+     continue;
+    }
     if(rec.recipient!==recipient)continue;
-    if(rec.messageId!==id)return DENY;
     if(!Number.isSafeInteger(rec.storedAtMs)||
        !Number.isSafeInteger(rec.expiresAtMs)||
        rec.expiresAtMs<=rec.storedAtMs||
@@ -275,7 +311,11 @@ function createPrivateSignalMailbox({
    const names=listSafe(directory,expected);
    const msgName=messageId+'.msg';
    const ackName=messageId+'.ack';
-   if(names.includes(ackName))return deny('PRIVATE_MAILBOX_DUPLICATE');
+   if(names.includes(ackName)){
+    const digest=readAckDigest(directory,ackName);
+    if(names.includes(msgName)&&readMsg(directory,msgName).payloadSha256!==digest)return DENY;
+    return deny('PRIVATE_MAILBOX_DUPLICATE');
+   }
    if(!names.includes(msgName))return deny('PRIVATE_MAILBOX_MISSING');
    const rec=readMsg(directory,msgName);
    if(rec.recipient!==recipient||rec.messageId!==messageId)return DENY;
