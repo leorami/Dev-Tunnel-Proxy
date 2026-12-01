@@ -29,6 +29,17 @@ function createLivePrivateSignalService({enrollmentDir,mailbox,now=Date.now}){
     issuedProofs.set(proof,snapshot.sha256);
     return proof;
   }
+  // Trusted in-process relay adapter only, after its separate credential check.
+  // Never expose this binding factory to HTTP or accept its input from a request.
+  function bindHostSender(binding){
+    const snapshot=registry.snapshot();
+    if(!binding||!otherRole(binding.role))return null;
+    const record=snapshot.devices.find(item=>item.deviceId===binding.deviceId&&!item.revoked&&item.role===binding.role);
+    if(!record||!enrolledPair(record.role,snapshot))return null;
+    const proof=Object.freeze({deviceId:record.deviceId,role:record.role});
+    issuedProofs.set(proof,snapshot.sha256);
+    return proof;
+  }
   // The same two enrolled, mutually pinned devices are the only allowed
   // sender/recipient pair, in either direction. No caller-selected role.
   function otherRole(role){
@@ -84,7 +95,7 @@ function createLivePrivateSignalService({enrollmentDir,mailbox,now=Date.now}){
     return true;
   }
   return Object.freeze({
-    mailbox,now,authenticateRequest,resolveAuthenticatedSender,
+    mailbox,now,authenticateRequest,bindHostSender,resolveAuthenticatedSender,
     authenticatedRecipient,isRecipientEnrolled,registry
   });
 }
