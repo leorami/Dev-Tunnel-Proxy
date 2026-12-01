@@ -82,13 +82,26 @@ export async function createSignalEndpoint({
   if(!state.acceptedRequests||typeof state.acceptedRequests!=='object'||Array.isArray(state.acceptedRequests))state.acceptedRequests={};
   if(!Array.isArray(state.seen))state.seen=[];
   let storeWriteFailed=false;
+  let expectedStoreSha256=previousSealedStore===null?null:sha256(previousSealedStore);
+  function assertStoreCurrent(){
+    if(storeWriteFailed)throw Error('ENDPOINT_STORE_REOPEN_REQUIRED');
+    try{
+      const current=readPrivateSealedStore(storePath);
+      const actual=current===null?null:sha256(current);
+      if(actual!==expectedStoreSha256)throw Error('SIGNAL_STORE_GENERATION_CHANGED');
+    }catch(error){
+      storeWriteFailed=true;
+      throw error;
+    }
+  }
   function persist(){
     if(storeWriteFailed)throw Error('ENDPOINT_STORE_REOPEN_REQUIRED');
     try{
       const blob=seal(sealingKey,Buffer.from(JSON.stringify(state)));
       // V200: never truncate the last durable session/prekey state in place.
       // Exclusive writer lock + fsynced temp + atomic rename + dir fsync.
-      writePrivateSealedStore(storePath,blob);
+      writePrivateSealedStore(storePath,blob,{expectedSha256:expectedStoreSha256});
+      expectedStoreSha256=sha256(blob);
     }catch(error){
       // The in-memory ratchet or delivery marker may be ahead of the last
       // durable checkpoint. Never reuse or publish it after an uncertain write.
@@ -161,7 +174,7 @@ export async function createSignalEndpoint({
   }
   function requireActive(){
     if(state.revoked)throw Error('ENDPOINT_REVOKED');
-    if(storeWriteFailed)throw Error('ENDPOINT_STORE_REOPEN_REQUIRED');
+    assertStoreCurrent();
   }
   function identityPublicHex(){
     return Buffer.from(identitySecret.getPublicKey().serialize()).toString('hex');
@@ -273,6 +286,7 @@ export async function createSignalEndpoint({
     return {nonce,packet};
   }
   async function deliverReply(reply,enqueueReply){
+    requireActive();
     if(typeof enqueueReply!=='function')throw Error('REPLY_SINK_REQUIRED');
     const queued=await enqueueReply(reply);
     if(!queued||queued.ok!==true)throw Error('REPLY_NOT_DURABLE');
@@ -417,7 +431,7 @@ export async function createSignalEndpoint({
       recipientSignalKeySha256:plain.recipientSignalKeySha256
     };
   }
-  function revoke(){state.revoked=true;persist();}
+  function revoke(){assertStoreCurrent();state.revoked=true;persist();}
   return Object.freeze({
     identityPublicHex,identitySha256,publicBundle,pinPeer,acceptPeerBundle,sendProxyStatus,
     receiveProxyStatus,readProxyStatus,revoke
