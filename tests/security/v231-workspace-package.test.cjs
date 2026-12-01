@@ -172,3 +172,60 @@ test('workspace rollback binding refuses a historical stopped generation', () =>
   assert.equal(historical.ok, false);
   assert.equal(historical.code, 'IMMEDIATE_PREIMAGE_MISMATCH');
 });
+
+function releaseFixture(t) {
+  const base = privateDir('v232-release-');
+  t.after(() => fs.rmSync(base,{recursive:true,force:true}));
+  const docroot=path.join(base,'docroot'), custodyDir=path.join(base,'custody');
+  fs.mkdirSync(path.join(docroot,'status'),{recursive:true,mode:0o700});
+  fs.mkdirSync(path.join(docroot,'dashboard'),{mode:0o700});
+  fs.mkdirSync(custodyDir,{mode:0o700});
+  const old=path.join(docroot,'status','health.html');
+  fs.writeFileSync(old,'original');
+  const row=(root,dest,value)=>({root,dest,bytes:Buffer.from(value),sha256:sha256(Buffer.from(value))});
+  return {base,docroot,custodyDir,old,row};
+}
+
+test('V232 rejects duplicate destination before any write', t=>{
+  const {docroot,custodyDir,old,row}=releaseFixture(t);
+  const {installWorkspace}=installer();
+  assert.throws(()=>installWorkspace({docroot,custodyDir,destinations:[
+    row('status','health.html','first'),row('status','health.html','second')
+  ]}),/duplicate|destination/);
+  assert.equal(fs.readFileSync(old,'utf8'),'original');
+  assert.deepEqual(fs.readdirSync(custodyDir),[]);
+});
+
+test('V232 rollback refuses a replaced destination symlink without writing outside the fixture root', t=>{
+  const {base,docroot,custodyDir,old,row}=releaseFixture(t);
+  const {installWorkspace,rollbackWorkspace}=installer();
+  installWorkspace({docroot,custodyDir,destinations:[row('status','health.html','new')]});
+  const unrelated=path.join(base,'unrelated.txt');
+  fs.writeFileSync(unrelated,'untouched');
+  fs.unlinkSync(old);
+  fs.symlinkSync(unrelated,old);
+  assert.throws(()=>rollbackWorkspace(docroot,custodyDir),/symlink|identity|drift|destination/);
+  assert.equal(fs.readFileSync(unrelated,'utf8'),'untouched');
+});
+
+test('V232 rollback refuses a newer destination instead of overwriting unrelated later work', t=>{
+  const {docroot,custodyDir,old,row}=releaseFixture(t);
+  const {installWorkspace,rollbackWorkspace}=installer();
+  installWorkspace({docroot,custodyDir,destinations:[row('status','health.html','new')]});
+  fs.writeFileSync(old,'newer owner work');
+  assert.throws(()=>rollbackWorkspace(docroot,custodyDir),/drift|identity|changed|preimage/);
+  assert.equal(fs.readFileSync(old,'utf8'),'newer owner work');
+});
+
+test('V232 inverse retains a newly introduced content-addressed asset for open tabs',t=>{
+  const {docroot,custodyDir,old,row}=releaseFixture(t);
+  const {installWorkspace,rollbackWorkspace}=installer();
+  const bytes=Buffer.from('synthetic asset');
+  const name='monitoring-settings.v232-'+sha256(bytes).slice(0,12)+'.js';
+  installWorkspace({docroot,custodyDir,destinations:[
+    row('status',name,bytes.toString()),row('status','health.html','new')
+  ]});
+  rollbackWorkspace(docroot,custodyDir);
+  assert.equal(fs.readFileSync(old,'utf8'),'original');
+  assert.deepEqual(fs.readFileSync(path.join(docroot,'status',name)),bytes);
+});
