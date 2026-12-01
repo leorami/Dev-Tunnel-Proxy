@@ -341,3 +341,27 @@ test('simultaneous reads of the same reply consume a pending request only once',
     await assert.rejects(()=>reopened.readProxyStatus(received.reply,view),/STATUS_RESULT_UNBOUND/);
   }finally{rmSync(room.home,{recursive:true,force:true});}
 });
+
+test('queued host bindings do not become authorized by converting arrays into plain objects',async()=>{
+  const room=await pair();
+  try{
+    const invalid=Object.assign([],room.fields);
+    await assert.rejects(()=>room.trajectory.sendProxyStatus(invalid),/HOST_BINDING_REQUIRED/);
+    const sent=await room.trajectory.sendProxyStatus(room.fields);
+    const result=await room.calliope.receiveProxyStatus(sent.packet,sink());
+    const view=Object.assign([],{...room.fields,requestNonce:sent.nonce});
+    await assert.rejects(()=>room.trajectory.readProxyStatus(result.reply,view),/HOST_BINDING_REQUIRED/);
+    assert.equal((await room.trajectory.readProxyStatus(result.reply,{...room.fields,requestNonce:sent.nonce})).requestNonce,sent.nonce);
+  }finally{rmSync(room.home,{recursive:true,force:true});}
+});
+test('queued send snapshots host intent at invocation rather than reading a later edited thread',async()=>{
+  const room=await pair();
+  try{
+    const fields={...room.fields};
+    const work=room.trajectory.sendProxyStatus(fields);
+    fields.threadId='later-edited-thread';
+    const sent=await work;
+    const result=await room.calliope.receiveProxyStatus(sent.packet,sink());
+    assert.equal((await room.trajectory.readProxyStatus(result.reply,{...room.fields,requestNonce:sent.nonce})).threadId,room.fields.threadId);
+  }finally{rmSync(room.home,{recursive:true,force:true});}
+});
