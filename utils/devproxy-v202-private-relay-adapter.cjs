@@ -22,14 +22,25 @@ function readServiceCredential(credentialPath){
     throw Error('SERVICE_CREDENTIAL_DENIED');
   let fd;
   try{
-    fd=fs.openSync(credentialPath,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW);
+    fd=fs.openSync(credentialPath,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK);
     const st=fs.fstatSync(fd);
-    if(!st.isFile()||st.nlink!==1||(st.mode&0o777)!==0o600||
+    if(!st.isFile()||st.nlink!==1||st.size!==32||(st.mode&0o777)!==0o600||
        (typeof process.getuid==='function'&&st.uid!==process.getuid()))
       throw Error('SERVICE_CREDENTIAL_DENIED');
-    const bytes=fs.readFileSync(fd);
-    if(!Buffer.isBuffer(bytes)||bytes.length!==32)
+    const bounded=Buffer.alloc(33);
+    let offset=0;
+    while(offset<bounded.length){
+      const n=fs.readSync(fd,bounded,offset,bounded.length-offset,offset);
+      if(n===0)break;
+      offset+=n;
+    }
+    const after=fs.fstatSync(fd);
+    if(offset!==32||after.size!==st.size||after.dev!==st.dev||after.ino!==st.ino||
+       !after.isFile()||after.nlink!==1||after.mode!==st.mode||
+       after.uid!==st.uid||after.gid!==st.gid||
+       after.mtimeMs!==st.mtimeMs||after.ctimeMs!==st.ctimeMs)
       throw Error('SERVICE_CREDENTIAL_DENIED');
+    const bytes=bounded.subarray(0,32);
     const admin=process.env.ADMIN_PASSWORD;
     if(typeof admin==='string'&&admin.length>0&&bytes.equals(Buffer.from(admin,'utf8')))
       throw Error('SERVICE_CREDENTIAL_NOT_ADMIN');
