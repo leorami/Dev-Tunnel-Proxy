@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, realpathSync, chmodSync, rmSync, readFileSync } from 'node:fs';
+import { mkdtempSync, realpathSync, chmodSync, rmSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -194,4 +194,45 @@ test('concurrent same-ciphertext delivery cannot run the public health observati
     assert.equal(healthReads,1);
     assert.equal(replySink.replies.length,1);
   }finally{release();rmSync(room.home,{recursive:true,force:true});}
+});
+
+
+test('failed reply checkpoint cannot cause an in-memory uncommitted ciphertext to escape on retry',async()=>{
+  let storePath;
+  let failWrite=true;
+  const room=await pair(async()=>{
+    if(failWrite){
+      failWrite=false;
+      writeFileSync(storePath+'.lock','fixture lock',{flag:'wx',mode:0o600});
+    }
+    return health();
+  });
+  storePath=room.calliopeStore;
+  try{
+    const sent=await room.trajectory.sendProxyStatus(room.fields);
+    const replySink=sink();
+    await assert.rejects(()=>room.calliope.receiveProxyStatus(sent.packet,replySink),/SIGNAL_STORE_WRITE_LOCKED/);
+    assert.equal(replySink.replies.length,0);
+    unlinkSync(storePath+'.lock');
+    await assert.rejects(()=>room.calliope.receiveProxyStatus(sent.packet,replySink),/ENDPOINT_STORE_REOPEN_REQUIRED/);
+    assert.equal(replySink.replies.length,0);
+    const reopened=await open('calliope',storePath,health,()=>room.clock());
+    const result=await reopened.receiveProxyStatus(sent.packet,replySink);
+    assert.equal(result.ackAfterDurable,true);
+    assert.equal(replySink.replies.length,1);
+    const rendered=await room.trajectory.readProxyStatus(result.reply,{...room.fields,requestNonce:sent.nonce});
+    assert.equal(rendered.requestNonce,sent.nonce);
+  }finally{rmSync(room.home,{recursive:true,force:true});}
+});
+
+test('a health read that crosses the request deadline never produces a fresh-looking result',async()=>{
+  let advance;
+  const room=await pair(async()=>{advance();return health();});
+  advance=()=>room.setClock(room.clock()+60001);
+  try{
+    const sent=await room.trajectory.sendProxyStatus(room.fields);
+    const sinkForReply=sink();
+    await assert.rejects(()=>room.calliope.receiveProxyStatus(sent.packet,sinkForReply),/STATUS_STALE/);
+    assert.equal(sinkForReply.replies.length,0);
+  }finally{rmSync(room.home,{recursive:true,force:true});}
 });
