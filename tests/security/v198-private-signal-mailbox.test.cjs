@@ -209,3 +209,59 @@ test('RED: mailbox helper never imports process/network spawn and does not use t
  assert.match(source,/O_EXCL/);
  assert.match(source,/fsyncSync/);
 });
+
+test('admission expiry survives the mailbox boundary without extending the sender lifetime',()=>{
+ const s=sandbox();
+ try{
+  const c=candidate({dir:s.dir},{});
+  let clock=NOW+500;
+  const m=createPrivateSignalMailbox({directory:s.dir,now:()=>clock});
+  assert.equal(m.enqueue(c.admitted).ok,true);
+  clock=c.packet.expiresAtMs-1;
+  assert.equal(m.list('calliope').items.length,1);
+  clock=c.packet.expiresAtMs;
+  assert.equal(m.list('calliope').items.length,0);
+  assert.equal(fs.existsSync(path.join(s.dir,c.admitted.messageId+'.msg')),true);
+ }finally{s.close();}
+});
+test('expired admission cannot gain a fresh lease merely by waiting before enqueue',()=>{
+ const s=sandbox();
+ try{
+  const c=candidate({dir:s.dir},{});
+  const m=createPrivateSignalMailbox({directory:s.dir,now:()=>c.packet.expiresAtMs});
+  assert.equal(m.enqueue(c.admitted).ok,false);
+  assert.deepEqual(fs.readdirSync(s.dir),[]);
+ }finally{s.close();}
+});
+test('clock before observed storage cannot expose a future mailbox record',()=>{
+ const s=sandbox();
+ try{
+  const c=candidate({dir:s.dir},{});
+  const m=createPrivateSignalMailbox({directory:s.dir,now:()=>NOW+500});
+  assert.equal(m.enqueue(c.admitted).ok,true);
+  const earlier=createPrivateSignalMailbox({directory:s.dir,now:()=>NOW});
+  const result=earlier.list('calliope');
+  assert.equal(result.ok,true);
+  assert.equal(result.items.length,0);
+  assert.equal(fs.existsSync(path.join(s.dir,c.admitted.messageId+'.msg')),true);
+ }finally{s.close();}
+});
+test('a fresh admission of expired retained ciphertext cannot produce a new positive enqueue receipt',()=>{
+ const s=sandbox();
+ try{
+  const c=candidate({dir:s.dir},{});
+  let clock=NOW;
+  const m=createPrivateSignalMailbox({directory:s.dir,now:()=>clock});
+  assert.equal(m.enqueue(c.admitted).ok,true);
+  clock=c.packet.expiresAtMs+1;
+  const gate=createPrivateSignalCiphertextAdmission({
+   now:()=>clock,resolveAuthenticatedSender:()=>principal(),isRecipientEnrolled:()=>true
+  });
+  const renewed=gate.admit({...c.packet,createdAtMs:clock-1,expiresAtMs:clock+9000},{});
+  assert.equal(renewed.ok,true);
+  const result=m.enqueue(renewed);
+  assert.equal(result.ok,false);
+  assert.equal(result.status,'PRIVATE_MAILBOX_EXPIRED');
+  assert.equal(m.list('calliope').items.length,0);
+ }finally{s.close();}
+});
