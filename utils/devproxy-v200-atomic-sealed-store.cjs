@@ -53,10 +53,21 @@ function fsyncDirectory(dir){
  const fd=fs.openSync(dir,FLAGS.O_RDONLY|FLAGS.O_DIRECTORY|FLAGS.O_NOFOLLOW);
  try{fs.fsyncSync(fd);}finally{fs.closeSync(fd);}
 }
-function writePrivateSealedStore(file,bytes,{beforeCommit}={}){
+// Compare the exact previously observed sealed bytes, not mutable in-memory
+// ratchet state. A null expected digest means the caller observed no store.
+function assertGeneration(file,expectedSha256){
+ const current=readPrivateSealedStore(file);
+ if(expectedSha256===undefined)return;
+ const actual=current===null?null:crypto.createHash('sha256').update(current).digest('hex');
+ if(actual!==expectedSha256)throw Error('SIGNAL_STORE_GENERATION_CHANGED');
+}
+function writePrivateSealedStore(file,bytes,{beforeCommit,expectedSha256}={}){
  const dir=canonicalParent(file);
  if(!Buffer.isBuffer(bytes)||bytes.length<1||bytes.length>LIMIT)
   throw Error('INVALID_SIGNAL_SEALED_BYTES');
+ if(expectedSha256!==undefined&&expectedSha256!==null&&
+    (typeof expectedSha256!=='string'||!(/^[a-f0-9]{64}$/).test(expectedSha256)))
+  throw Error('INVALID_SIGNAL_STORE_GENERATION');
  // Before acquiring the writer lock, reject any pre-existing unsafe target.
  readPrivateSealedStore(file);
  const lock=file+'.lock';
@@ -72,6 +83,9 @@ function writePrivateSealedStore(file,bytes,{beforeCommit}={}){
   fs.fsyncSync(lockFd);
   fs.closeSync(lockFd);lockFd=undefined;
   fsyncDirectory(dir);
+  // The lock protects this comparison and the ensuing atomic replacement
+  // from other cooperating writers, including separately opened endpoints.
+  assertGeneration(file,expectedSha256);
   const tmp=file+'.tmp-'+crypto.randomBytes(12).toString('hex');
   temporary=tmp;
   let fd;
@@ -84,8 +98,8 @@ function writePrivateSealedStore(file,bytes,{beforeCommit}={}){
   // Deliberate crash fault point used solely by isolated RED/GREEN tests.
   // Production endpoints never provide this option.
   if(typeof beforeCommit==='function')beforeCommit();
-  // Do not replace an attacker-swapped symlink or broad-mode target.
-  readPrivateSealedStore(file);
+  // Refuse a changed generation or unsafe target immediately before rename.
+  assertGeneration(file,expectedSha256);
   fs.renameSync(tmp,file);
   temporary=undefined;
   fsyncDirectory(dir);
