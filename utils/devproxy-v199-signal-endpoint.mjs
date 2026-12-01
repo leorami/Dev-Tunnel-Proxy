@@ -81,11 +81,20 @@ export async function createSignalEndpoint({
   // read-only health failure. Older V1 stores have no accepted requests.
   if(!state.acceptedRequests||typeof state.acceptedRequests!=='object'||Array.isArray(state.acceptedRequests))state.acceptedRequests={};
   if(!Array.isArray(state.seen))state.seen=[];
+  let storeWriteFailed=false;
   function persist(){
-    const blob=seal(sealingKey,Buffer.from(JSON.stringify(state)));
-    // V200: never truncate the last durable session/prekey state in place.
-    // Exclusive writer lock + fsynced temp + atomic rename + dir fsync.
-    writePrivateSealedStore(storePath,blob);
+    if(storeWriteFailed)throw Error('ENDPOINT_STORE_REOPEN_REQUIRED');
+    try{
+      const blob=seal(sealingKey,Buffer.from(JSON.stringify(state)));
+      // V200: never truncate the last durable session/prekey state in place.
+      // Exclusive writer lock + fsynced temp + atomic rename + dir fsync.
+      writePrivateSealedStore(storePath,blob);
+    }catch(error){
+      // The in-memory ratchet or delivery marker may be ahead of the last
+      // durable checkpoint. Never reuse or publish it after an uncertain write.
+      storeWriteFailed=true;
+      throw error;
+    }
   }
   const identitySecret=state.identity?Signal.PrivateKey.deserialize(Buffer.from(state.identity,'base64')):Signal.PrivateKey.generate();
   if(!state.identity){state.identity=Buffer.from(identitySecret.serialize()).toString('base64');persist();}
@@ -141,7 +150,7 @@ export async function createSignalEndpoint({
   const me=Signal.ProtocolAddress.new(role,1);
   const stores={session:new Sessions(),identity:new Identities(),pre:new PreKeys(),signed:new SignedPreKeys(),kyber:new KyberPreKeys()};
   function checkpoint(){
-    if(state.revoked)throw Error('ENDPOINT_REVOKED');
+    requireActive();
     state.sessions=Object.fromEntries([...sessions].map(([k,v])=>[k,v.toString('base64')]));
     state.prekeys=Object.fromEntries([...prekeys].map(([k,v])=>[String(k),v.toString('base64')]));
     state.signed=Object.fromEntries([...signed].map(([k,v])=>[String(k),v.toString('base64')]));
@@ -150,7 +159,10 @@ export async function createSignalEndpoint({
     state.pinned=pinned?Buffer.from(pinned.serialize()).toString('hex'):null;
     persist();
   }
-  function requireActive(){if(state.revoked)throw Error('ENDPOINT_REVOKED');}
+  function requireActive(){
+    if(state.revoked)throw Error('ENDPOINT_REVOKED');
+    if(storeWriteFailed)throw Error('ENDPOINT_STORE_REOPEN_REQUIRED');
+  }
   function identityPublicHex(){
     return Buffer.from(identitySecret.getPublicKey().serialize()).toString('hex');
   }
