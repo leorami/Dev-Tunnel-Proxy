@@ -143,7 +143,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: '0cecbc1399992a8f8ff1251da2b77e767990afec'
+          ref: '4fb5be9195088e7aaf47549580338867c038159b'
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -154,7 +154,7 @@ jobs:
           python -m playwright install --with-deps chromium
       - name: Verify and capture exact original public-entry candidate
         env:
-          CANDIDATE_SHA: '0cecbc1399992a8f8ff1251da2b77e767990afec'
+          CANDIDATE_SHA: '4fb5be9195088e7aaf47549580338867c038159b'
         run: |
           test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
           python -m unittest -v tests.visuals.test_public_entry_experience
