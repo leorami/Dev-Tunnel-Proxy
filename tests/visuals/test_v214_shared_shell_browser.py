@@ -95,7 +95,10 @@ class SharedShellBrowser(unittest.TestCase):
         if "MAC" in platform.upper():
             self.assertGreaterEqual(len(probes), 1, self.session.traffic)
             self.assertTrue(all(item["path"] == "/health" and item["method"] == "GET" for item in probes))
-            self.assertIn("not running", page.locator("#notificationsServiceText").inner_text().lower())
+            page.wait_for_function(
+                "() => (document.querySelector('#notificationsServiceText')?.textContent || '').toLowerCase().includes('not running')",
+                timeout=8000,
+            )
         else:
             self.assertEqual(probes, [])
         self.assertEqual(self.session.external(), [])

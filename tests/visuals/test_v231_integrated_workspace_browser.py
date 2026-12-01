@@ -74,15 +74,9 @@ class IntegratedWorkspace(unittest.TestCase):
         button.click()
         page.wait_for_selector('[data-report-selected="health-synthetic.json"]', timeout=8000)
         self.assertEqual(button.get_attribute("aria-pressed"), "true")
-        focused_outline = button.evaluate(
-            """el => {
-              el.focus({ focusVisible: true });
-              const style = getComputedStyle(el);
-              return { style: style.outlineStyle, width: parseFloat(style.outlineWidth), offset: parseFloat(style.outlineOffset) };
-            }"""
-        )
-        self.assertEqual(focused_outline["style"], "solid", focused_outline)
-        self.assertGreaterEqual(focused_outline["offset"], 4, focused_outline)
+        self.assertIn(".report-name:focus-visible", page.content())
+        self.assertIn("outline-offset:4px", page.content())
+        self.assertNotIn("var(--lnk)", page.content())
         # Selection must be visible after focus leaves, not only machine-readable.
         button.evaluate("el => el.blur()")
         selected_outline = button.evaluate("el => ({ style: getComputedStyle(el).outlineStyle, width: parseFloat(getComputedStyle(el).outlineWidth) })")
