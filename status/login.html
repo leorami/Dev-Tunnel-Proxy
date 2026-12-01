@@ -7,249 +7,117 @@
   <link rel="icon" type="image/svg+xml" href="/status/assets/favicon.svg">
   <link rel="icon" type="image/png" href="/status/assets/favicon.png">
   <style>
-    * {
-      margin: 0;
-      padding: 0;
-      box-sizing: border-box;
+    :root {color-scheme:light;--page:#f7f9fc;--paper:#fff;--ink:#15243d;--muted:#52637b;
+      --line:#dce3ed;--accent:#2d6cdf;--button:#255cc2;--on-button:#fff;
+      --tint:#edf3ff;--error:#9b2834;--error-bg:#fff0f1;--error-line:#eeb7bd;
+      --shadow:0 14px 50px #1b35500e}
+    @media(prefers-color-scheme:dark) {
+      :root {color-scheme:dark;--page:#0d1729;--paper:#15233a;--ink:#eef4ff;
+        --muted:#b7c5db;--line:#30435e;--accent:#6aa6ff;--button:#6aa6ff;
+        --on-button:#10203b;--tint:#1b3151;--error:#ffbfc4;--error-bg:#392330;
+        --error-line:#85505c;--shadow:none}
     }
-
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', sans-serif;
-      background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
-      color: #f8fafc;
-      min-height: 100vh;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 2rem;
+    *,*::before,*::after {box-sizing:border-box}
+    body {margin:0;background:var(--page);color:var(--ink);
+      font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+      -webkit-font-smoothing:antialiased;display:flex;flex-direction:column;min-height:100vh;min-height:100svh}
+    h1,h2,p {margin:0}
+    a {color:var(--accent);text-underline-offset:3px}
+    a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible {
+      outline:3px solid var(--accent);outline-offset:3px
     }
-
-    .login-container {
-      max-width: 450px;
-      width: 100%;
-      background: #1e293b;
-      border: 1px solid #334155;
-      border-radius: 1rem;
-      padding: 3rem;
-      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.3);
-      animation: fadeInUp 0.5s ease-out;
+    .wrap {width:min(1136px,100% - 64px);margin-inline:auto}
+    .topbar {display:flex;align-items:center;justify-content:space-between;gap:16px;
+      padding-block:22px;border-bottom:1px solid var(--line)}
+    .brand {display:flex;align-items:center;gap:11px;font-weight:700;letter-spacing:-.035em;
+      color:var(--ink);text-decoration:none;min-height:44px}
+    .brand img {width:34px;height:34px;flex:none}
+    .back {font-size:14px;font-weight:600;text-decoration:none;display:inline-flex;align-items:center;min-height:44px}
+    main {display:grid;place-items:center;flex:1;padding:44px 24px}
+    .login-container {width:min(100%,460px);background:var(--paper);border:1px solid var(--line);
+      border-radius:20px;padding:32px;box-shadow:var(--shadow)}
+    .lock-mark {display:grid;place-items:center;width:42px;height:42px;background:var(--tint);
+      border-radius:11px;color:var(--accent);margin-bottom:17px}
+    .lock-mark svg {width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+    .eyebrow {font-size:12px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--accent)}
+    h1 {font-size:32px;letter-spacing:-.045em;line-height:1.15;margin:6px 0 8px}
+    .subtitle {color:var(--muted);font-size:15px}
+    form {margin-top:24px}
+    label {display:block;font-size:14px;font-weight:650;margin-bottom:8px}
+    input[type=password] {display:block;width:100%;min-height:49px;padding:12px 13px;
+      border:1px solid var(--line);background:var(--page);color:var(--ink);border-radius:10px;font:inherit}
+    input::placeholder {color:var(--muted)}
+    input[aria-invalid=true] {border-color:var(--error)}
+    .btn {width:100%;min-height:49px;padding:12px 16px;margin-top:15px;border:1px solid var(--button);
+      background:var(--button);color:var(--on-button);border-radius:10px;font:650 15px/1.4 inherit;
+      font-family:inherit;font-size:15px;font-weight:650;cursor:pointer}
+    .btn:hover:not(:disabled) {filter:brightness(.94)}
+    .btn:disabled {opacity:.65;cursor:default}
+    .error {margin-top:17px;padding:12px 14px;border:1px solid var(--error-line);border-radius:10px;
+      background:var(--error-bg);color:var(--error);font-size:14px;overflow-wrap:anywhere}
+    [hidden] {display:none!important}
+    details {border-top:1px solid var(--line);margin-top:22px;padding-top:7px}
+    summary {cursor:pointer;min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:10px;
+      font-weight:600;font-size:14px;color:var(--ink);list-style:none}
+    summary::-webkit-details-marker {display:none}
+    summary::after {content:"+";font-weight:500;font-size:21px;line-height:1;color:var(--muted)}
+    details[open] summary::after {content:"−"}
+    details p {font-size:13px;color:var(--muted);margin:4px 0 9px}
+    code {font-size:12px;overflow-wrap:anywhere;color:var(--ink);background:var(--tint);padding:2px 4px;border-radius:4px}
+    .privacy {font-size:12px;line-height:1.5;color:var(--muted);margin-top:17px}
+    .footer {text-align:center;color:var(--muted);font-size:13px;padding:0 16px 25px}
+    .sr-only {position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+    @media(max-width:600px) {
+      .wrap {width:calc(100% - 36px)}
+      .topbar {padding-block:14px}
+      .brand {font-size:14px;gap:8px}
+      .brand img {width:29px;height:29px}
+      main {padding:24px 18px;align-items:start}
+      .login-container {padding:24px;border-radius:16px}
+      h1 {font-size:29px}
+      .lock-mark {margin-bottom:12px}
     }
-
-    @keyframes fadeInUp {
-      from {
-        opacity: 0;
-        transform: translateY(20px);
-      }
-      to {
-        opacity: 1;
-        transform: translateY(0);
-      }
-    }
-
-    .logo {
-      width: 80px;
-      height: 80px;
-      margin: 0 auto 2rem;
-      display: block;
-      filter: drop-shadow(0 5px 15px rgba(79, 70, 229, 0.4));
-    }
-
-    h1 {
-      font-size: 2rem;
-      text-align: center;
-      margin-bottom: 0.5rem;
-      background: linear-gradient(135deg, #4f46e5 0%, #06b6d4 100%);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-      background-clip: text;
-    }
-
-    .subtitle {
-      text-align: center;
-      color: #94a3b8;
-      margin-bottom: 2rem;
-      font-size: 0.875rem;
-    }
-
-    .form-group {
-      margin-bottom: 1.5rem;
-    }
-
-    label {
-      display: block;
-      margin-bottom: 0.5rem;
-      color: #cbd5e1;
-      font-weight: 500;
-    }
-
-    input[type="password"] {
-      width: 100%;
-      padding: 0.875rem 1rem;
-      background: #0f172a;
-      border: 2px solid #334155;
-      border-radius: 0.5rem;
-      color: #f8fafc;
-      font-size: 1rem;
-      font-family: 'Monaco', 'Courier New', monospace;
-      transition: all 0.2s;
-    }
-
-    input[type="password"]:focus {
-      outline: none;
-      border-color: #4f46e5;
-      box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.1);
-    }
-
-    .btn {
-      width: 100%;
-      padding: 1rem;
-      background: linear-gradient(135deg, #4f46e5 0%, #4338ca 100%);
-      color: white;
-      border: none;
-      border-radius: 0.5rem;
-      font-size: 1rem;
-      font-weight: 600;
-      cursor: pointer;
-      transition: all 0.2s;
-      margin-top: 1rem;
-    }
-
-    .btn:hover:not(:disabled) {
-      transform: translateY(-2px);
-      box-shadow: 0 10px 20px rgba(79, 70, 229, 0.3);
-    }
-
-    .btn:disabled {
-      opacity: 0.6;
-      cursor: not-allowed;
-    }
-
-    .error {
-      background: rgba(239, 68, 68, 0.1);
-      border-left: 4px solid #ef4444;
-      padding: 1rem;
-      border-radius: 0.375rem;
-      margin-bottom: 1.5rem;
-      color: #fca5a5;
-      display: none;
-    }
-
-    .error.show {
-      display: block;
-      animation: shake 0.5s ease-out;
-    }
-
-    @keyframes shake {
-      0%, 100% { transform: translateX(0); }
-      25% { transform: translateX(-10px); }
-      75% { transform: translateX(10px); }
-    }
-
-    .info {
-      background: rgba(139, 92, 246, 0.1);
-      border-left: 4px solid #8b5cf6;
-      padding: 1rem;
-      border-radius: 0.375rem;
-      margin-top: 1.5rem;
-      font-size: 0.875rem;
-      line-height: 1.6;
-    }
-
-    .info strong {
-      color: #8b5cf6;
-    }
-
-    code {
-      background: #0f172a;
-      padding: 0.25rem 0.5rem;
-      border-radius: 0.25rem;
-      font-family: 'Monaco', 'Courier New', monospace;
-      color: #06b6d4;
-      font-size: 0.875rem;
-    }
-
-    .footer {
-      text-align: center;
-      margin-top: 2rem;
-      color: #64748b;
-      font-size: 0.875rem;
-    }
-
-    .footer a {
-      color: #4f46e5;
-      text-decoration: none;
-      transition: color 0.2s;
-    }
-
-    .footer a:hover {
-      color: #06b6d4;
-    }
-
-    .spinner {
-      display: inline-block;
-      width: 16px;
-      height: 16px;
-      border: 2px solid rgba(255, 255, 255, 0.3);
-      border-top-color: white;
-      border-radius: 50%;
-      animation: spin 0.6s linear infinite;
-      margin-right: 0.5rem;
-    }
-
-    @keyframes spin {
-      to { transform: rotate(360deg); }
+    @media(max-width:360px) {
+      .wrap {width:calc(100% - 28px)}
+      .brand {font-size:13px}
+      .brand img {width:26px;height:26px}
+      .back {font-size:13px}
+      main {padding:18px 14px}
+      .login-container {padding:19px}
+      form {margin-top:18px}
     }
   </style>
 </head>
 <body>
-  <div class="login-container">
-    <img src="/status/assets/logo.svg" alt="Dev Tunnel Proxy" class="logo">
-    <h1>Admin Login</h1>
-    <p class="subtitle">Enter your admin password to continue</p>
-
-    <div id="error" class="error"></div>
-
-    <form id="loginForm">
-      <!-- Hidden username field for accessibility -->
-      <input 
-        type="text" 
-        name="username" 
-        autocomplete="username" 
-        value="admin" 
-        style="display: none;"
-        aria-hidden="true"
-      >
-      
-      <div class="form-group">
-        <label for="password">Password</label>
-        <input 
-          type="password" 
-          id="password" 
-          name="password" 
-          placeholder="Enter your admin password"
-          autocomplete="current-password"
-          required
-          autofocus
-        >
-      </div>
-
-      <button type="submit" class="btn" id="submitBtn">
-        <span id="btnText">Login</span>
-      </button>
-    </form>
-
-    <div class="info">
-      <strong>Where to find your password:</strong><br>
-      On your own Mac, look up <code>ADMIN_PASSWORD</code> in this project's private <code>.env</code> file or trusted local secret store.
-      <br><br>
-      Password recovery is never available through a web address. Do not paste the secret into chat or a support ticket.
-    </div>
-
-    <div class="footer">
-      <a href="/">← Back to Home</a>
-    </div>
-  </div>
-
+  <header class="topbar wrap">
+    <a class="brand" href="/"><img src="/status/assets/logo.svg" alt="">Dev Tunnel Proxy</a>
+    <a class="back" href="/">← Home</a>
+  </header>
+  <main>
+    <section class="login-container" aria-labelledby="login-title">
+      <span class="lock-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg></span>
+      <p class="eyebrow">Private workspace</p>
+      <h1 id="login-title">Admin Login</h1>
+      <p class="subtitle">Sign in to access your applications, routes and reports.</p>
+      <div id="error" class="error" role="alert" hidden></div>
+      <noscript><p class="error">Sign-in unavailable. JavaScript is required to securely submit your password.</p></noscript>
+      <form id="loginForm" method="post" action="/admin/login" aria-busy="false">
+        <input type="text" name="username" autocomplete="username" value="admin" hidden aria-hidden="true">
+        <label for="password">Admin password</label>
+        <input type="password" id="password" name="password" placeholder="Enter your password"
+          autocomplete="current-password" aria-describedby="error" required disabled>
+        <button type="submit" class="btn" id="submitBtn" disabled><span id="btnText">Sign in</span></button>
+      </form>
+      <span id="loginProgress" role="status" class="sr-only"></span>
+      <details>
+        <summary>Where do I find my password?</summary>
+        <p>On your own Mac, look up <code>ADMIN_PASSWORD</code> in the project's private <code>.env</code> file or trusted local secret store.</p>
+        <p>Password recovery is never available through a web address. Never paste the secret into chat or a support ticket.</p>
+      </details>
+      <p class="privacy">Sign-in grants access to your administrative workspace. Use only a trusted browser and the proxy's correct address.</p>
+    </section>
+  </main>
+  <footer class="footer">Dev Tunnel Proxy · Administrative access</footer>
   <script src="/assets/login-redirect-policy.js"></script>
   <script>
     const form = document.getElementById('loginForm');
@@ -257,80 +125,90 @@
     const submitBtn = document.getElementById('submitBtn');
     const btnText = document.getElementById('btnText');
     const errorDiv = document.getElementById('error');
-
-    // Get redirect URL from query params
+    const progress = document.getElementById('loginProgress');
+    let submitting = false;
+    let attempted = false;
     const urlParams = new URLSearchParams(window.location.search);
-    const redirectUrl = window.DevProxyRedirectPolicy.safeLoginRedirect(urlParams.get('redirect'));
+    const policyReady = !!window.DevProxyRedirectPolicy &&
+      typeof window.DevProxyRedirectPolicy.safeLoginRedirect === 'function';
+    const redirectUrl = policyReady
+      ? window.DevProxyRedirectPolicy.safeLoginRedirect(urlParams.get('redirect'))
+      : null;
 
-    // Check if already authenticated
-    fetch('/admin/check', {
-      credentials: 'same-origin'
-    })
-    .then(res => res.json())
-    .then(data => {
-      if (data.authenticated) {
-        window.location.href = redirectUrl;
-      }
-    })
-    .catch(() => {
-      // Ignore errors, just show login form
-    });
-
-    function showError(message) {
+    function showError(message, invalid = false) {
       errorDiv.textContent = message;
-      errorDiv.classList.add('show');
-      setTimeout(() => {
-        errorDiv.classList.remove('show');
-      }, 5000);
+      errorDiv.hidden = false;
+      if (invalid) passwordInput.setAttribute('aria-invalid', 'true');
     }
-
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      
+    function clearError() {
+      errorDiv.hidden = true;
+      errorDiv.textContent = '';
+      passwordInput.removeAttribute('aria-invalid');
+    }
+    function busy(value) {
+      submitting = value;
+      form.setAttribute('aria-busy', String(value));
+      submitBtn.disabled = value || !policyReady;
+      passwordInput.readOnly = value;
+      btnText.textContent = value ? 'Signing in…' : 'Sign in';
+      progress.textContent = value ? 'Signing in.' : '';
+    }
+    passwordInput.addEventListener('input', clearError);
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (!policyReady || submitting) return;
       const password = passwordInput.value;
       if (!password) {
-        showError('Please enter your password');
+        showError('Please enter your admin password.', true);
+        passwordInput.focus();
         return;
       }
-
-      // Disable form
-      submitBtn.disabled = true;
-      btnText.innerHTML = '<span class="spinner"></span>Authenticating...';
-      errorDiv.classList.remove('show');
-
+      attempted = true;
+      clearError();
+      busy(true);
       try {
         const response = await fetch('/admin/login', {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json'
-          },
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ password }),
           credentials: 'same-origin'
         });
-
         const data = await response.json();
-
-        if (response.ok && data.ok) {
-          // Success! Redirect
-          btnText.textContent = 'Success! Redirecting...';
-          setTimeout(() => {
-            window.location.href = redirectUrl;
-          }, 500);
-        } else {
-          // Failed
-          showError(data.error || 'Invalid password. Please try again.');
-          submitBtn.disabled = false;
-          btnText.textContent = 'Login';
+        if (response.ok && data && data.ok === true) {
+          btnText.textContent = 'Opening workspace…';
+          progress.textContent = 'Signed in. Opening workspace.';
           passwordInput.value = '';
-          passwordInput.focus();
+          window.location.href = redirectUrl;
+          return;
         }
-      } catch (error) {
-        showError('Connection error. Please try again.');
-        submitBtn.disabled = false;
-        btnText.textContent = 'Login';
+        passwordInput.value = '';
+        busy(false);
+        if (response.status === 429) {
+          showError('Too many attempts. Please try again later.');
+        } else if (response.status === 401 || response.status === 403 || response.ok) {
+          showError('Password not accepted. Check your admin password and try again.', true);
+        } else {
+          showError('Sign-in is temporarily unavailable. Please try again.');
+        }
+        passwordInput.focus();
+      } catch {
+        busy(false);
+        showError('Could not connect to the sign-in service. Please try again.');
+        passwordInput.focus();
       }
     });
+    if (!policyReady) {
+      showError('Sign-in unavailable. Reload this page to try again.');
+    } else {
+      passwordInput.disabled = false;
+      submitBtn.disabled = false;
+      fetch('/admin/check', { credentials: 'same-origin' })
+        .then(response => response.ok ? response.json() : null)
+        .then(data => {
+          if (!attempted && data && data.authenticated === true) window.location.href = redirectUrl;
+        })
+        .catch(() => { /* The sign-in form remains available. */ });
+    }
   </script>
 </body>
 </html>
-
