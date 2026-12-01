@@ -79,10 +79,16 @@
         top: auto;
         z-index: 100;
       }
-      .workspace-menu { display: none; }
+      .workspace-menu { display: none !important; }
       @media (max-width: 899px) {
-        .workspace-menu { display: inline-flex; min-width: 44px; min-height: 44px; align-items: center; justify-content: center; }
+        .header-row { display: grid !important; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px; }
+        h1 { grid-column: 1; grid-row: 1; min-width: 0; overflow: hidden; white-space: nowrap; }
+        .header-actions { display: contents !important; }
+        .workspace-menu:not([hidden]) { display: inline-flex !important; min-width: 44px; min-height: 44px; align-items: center; justify-content: center; grid-column: 2; grid-row: 1; }
+        #themeToggle { grid-column: 3; grid-row: 1; }
+        #workspace-nav:not([hidden]) { display: flex !important; flex-wrap: wrap; gap: 8px; grid-column: 1 / -1; grid-row: 2; }
         #workspace-nav[hidden] { display: none !important; }
+        header .divider { display: none !important; }
       }
       
       .header-row {
@@ -152,7 +158,7 @@
       /* Tool Cards */
       .tools-grid {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
         gap: 16px;
         margin-bottom: 24px;
       }

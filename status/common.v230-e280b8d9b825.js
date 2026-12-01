@@ -164,7 +164,7 @@
       const l = document.createElement('link');
       l.rel = 'stylesheet';
       l.setAttribute('data-dtp-shared-style', 'v230');
-      l.href = '/status/common.v230-a9047154c12d.css';
+      l.href = '/status/common.v230-e33b10aaa0b4.css';
       document.head.appendChild(l);
     }
     const h = buildHeader(active);
