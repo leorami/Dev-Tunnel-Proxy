@@ -157,3 +157,46 @@ test('a present but malformed enrollment generation is rejected, not treated as 
   assert.throws(()=>r.snapshot(),/UNSAFE_ENROLLMENT_FILE/);
  }finally{s.close();}
 });
+
+function signedFixtureRequest(identity){
+ const {signDeviceProof}=require('../../utils/devproxy-v199-device-proof.cjs');
+ const crypto=require('node:crypto'),time=String(Date.now()),nonce=crypto.randomBytes(32).toString('hex');
+ const pathname='/devproxy/api/signal/private/inbox',body=Buffer.alloc(0);
+ const sig=signDeviceProof({privateKeyPkcs8:identity.transportPrivateKeyPkcs8,method:'GET',pathname,body,time,nonce,deviceId:identity.deviceId});
+ return {method:'GET',url:pathname,headers:{
+  'x-devproxy-device-id':identity.deviceId,'x-devproxy-device-time':time,'x-devproxy-device-nonce':nonce,'x-devproxy-device-sig':sig}};
+}
+test('duplicate or array-shaped identity proof headers cannot be silently reduced to their first value',()=>{
+ const s=sandbox();try{
+  const {svc,a}=pairedFixture(s);
+  for(const name of ['x-devproxy-device-id','x-devproxy-device-time','x-devproxy-device-nonce','x-devproxy-device-sig']){
+   const good=signedFixtureRequest(a);
+   const ambiguous={...good,headers:{...good.headers,[name]:[good.headers[name],good.headers[name]]}};
+   assert.equal(svc.authenticateRequest(ambiguous,Buffer.alloc(0)),null,name);
+   assert.ok(svc.authenticateRequest(good,Buffer.alloc(0)),'denial must not consume a legitimate proof nonce');
+  }
+ }finally{s.close();}
+});
+test('the forbidden peer selector is rejected even if represented by an empty header array',()=>{
+ const s=sandbox();try{
+  const {svc,a}=pairedFixture(s);
+  const good=signedFixtureRequest(a);
+  assert.equal(svc.authenticateRequest({...good,headers:{...good.headers,'x-devproxy-signal-peer':[]}},Buffer.alloc(0)),null);
+  assert.ok(svc.authenticateRequest(good,Buffer.alloc(0)));
+ }finally{s.close();}
+});
+test('alternate noncanonical encodings of the same Ed25519 signature are denied before nonce reservation',()=>{
+ const s=sandbox();try{
+  const {svc,a}=pairedFixture(s);
+  const good=signedFixtureRequest(a);
+  const sig=good.headers['x-devproxy-device-sig'];
+  const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  const last=alphabet.indexOf(sig.at(-1));
+  assert.equal(last%16,0);
+  const alternate=sig.slice(0,-1)+alphabet[last+1];
+  assert.notEqual(alternate,sig);
+  assert.deepEqual(Buffer.from(alternate,'base64url'),Buffer.from(sig,'base64url'));
+  assert.equal(svc.authenticateRequest({...good,headers:{...good.headers,'x-devproxy-device-sig':alternate}},Buffer.alloc(0)),null);
+  assert.ok(svc.authenticateRequest(good,Buffer.alloc(0)));
+ }finally{s.close();}
+});
