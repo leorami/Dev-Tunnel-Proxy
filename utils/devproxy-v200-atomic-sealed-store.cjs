@@ -35,14 +35,30 @@ function checkOpenFile(fd){
  if(!st.isFile()||st.nlink!==1||(st.mode&0o777)!==0o600||
     st.size<1||st.size>LIMIT||
     (typeof process.getuid==='function'&&st.uid!==process.getuid()))denyStore();
+ return st;
+}
+function readBoundedStore(fd,st){
+ const bytes=Buffer.alloc(st.size+1);
+ let offset=0;
+ while(offset<bytes.length){
+  const count=fs.readSync(fd,bytes,offset,bytes.length-offset,offset);
+  if(count===0)break;
+  offset+=count;
+ }
+ const after=fs.fstatSync(fd);
+ if(offset!==st.size||after.size!==st.size||after.dev!==st.dev||
+    after.ino!==st.ino||!after.isFile()||after.nlink!==1||
+    after.mode!==st.mode||after.uid!==st.uid||after.gid!==st.gid||
+    after.mtimeMs!==st.mtimeMs||after.ctimeMs!==st.ctimeMs)denyStore();
+ return bytes.subarray(0,offset);
 }
 function readPrivateSealedStore(file){
  canonicalParent(file);
  let fd;
  try{
-  fd=fs.openSync(file,FLAGS.O_RDONLY|FLAGS.O_NOFOLLOW);
-  checkOpenFile(fd);
-  return fs.readFileSync(fd);
+  // O_NONBLOCK refuses an unexpected FIFO without hanging the process.
+  fd=fs.openSync(file,FLAGS.O_RDONLY|FLAGS.O_NOFOLLOW|FLAGS.O_NONBLOCK);
+  return readBoundedStore(fd,checkOpenFile(fd));
  }catch(err){
   if(err&&err.code==='ENOENT')return null;
   if(err&&err.message==='UNSAFE_SIGNAL_SEALED_STORE')throw err;
