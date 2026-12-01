@@ -171,3 +171,62 @@ test('RED: quota includes actual serialized incoming record bytes',()=>{
   assert.deepEqual(fs.readdirSync(s.dir),[]);
  }finally{s.close();}
 });
+
+test('mailbox descriptor reads are nonblocking even after entry validation',()=>{
+ const s=sandbox();
+ try{
+  const m=createPrivateSignalMailbox({directory:s.dir,now:()=>NOW});
+  const p=accepted();
+  assert.equal(m.enqueue(p).ok,true);
+  const other=accepted();
+  assert.equal(m.enqueue(other).ok,true);
+  assert.equal(m.ack({recipient:'calliope',messageId:other.messageId}).ok,true);
+  const original=fs.openSync,observed=[];
+  fs.openSync=function(file,flags,...args){
+   if(typeof file==='string'&&file.startsWith(s.dir+path.sep)&&/\.(msg|ack)$/.test(file)&&
+      (flags&(fs.constants.O_WRONLY|fs.constants.O_RDWR))===fs.constants.O_RDONLY){
+    observed.push({kind:path.extname(file),flags});
+   }
+   return original.call(fs,file,flags,...args);
+  };
+  let result;
+  try{result=m.list('calliope');}finally{fs.openSync=original;}
+  assert.equal(result.ok,true);
+  assert.deepEqual(result.items.map(x=>x.messageId),[p.messageId]);
+  assert.deepEqual(new Set(observed.map(x=>x.kind)),new Set(['.ack','.msg']));
+  for(const entry of observed){
+   assert.notEqual(entry.flags&fs.constants.O_NONBLOCK,0,'FIFO replacement must not block descriptor open');
+   assert.notEqual(entry.flags&fs.constants.O_NOFOLLOW,0);
+  }
+ }finally{s.close();}
+});
+test('mailbox record reads use a bounded descriptor read rather than reading to EOF',()=>{
+ const s=sandbox();
+ try{
+  const m=createPrivateSignalMailbox({directory:s.dir,now:()=>NOW});
+  const p=accepted(),other=accepted();
+  assert.equal(m.enqueue(p).ok,true);
+  assert.equal(m.enqueue(other).ok,true);
+  assert.equal(m.ack({recipient:'calliope',messageId:other.messageId}).ok,true);
+  const ids=[p.messageId+'.msg',other.messageId+'.ack'].map(name=>fs.statSync(path.join(s.dir,name)));
+  const isRecord=fd=>{const st=fs.fstatSync(fd);return ids.some(x=>x.dev===st.dev&&x.ino===st.ino);};
+  const originalWhole=fs.readFileSync,originalRead=fs.readSync,requests=[];
+  fs.readFileSync=function(target,...args){
+   if(typeof target==='number'&&isRecord(target))throw Error('UNBOUNDED_RECORD_READ');
+   return originalWhole.call(fs,target,...args);
+  };
+  fs.readSync=function(fd,buffer,offset,length,position){
+   if(isRecord(fd))requests.push({length,size:fs.fstatSync(fd).size});
+   return originalRead.call(fs,fd,buffer,offset,length,position);
+  };
+  let result;
+  try{result=m.list('calliope');}
+  finally{fs.readFileSync=originalWhole;fs.readSync=originalRead;}
+  assert.equal(result.ok,true);
+  assert.deepEqual(result.items.map(x=>x.messageId),[p.messageId]);
+  assert.ok(requests.length>=2);
+  for(const request of requests){
+   assert.ok(Number.isSafeInteger(request.length)&&request.length>0&&request.length<=request.size+1);
+  }
+ }finally{s.close();}
+});
