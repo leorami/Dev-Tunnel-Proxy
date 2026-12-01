@@ -5,6 +5,7 @@ GREEN mounts the new actual component into the same intercepted fixture surface.
 This is component qualification, not an integrated or installed workspace.
 """
 import json
+import time
 import unittest
 from pathlib import Path
 from urllib.parse import urlparse
@@ -160,12 +161,18 @@ class MonitoringSettingsTests(unittest.TestCase):
         self.ready(p)
         self.hold=True
         p.locator("#autoScanInterval").fill("45")
-        p.locator("#autoScanSave").click()
+        with p.expect_request(lambda r:r.method=="POST" and urlparse(r.url).path==API):
+            p.locator("#autoScanSave").click()
+        # The preflight GET makes POST asynchronous. Pump browser events until
+        # the intercepted POST route is actually held, not a fixed sleep.
+        deadline=time.monotonic()+5
+        while self.pending is None and time.monotonic()<deadline:
+            p.wait_for_timeout(10)
+        self.assertIsNotNone(self.pending)
         expect(p.locator("#autoScanInterval")).to_be_disabled()
         expect(p.locator("#autoScanSave")).to_be_disabled()
         p.locator("#autoScanSave").evaluate("el=>el.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}))")
         self.assertEqual(len(self.posts()),1)
-        self.assertIsNotNone(self.pending)
         self.pending.fulfill(status=200,json={"ok":True,"settings":{"enabled":True,"intervalSeconds":30}})
         expect(p.get_by_text("Save outcome uncertain",exact=True)).to_be_visible()
         expect(p.locator("#autoScanSave")).to_be_disabled()
