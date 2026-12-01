@@ -21,13 +21,14 @@ function deny(error) {
 }
 
 function sameIdentity(left, right) {
-  return !!left && !!right
-    && left.dev === right.dev
-    && left.ino === right.ino
+  return !!left && !!right && left.dev === right.dev && left.ino === right.ino && left.isFile();
+}
+
+function sameObservedFile(left, right) {
+  return sameIdentity(left, right)
     && left.size === right.size
     && left.mtimeMs === right.mtimeMs
-    && left.ctimeMs === right.ctimeMs
-    && left.isFile();
+    && left.ctimeMs === right.ctimeMs;
 }
 
 function readReport({ reportsDir, name, maxBytes }) {
@@ -58,6 +59,7 @@ function readReport({ reportsDir, name, maxBytes }) {
     const opened = fs.fstatSync(fd);
     if (!sameIdentity(opened, stat)) return deny('report_changed');
     if (opened.size > limit) return deny('report_too_large');
+    if (!sameObservedFile(opened, stat)) return deny('report_changed');
     const toRead = Math.min(opened.size, limit + 1);
     const buf = Buffer.alloc(toRead);
     let offset = 0;
@@ -73,7 +75,7 @@ function readReport({ reportsDir, name, maxBytes }) {
       offset += n;
     }
     const after = fs.fstatSync(fd);
-    if (!sameIdentity(after, opened) || after.size !== opened.size) return deny('report_changed');
+    if (!sameObservedFile(after, opened)) return deny('report_changed');
     if (offset > limit) return deny('report_too_large');
     const text = buf.subarray(0, offset).toString('utf8');
     return {
