@@ -183,8 +183,8 @@ class MonitoringSettingsTests(unittest.TestCase):
                 with self.subTest(theme=theme,width=width):
                     p=self.open(width,850,theme)
                     self.ready(p)
-                    expect(p.get_by_label("Automatic route scans")).to_be_enabled()
-                    expect(p.get_by_label("Scan interval (seconds)")).to_be_enabled()
+                    expect(p.get_by_role("checkbox",name="Automatic route scans",exact=True)).to_be_enabled()
+                    expect(p.get_by_role("spinbutton",name="Scan interval (seconds)",exact=True)).to_be_enabled()
                     self.assertLessEqual(p.evaluate("document.documentElement.scrollWidth"),width)
                     for name in ("Save changes","Use defaults","Discard changes"):
                         box=p.get_by_role("button",name=name).bounding_box()
@@ -195,6 +195,32 @@ class MonitoringSettingsTests(unittest.TestCase):
                     p.keyboard.press("Enter")
                     expect(p.locator("#autoScanInterval")).to_have_value("15")
                     self.assertEqual(self.posts(),[])
+        self.clean()
+
+
+    def test_save_does_not_overwrite_a_known_newer_reported_configuration(self):
+        p=self.open()
+        self.ready(p)
+        p.locator("#autoScanInterval").fill("45")
+        self.get_reply=(200,{"ok":True,"settings":{"enabled":False,"intervalSeconds":60}})
+        p.locator("#autoScanSave").click()
+        expect(p.get_by_text("Configuration changed since you began editing.",exact=False)).to_be_visible()
+        expect(p.locator("#autoScanReported")).to_have_text("Disabled · 60 s")
+        expect(p.locator("#autoScanInterval")).to_have_value("45")
+        self.assertEqual(self.posts(),[])
+        expect(p.locator("#autoScanSave")).to_be_enabled()
+        self.clean()
+
+    def test_failed_preflight_preserves_draft_and_never_sends_post(self):
+        p=self.open()
+        self.ready(p)
+        p.locator("#autoScanInterval").fill("45")
+        self.get_reply=(503,{"ok":False})
+        p.locator("#autoScanSave").click()
+        expect(p.get_by_text("Configuration check unavailable",exact=True)).to_be_visible()
+        expect(p.locator("#autoScanInterval")).to_have_value("45")
+        expect(p.locator("#autoScanSave")).to_be_disabled()
+        self.assertEqual(self.posts(),[])
         self.clean()
 
 if __name__=="__main__":
