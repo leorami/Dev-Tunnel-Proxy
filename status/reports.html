@@ -6,51 +6,82 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="icon" type="image/svg+xml" href="/status/assets/favicon.svg" />
     <link rel="stylesheet" href="/status/global.css" />
-    <link rel="stylesheet" href="/status/common.v225-6162b8b4977b.css" data-dtp-shared-style="v225" />
+    <link rel="stylesheet" href="/status/common.v230-e33b10aaa0b4.css" data-dtp-shared-style="v230" />
     <script src="/status/vendor/lucide.min.js"></script>
     <script src="/status/config.js"></script>
-    <script src="/status/common.v225-3364ca42136a.js"></script>
+    <script src="/status/common.v230-e280b8d9b825.js"></script>
     <style>
-      .container{max-width:1160px;margin:24px auto;padding:0 16px}
-      .card{background:var(--panelGlass);border:1px solid var(--border);border-radius:12px;padding:12px 14px;box-shadow:0 1px 2px rgba(0,0,0,.12);margin-bottom:16px}
-      .card h2{margin:0 0 16px 0;font-size:15px;color:var(--heading);font-weight:700}
-      .toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:16px}
-      button{padding:10px 16px;border:1px solid var(--btnBorder);border-radius:8px;background:var(--btnBg);color:var(--btnText);cursor:pointer;font-weight:600;font-size:13px;transition:all .2s}
-      button:hover{background:var(--btnBgHover)}
+      .container{max-width:1120px;margin:24px auto;padding:0 16px}
+      .card{background:var(--panelGlass);border:1px solid var(--border);border-radius:12px;padding:12px 14px;box-shadow:none;margin-bottom:16px}
+      .card h2{margin:0 0 8px 0;font-size:15px;color:var(--heading);font-weight:700}
+      .scope-note{margin:0;color:var(--muted);font-size:13px}
+      .reports-layout{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(280px,.8fr);gap:16px}
+      @media (max-width:800px){.reports-layout{grid-template-columns:minmax(0,1fr)}}
+      button{padding:10px 16px;border:1px solid var(--btnBorder);border-radius:8px;background:var(--btnBg);color:var(--btnText);cursor:pointer;font-weight:600;font-size:13px}
       button.danger{background:linear-gradient(135deg,#ef4444,#dc2626);color:#fff;border-color:transparent}
       button.warning{background:linear-gradient(135deg,#f59e0b,#d97706);color:#fff;border-color:transparent}
       table{width:100%;border-collapse:collapse}
-      thead{background:var(--btnBg);border-radius:8px}
       th{padding:12px;text-align:left;font-weight:700;color:var(--heading);font-size:13px;border-bottom:2px solid var(--border)}
       td{padding:12px;border-bottom:1px solid var(--border);font-size:13px}
-      .report-cleanup{margin-top:8px}
+      .report-name{font-family:ui-monospace,monospace;font-size:12px;background:transparent;color:inherit;border:0;padding:0;font-weight:650}
       .report-cleanup summary{cursor:pointer;font-weight:700;color:var(--heading)}
       .cleanup-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+      .report-text{white-space:pre-wrap;overflow:auto;max-height:320px;font-size:12px;background:var(--codeBg,transparent);border:1px solid var(--border);border-radius:8px;padding:10px}
+      .pagination{display:flex;gap:8px;justify-content:center;align-items:center;margin-top:16px;flex-wrap:wrap}
+      .pagination-info{color:var(--muted);font-size:13px;margin-bottom:12px}
+      .empty-state{text-align:center;padding:32px 12px;color:var(--muted)}
       @media (max-width:560px){
         table,tbody,tr,td{display:block;width:100%}
         thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
         td{padding:6px 0;border-bottom:none}
         tr{padding:8px 0;border-bottom:1px solid var(--border)}
       }
-      .tag{display:inline-block;padding:4px 10px;border-radius:999px;background:var(--chip);color:var(--chipText);font-weight:600;font-size:11px;border:1px solid var(--chipBorder)}
-      .tag.health-json{background:rgba(59,130,246,.15);color:#3b82f6;border-color:rgba(59,130,246,.3)}
-      .tag.health-md{background:rgba(16,185,129,.15);color:#10b981;border-color:rgba(16,185,129,.3)}
-      .tag.scan-apps{background:rgba(245,158,11,.15);color:#f59e0b;border-color:rgba(245,158,11,.3)}
-      .pagination{display:flex;gap:8px;justify-content:center;align-items:center;margin-top:16px}
-      .pagination button{padding:8px 12px}
-      .pagination button.active{background:var(--lnk);color:#fff;border-color:var(--lnk)}
-      .pagination-info{color:var(--muted);font-size:13px;margin-bottom:12px}
-      .empty-state{text-align:center;padding:60px 20px;color:var(--muted)}
-      .empty-state svg{width:64px;height:64px;margin-bottom:16px;opacity:0.5}
     </style>
   </head>
   <body data-page="reports">
     <script>window.addEventListener('DOMContentLoaded', function(){ try{ window.DTP && DTP.attachHeader && DTP.attachHeader('reports'); }catch{} try{ window.DTP && DTP.attachCalliope && DTP.attachCalliope(); }catch{} try{ window.DTP && DTP.initTheme && DTP.initTheme(); }catch{} try{ window.DTP && DTP.registerHeaderRefresh && DTP.registerHeaderRefresh({ label: 'Re-read the report list', run: function(status){ return refreshReportList(status); } }); }catch{} });</script>
     <header style="display:none"></header>
-    
+
     <div class="container">
-      <div class="card">
-        <h2>Reports Management</h2>
+      <section class="card" data-report-scope>
+        <h2>Reports</h2>
+        <p class="scope-note">Historical catalog, not live health. A selected report is one saved observation. It is not the current Health page.</p>
+      </section>
+      <div class="reports-layout">
+        <section class="card" id="reportCatalog">
+          <h2>Catalog</h2>
+          <p data-report-note></p>
+          <div id="pagination-info" class="pagination-info" data-report-total></div>
+          <table>
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Type</th>
+                <th>Size</th>
+                <th>Observed</th>
+              </tr>
+            </thead>
+            <tbody id="rows" data-report-catalog="loading">
+              <tr><td colspan="4" style="text-align:center;padding:40px;color:var(--muted)">Loading reports...</td></tr>
+            </tbody>
+          </table>
+          <div class="pagination" id="pagination-controls"></div>
+        </section>
+        <div>
+          <section class="card" id="reportSelected" data-report-selected="">
+            <h2>Selected report</h2>
+            <p data-report-inspection>No report selected. Choose a name in the catalog to inspect that saved observation.</p>
+            <pre class="report-text" data-report-text></pre>
+          </section>
+          <section class="card" id="reportComparison" data-report-comparison="unavailable">
+            <h2>Comparison</h2>
+            <p data-report-comparison-text>Comparison is unavailable until two like-for-like reports are selected.</p>
+          </section>
+        </div>
+      </div>
+      <section class="card" data-report-retention>
+        <h2>Retention</h2>
+        <p class="scope-note">Cleanup is a separate confirmed action. It is not part of reading the catalog.</p>
         <details id="reportCleanup" class="report-cleanup">
           <summary>Clean up old reports</summary>
           <div class="cleanup-actions">
@@ -59,28 +90,15 @@
             <button id="pruneAllButLatest" class="danger" type="button">Keep Latest Only</button>
           </div>
         </details>
-        <div id="pagination-info" class="pagination-info"></div>
-        <table>
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Type</th>
-              <th>Size</th>
-              <th>Last Modified</th>
-            </tr>
-          </thead>
-          <tbody id="rows">
-            <tr><td colspan="4" style="text-align:center;padding:40px;color:var(--muted)">Loading reports...</td></tr>
-          </tbody>
-        </table>
-        <div class="pagination" id="pagination-controls"></div>
-      </div>
+      </section>
     </div>
 
     <script>
       let currentPage = 1;
       const itemsPerPage = 10;
       let reportRead = 0;
+      let selectedNames = [];
+      let selectedEpoch = 0;
 
       function safeTotal(value){
         return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
@@ -97,7 +115,20 @@
         if (start + data.items.length > total) return { kind: 'malformed' };
         if (total === 0 && page === 1 && data.items.length === 0) return { kind: 'empty', total: total };
         if (data.items.length === 0) return { kind: 'malformed' };
+        if (data.incomplete === true) return { kind: 'partial', total: total, items: data.items };
         return { kind: 'populated', total: total, items: data.items };
+      }
+
+      function catalogAttribute(kind){
+        if (kind === 'failed') return 'unavailable';
+        if (kind === 'malformed') return 'error';
+        return kind;
+      }
+
+      function setCatalog(kind){
+        const tbody = document.getElementById('rows');
+        tbody.dataset.catalog = kind;
+        tbody.setAttribute('data-report-catalog', catalogAttribute(kind));
       }
 
       function clearCatalogChrome(){
@@ -108,14 +139,13 @@
       function paintCatalogMessage(kind, title, detail){
         const tbody = document.getElementById('rows');
         tbody.textContent = '';
-        tbody.dataset.catalog = kind;
+        setCatalog(kind);
         const tr = document.createElement('tr');
         const td = document.createElement('td');
         td.colSpan = 4;
         const box = document.createElement('div');
         box.className = 'empty-state';
         const heading = document.createElement('div');
-        heading.style.fontSize = '16px';
         heading.style.fontWeight = '600';
         heading.style.marginBottom = '8px';
         heading.textContent = title;
@@ -128,31 +158,132 @@
         tbody.appendChild(tr);
         clearCatalogChrome();
       }
-      
+
       async function api(path, opts){
-        const r = await fetch(path, { 
+        const r = await fetch(path, {
           credentials: 'include',
-          headers:{'ngrok-skip-browser-warning':'true','content-type':'application/json'}, 
-          ...opts 
+          headers:{'ngrok-skip-browser-warning':'true','content-type':'application/json'},
+          ...opts
         });
-        if(!r.ok) throw new Error(await r.text());
+        if(!r.ok) throw new Error('report_request_failed');
         return r.json();
       }
-      
-      function fmtSize(n){ 
-        if(!n && n!==0) return '—'; 
-        const kb = n/1024; 
-        return kb<1024?`${kb.toFixed(1)} KB`:`${(kb/1024).toFixed(2)} MB`; 
+
+      function fmtSize(n){
+        if(!n && n!==0) return '—';
+        const kb = n/1024;
+        return kb<1024?`${kb.toFixed(1)} KB`:`${(kb/1024).toFixed(2)} MB`;
       }
-      
+
       function kindOf(name){
-        if (/health-.*\.json$/.test(name)) return 'health-json';
-        if (/health-.*\.md$/.test(name)) return 'health-md';
-        if (/scan-apps-.*\.json$/.test(name)) return 'scan-apps';
+        if (/^health-.+\.json$/.test(name)) return 'health-json';
+        if (/^health-.+\.md$/.test(name)) return 'health-md';
+        if (/^scan-apps-.+\.json$/.test(name)) return 'scan-apps';
         if (/latest\./.test(name)) return 'alias';
-        return name.split('.').pop();
+        return 'other';
       }
-      
+
+      function formatObserved(ms){
+        if (!Number.isFinite(ms)) return 'Unknown time (UTC)';
+        return new Date(ms).toISOString() + ' UTC';
+      }
+
+      function compareClient(left, right){
+        function parsed(item){
+          try {
+            const data = JSON.parse(item.text);
+            if (!data || typeof data !== 'object' || Array.isArray(data)) {
+              return { available: false, reason: 'comparison unavailable: the report has no observation object' };
+            }
+            return { available: true, kind: kindOf(item.name), data };
+          } catch {
+            return { available: false, reason: 'comparison unavailable: the report is not readable JSON' };
+          }
+        }
+        const a = parsed(left);
+        const b = parsed(right);
+        if (!a.available) return a;
+        if (!b.available) return b;
+        if (a.kind === 'other' || a.kind !== b.kind) {
+          return { available: false, reason: 'comparison unavailable: reports are not like-for-like' };
+        }
+        return {
+          available: true,
+          kind: a.kind,
+          targets: [a.data.target, b.data.target].filter((value) => typeof value === 'string'),
+          times: [a.data.generatedAt, b.data.generatedAt].filter((value) => typeof value === 'string'),
+          status: a.kind === 'health-json' ? { left: a.data.status, right: b.data.status } : null,
+        };
+      }
+
+      function paintComparison(result){
+        const panel = document.getElementById('reportComparison');
+        const text = panel.querySelector('[data-report-comparison-text]');
+        if (!result || result.available !== true) {
+          panel.setAttribute('data-report-comparison', 'unavailable');
+          text.textContent = (result && result.reason) || 'Comparison is unavailable until two like-for-like reports are selected.';
+          return;
+        }
+        panel.setAttribute('data-report-comparison', 'available');
+        const lines = [
+          'Like-for-like ' + result.kind + ' comparison.',
+          'Targets: ' + (result.targets.join(', ') || 'none recorded'),
+          'Times: ' + result.times.join(', '),
+        ];
+        if (result.status) lines.push('Status ' + String(result.status.left) + ' -> ' + String(result.status.right));
+        text.textContent = lines.join('\n');
+      }
+
+      async function refreshSelection(){
+        const epoch = ++selectedEpoch;
+        const panel = document.getElementById('reportSelected');
+        const inspection = panel.querySelector('[data-report-inspection]');
+        const pre = panel.querySelector('[data-report-text]');
+        if (selectedNames.length === 0) {
+          panel.setAttribute('data-report-selected', '');
+          inspection.textContent = 'No report selected. Choose a name in the catalog to inspect that saved observation.';
+          pre.textContent = '';
+          paintComparison(null);
+          return;
+        }
+        const reads = [];
+        for (const name of selectedNames) {
+          try {
+            const data = await api(`${window.DTP.config.apiPath('reports/read')}?name=${encodeURIComponent(name)}`);
+            if (epoch !== selectedEpoch) return;
+            if (!data || data.ok !== true) {
+              reads.push({ name, error: (data && data.error) || 'report_unreadable' });
+            } else {
+              reads.push(data);
+            }
+          } catch (err) {
+            if (epoch !== selectedEpoch) return;
+            reads.push({ name, error: 'report_unreadable' });
+          }
+        }
+        if (epoch !== selectedEpoch) return;
+        panel.setAttribute('data-report-selected', selectedNames[selectedNames.length - 1]);
+        const shown = reads[reads.length - 1];
+        if (shown.error) {
+          inspection.textContent = shown.name + ' could not be read (' + shown.error + '). Nothing was changed.';
+          pre.textContent = '';
+        } else {
+          inspection.textContent = shown.name + ' · ' + (shown.kind || kindOf(shown.name)) + ' · ' + formatObserved(Number(shown.mtimeMs));
+          pre.textContent = String(shown.text || '');
+        }
+        if (reads.length < 2 || reads.some((item) => item.error)) {
+          paintComparison({ available: false, reason: 'Comparison is unavailable until two readable like-for-like reports are selected.' });
+          return;
+        }
+        paintComparison(compareClient(reads[0], reads[1]));
+      }
+
+      function toggleSelected(name){
+        if (selectedNames.includes(name)) selectedNames = selectedNames.filter((item) => item !== name);
+        else selectedNames = selectedNames.concat(name).slice(-2);
+        refreshSelection();
+      }
+
       async function load(page = 1, recovery = 0){
         const read = ++reportRead;
         try {
@@ -160,14 +291,13 @@
           const data = await api(`${window.DTP.config.apiPath('reports/list')}?page=${page}&limit=${itemsPerPage}`);
           if (read !== reportRead) return 'stale';
           const tbody = document.getElementById('rows');
-
-          // V138: honor API contract {ok,items,pagination.total,mtimeMs}.
           if (data && data.ok === false) {
             paintCatalogMessage('failed', 'Could not load reports', String((data && data.error) || 'reports_error'));
             return 'failed';
           }
           const state = classifyCatalog(data, page);
           if (state.kind === 'out-of-range' && recovery < 1) {
+            document.querySelector('[data-report-note]').textContent = 'That page is outside the catalog. Nothing was changed.';
             return load(1, recovery + 1);
           }
           if (read !== reportRead) return 'stale';
@@ -180,145 +310,65 @@
             return 'out-of-range';
           }
           if (state.kind === 'empty') {
-            tbody.textContent = '';
-            tbody.dataset.catalog = 'empty';
-            const tr = document.createElement('tr');
-            const td = document.createElement('td');
-            td.colSpan = 4;
-            const box = document.createElement('div');
-            box.className = 'empty-state';
-            const glyph = document.createElement('div');
-            glyph.style.fontSize = '48px';
-            glyph.style.opacity = '0.3';
-            glyph.textContent = '(No Reports)';
-            const title = document.createElement('div');
-            title.style.fontSize = '16px';
-            title.style.fontWeight = '600';
-            title.style.marginBottom = '8px';
-            title.textContent = 'No reports found';
-            const detail = document.createElement('div');
-            detail.textContent = 'Reports will appear here as they are generated';
-            box.appendChild(glyph);
-            box.appendChild(title);
-            box.appendChild(detail);
-            td.appendChild(box);
-            tr.appendChild(td);
-            tbody.appendChild(tr);
-            clearCatalogChrome();
+            paintCatalogMessage('empty', 'No reports found', 'Saved reports will appear here after they are generated. This is not live health.');
             return 'empty';
           }
           const items = state.items;
           const total = state.total;
           tbody.textContent = '';
-          tbody.dataset.catalog = 'populated';
-
-          items.forEach(r => {
+          setCatalog(state.kind);
+          if (state.kind === 'partial') {
+            document.querySelector('[data-report-note]').textContent = 'Partial catalog. Some report names could not be read. Nothing was invented for them.';
+          }
+          items.forEach((item) => {
+            const name = String(item && item.name != null ? item.name : '');
             const row = document.createElement('tr');
             const nameTd = document.createElement('td');
-            nameTd.style.fontFamily = 'monospace';
-            nameTd.style.fontSize = '12px';
-            nameTd.textContent = String(r && r.name != null ? r.name : '');
+            nameTd.textContent = name;
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'report-name';
+            button.setAttribute('data-report-name', nameTd.textContent);
+            button.textContent = nameTd.textContent;
+            nameTd.replaceChildren(button);
+            button.addEventListener('click', () => toggleSelected(name));
+            nameTd.appendChild(button);
             const kindTd = document.createElement('td');
-            const kind = kindOf(r && r.name);
-            const tag = document.createElement('span');
-            tag.className = 'tag ' + kind;
-            tag.textContent = kind;
-            kindTd.appendChild(tag);
+            kindTd.textContent = kindOf(name);
             const sizeTd = document.createElement('td');
-            sizeTd.textContent = fmtSize(r && r.size);
-            const mtimeTd = document.createElement('td');
-            mtimeTd.style.color = 'var(--muted)';
-            const ms = r && Number(r.mtimeMs);
-            mtimeTd.textContent = Number.isFinite(ms) ? new Date(ms).toLocaleString() : '';
+            sizeTd.textContent = fmtSize(item && item.size);
+            const timeTd = document.createElement('td');
+            timeTd.setAttribute('data-report-time', '');
+            const ms = item && Number(item.mtimeMs);
+            timeTd.textContent = formatObserved(ms);
             row.appendChild(nameTd);
             row.appendChild(kindTd);
             row.appendChild(sizeTd);
-            row.appendChild(mtimeTd);
+            row.appendChild(timeTd);
             tbody.appendChild(row);
           });
-
           const start = (page - 1) * itemsPerPage + 1;
           const end = Math.min(page * itemsPerPage, total);
-          document.getElementById('pagination-info').textContent =
-            `Showing ${start}-${end} of ${total} reports`;
-
+          document.getElementById('pagination-info').textContent = `Showing ${start}-${end} of ${total} reports`;
           const totalPages = Math.ceil(total / itemsPerPage) || 0;
           const controls = document.getElementById('pagination-controls');
           controls.textContent = '';
-
           if (totalPages > 1) {
             const prev = document.createElement('button');
             prev.textContent = '← Previous';
             prev.disabled = page === 1;
             prev.onclick = () => load(page - 1);
             controls.appendChild(prev);
-
-            const maxButtons = 5;
-            let startPage = Math.max(1, page - Math.floor(maxButtons / 2));
-            let endPage = Math.min(totalPages, startPage + maxButtons - 1);
-            if (endPage - startPage < maxButtons - 1) {
-              startPage = Math.max(1, endPage - maxButtons + 1);
-            }
-            if (startPage > 1) {
-              const first = document.createElement('button');
-              first.textContent = '1';
-              first.onclick = () => load(1);
-              controls.appendChild(first);
-              if (startPage > 2) {
-                const dots = document.createElement('span');
-                dots.textContent = '…';
-                dots.style.padding = '0 6px';
-                controls.appendChild(dots);
-              }
-            }
-            for (let i = startPage; i <= endPage; i++) {
-              const btn = document.createElement('button');
-              btn.textContent = String(i);
-              if (i === page) btn.disabled = true;
-              btn.onclick = () => load(i);
-              controls.appendChild(btn);
-            }
-            if (endPage < totalPages) {
-              if (endPage < totalPages - 1) {
-                const dots = document.createElement('span');
-                dots.textContent = '…';
-                dots.style.padding = '0 6px';
-                controls.appendChild(dots);
-              }
-              const last = document.createElement('button');
-              last.textContent = String(totalPages);
-              last.onclick = () => load(totalPages);
-              controls.appendChild(last);
-            }
-
             const next = document.createElement('button');
             next.textContent = 'Next →';
             next.disabled = page === totalPages;
             next.onclick = () => load(page + 1);
             controls.appendChild(next);
           }
-          return 'populated';
+          return state.kind === 'partial' ? 'partial' : 'populated';
         } catch (err) {
           if (read !== reportRead) return 'stale';
-          document.getElementById('rows').textContent = '';
-          document.getElementById('rows').dataset.catalog = 'failed';
-          const tr = document.createElement('tr');
-          const td = document.createElement('td');
-          td.colSpan = 4;
-          const box = document.createElement('div');
-          box.className = 'empty-state';
-          const title = document.createElement('div');
-          title.style.fontSize = '16px';
-          title.style.fontWeight = '600';
-          title.style.marginBottom = '8px';
-          title.textContent = 'Error loading reports';
-          const detail = document.createElement('div');
-          detail.textContent = String((err && err.message) || err || 'error');
-          box.appendChild(title);
-          box.appendChild(detail);
-          td.appendChild(box);
-          tr.appendChild(td);
-          document.getElementById('rows').appendChild(tr);
+          paintCatalogMessage('failed', 'Could not load reports', 'The report catalog is unavailable. Nothing was changed.');
           return 'failed';
         }
       }
@@ -326,73 +376,47 @@
       async function refreshReportList(status){
         const outcome = await load(currentPage);
         if (!status || outcome === 'stale') return;
-        if (outcome === 'failed') {
+        if (outcome === 'failed' || outcome === 'malformed' || outcome === 'out-of-range') {
           status.textContent = 'Could not re-read the report list.';
-          status.classList.add('is-error');
-          return;
-        }
-        if (outcome === 'malformed') {
-          status.textContent = 'Report list could not be read.';
-          status.classList.add('is-error');
-          return;
-        }
-        if (outcome === 'out-of-range') {
-          status.textContent = 'That page is outside the catalog.';
           status.classList.add('is-error');
           return;
         }
         status.textContent = 'Report list re-read';
         status.classList.remove('is-error');
       }
-      
-      document.getElementById('prune7').onclick = async () => {
+
+      async function prune(body, confirmMessage, success){
         const confirmed = await window.DTP.showDialog({
           type: 'confirm',
-          title: 'Prune Reports',
-          message: 'Delete all reports older than 7 days?'
+          title: 'Prune reports',
+          message: confirmMessage
         });
         if (!confirmed) return;
         try {
-          await api(window.DTP.config.apiPath('reports/prune'), { method:'POST', body: JSON.stringify({ olderThanDays: 7 }) });
-          window.DTP.showToast('Reports older than 7 days pruned', 'success');
+          await api(window.DTP.config.apiPath('reports/prune'), { method:'POST', body: JSON.stringify(body) });
+          window.DTP.showToast(success, 'success');
           load(1);
-        } catch(e) {
-          window.DTP.showDialog({ title: 'Prune Failed', message: e.message });
+        } catch (e) {
+          window.DTP.showDialog({ title: 'Prune failed', message: 'The report cleanup was not applied.' });
         }
-      };
-      
-      document.getElementById('prune30').onclick = async () => {
-        const confirmed = await window.DTP.showDialog({
-          type: 'confirm',
-          title: 'Prune Reports',
-          message: 'Delete all reports older than 30 days?'
-        });
-        if (!confirmed) return;
-        try {
-          await api(window.DTP.config.apiPath('reports/prune'), { method:'POST', body: JSON.stringify({ olderThanDays: 30 }) });
-          window.DTP.showToast('Reports older than 30 days pruned', 'success');
-          load(1);
-        } catch(e) {
-          window.DTP.showDialog({ title: 'Prune Failed', message: e.message });
-        }
-      };
-      
-      document.getElementById('pruneAllButLatest').onclick = async () => {
-        const confirmed = await window.DTP.showDialog({
-          type: 'confirm',
-          title: 'Prune All Except Latest',
-          message: 'Delete all reports except the latest of each kind? This cannot be undone!'
-        });
-        if (!confirmed) return;
-        try {
-          await api(window.DTP.config.apiPath('reports/prune'), { method:'POST', body: JSON.stringify({ keepLatestPerKind: true }) });
-          window.DTP.showToast('Kept latest reports only', 'success');
-          load(1);
-        } catch(e) {
-          window.DTP.showDialog({ title: 'Prune Failed', message: e.message });
-        }
-      };
-      
+      }
+
+      document.getElementById('prune7').onclick = () => prune(
+        { olderThanDays: 7 },
+        'Delete saved reports older than 7 days? Latest aliases are kept. This does not change live health.',
+        'Reports older than 7 days pruned'
+      );
+      document.getElementById('prune30').onclick = () => prune(
+        { olderThanDays: 30 },
+        'Delete saved reports older than 30 days? Latest aliases are kept. This does not change live health.',
+        'Reports older than 30 days pruned'
+      );
+      document.getElementById('pruneAllButLatest').onclick = () => prune(
+        { keepLatestPerKind: true },
+        'Delete saved reports except the latest of each kind? This cannot be undone and does not change live health.',
+        'Kept latest reports only'
+      );
+
       load(1);
     </script>
   </body>

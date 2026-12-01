@@ -308,6 +308,8 @@ class StatusBrowser:
             return "application/json", _json({"status": "ok"})
         if path.startswith("/devproxy/api/reports/list"):
             return "application/json", self._reports_body(query)
+        if path.startswith("/devproxy/api/reports/read"):
+            return "application/json", self._report_read_body(query)
         if path.startswith("/devproxy/api/"):
             return "application/json", _json({"ok": True})
         return None
@@ -351,7 +353,51 @@ class StatusBrowser:
                 }],
                 "pagination": {"total": 1},
             })
+        if mode == "pair":
+            return _json({
+                "ok": True,
+                "items": [
+                    {"name": "health-synthetic.json", "size": 96, "mtimeMs": 1762144381466},
+                    {"name": "health-synthetic-older.json", "size": 98, "mtimeMs": 1762057981466},
+                    {"name": "scan-apps-synthetic.json", "size": 64, "mtimeMs": 1761960000000},
+                ],
+                "pagination": {"total": 3},
+            })
+        if mode == "partial":
+            return _json({
+                "ok": True,
+                "items": [{"name": "health-synthetic.json", "size": 96, "mtimeMs": 1762144381466}],
+                "pagination": {"total": 1},
+                "incomplete": True,
+            })
+        if mode == "range":
+            if page == "1":
+                return _json({
+                    "ok": True,
+                    "items": [{"name": "health-synthetic.json", "size": 96, "mtimeMs": 1762144381466}],
+                    "pagination": {"total": 1},
+                })
+            return _json({"ok": True, "items": [], "pagination": {"total": 1}})
         return _json({"ok": True, "items": [], "pagination": {"total": 0}})
+
+    def _report_read_body(self, query: str) -> bytes:
+        name = (parse_qs(query).get("name") or [""])[0]
+        if self.reports_mode == "read-error":
+            return _json({"ok": False, "error": "report_unreadable"})
+        body = {
+            "health-synthetic.json": '{"status":"ok","generatedAt":"2026-01-02T03:04:05.000Z","target":"example-tunnel.invalid"}',
+            "health-synthetic-older.json": '{"status":"error","generatedAt":"2026-01-01T03:04:05.000Z","target":"other.invalid"}',
+            "scan-apps-synthetic.json": '{"generatedAt":"2026-01-03T00:00:00.000Z","routes":[]}',
+        }.get(name)
+        if body is None:
+            return _json({"ok": False, "error": "report_not_found"})
+        return _json({
+            "ok": True,
+            "name": name,
+            "text": body,
+            "truncated": False,
+            "mtimeMs": 1762144381466,
+        })
 
     def stamped_route_reads(self) -> list[dict]:
         return [

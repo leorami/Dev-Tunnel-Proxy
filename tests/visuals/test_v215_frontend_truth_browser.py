@@ -66,6 +66,33 @@ class FrontendTruthBrowser(unittest.TestCase):
         self.assertNotIn(OTHER_SCAN, when["text"])
         self.assertNotIn("ok", self._field(page, "scan-conflicts")["className"].split())
 
+
+    def test_health_separates_browser_read_time_routes_and_other_status_snapshot(self):
+        page = self.session.open(PAGES["health"], 1365, 900, "light", status_at=OTHER_SCAN)
+        self._wait_health(page)
+        observed = page.locator("#observed-at").inner_text(timeout=1000)
+        self.assertRegex(observed, r"\d")
+        self.assertNotEqual(observed, self.session.fixture["generatedAt"])
+        self.assertEqual(self._field(page, "scan-time")["text"], self.session.fixture["generatedAt"])
+        self.assertIn("local-proxy", self._field(page, "targets")["text"])
+        self.assertIn("ngrok", self._field(page, "targets")["text"])
+        self.assertEqual(self._field(page, "status-report-time")["text"], OTHER_SCAN)
+        self.assertEqual(page.locator("#status-snapshot-card #ngrok-url").count(), 1)
+        self.assertIn("Older scan", page.locator("#scan-freshness").inner_text())
+        self.assertIn("not live health", page.locator("#scan-caveat").inner_text())
+        self.assertEqual(self.session.non_get(), [])
+        self.assertEqual(self.session.external(), [])
+
+    def test_future_scan_time_does_not_authorize_conflict_status_color(self):
+        self.session.fixture["generatedAt"] = "2099-01-01T00:00:00.000Z"
+        page = self.session.open(PAGES["health"], 390, 844, "dark", routes="zero", status_at=OTHER_SCAN)
+        self._wait_health(page)
+        self.assertEqual(self._field(page, "scan-time")["text"], "Unknown")
+        self.assertIn("Unknown", page.locator("#scan-freshness").inner_text())
+        self.assertNotIn("ok", self._field(page, "scan-conflicts")["className"].split())
+        self.assertEqual(self._field(page, "status-report-time")["text"], OTHER_SCAN)
+        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 390)
+
     def test_malformed_health_json_is_not_announced_as_a_successful_reread(self):
         page = self.session.open(PAGES["health"], 390, 844, "dark", health="malformed")
         self._wait_health(page)
@@ -245,8 +272,8 @@ class FrontendTruthBrowser(unittest.TestCase):
         )
         shared = [item for item in state["links"] if item["href"] and "common" in item["href"]]
         health = (ROOT / "status" / "health.html").read_text(encoding="utf-8")
-        css = re.search(r'href="(/status/common\.v225-[0-9a-f]{12}\.css)" data-dtp-shared-style="(v225)"', health)
-        script = re.search(r'src="(/status/common\.v225-[0-9a-f]{12}\.js)"', health)
+        css = re.search(r'href="(/status/common\.v230-[0-9a-f]{12}\.css)" data-dtp-shared-style="(v230)"', health)
+        script = re.search(r'src="(/status/common\.v230-[0-9a-f]{12}\.js)"', health)
         self.assertIsNotNone(css)
         self.assertIsNotNone(script)
         css_name = css.group(1).rsplit("/", 1)[1]
@@ -279,7 +306,7 @@ class FrontendTruthBrowser(unittest.TestCase):
         )
         self.assertEqual(
             [item["text"] for item in state["links"]],
-            ["Status", "Health", "Reports", "Dashboard"],
+            ["Applications", "Health", "Reports", "Routes & configuration"],
         )
         self.assertEqual(
             [item["href"] for item in state["links"]],

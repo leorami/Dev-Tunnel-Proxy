@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Dev Proxy Status</title>
+    <title>Dev Proxy Applications</title>
     <link rel="icon" type="image/svg+xml" href="/status/assets/favicon.svg" />
     <link rel="icon" type="image/png" href="/status/assets/favicon.png" />
     <link rel="shortcut icon" href="/status/assets/favicon.svg" />
@@ -586,9 +586,83 @@
         *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
       }
     </style>
-    <link rel="stylesheet" href="/status/common.v225-6162b8b4977b.css" data-dtp-shared-style="v225" />
+    <link rel="stylesheet" href="/status/common.v230-e33b10aaa0b4.css" data-dtp-shared-style="v230" />
+    <style>
+      /* Approved Applications experience: evidence-first, stable order, quiet cards. */
+      body[data-page="status"] .container{max-width:1380px}
+      body[data-page="status"] #appsCard{padding:0;background:transparent;box-shadow:none;border:0}
+      body[data-page="status"] #appsCard > .card-header-row .card-title{font-size:clamp(23px,2.4vw,32px);letter-spacing:-.035em;line-height:1.2}
+      body[data-page="status"] #appsCard > .card-header-row .card-subtitle{font-size:13px;line-height:1.5}
+      body[data-page="status"] #appsCard .header-main{min-width:0}
+      body[data-page="status"] #appsCard .header-action{gap:7px;min-height:44px;flex-shrink:0}
+      body[data-page="status"] #appsCard .appsHeader{padding:0;border:0;box-shadow:none;background:transparent;margin:12px 0 8px}
+      body[data-page="status"] .appsHeader .toolbar{display:flex;flex-wrap:wrap;gap:10px;width:100%;align-items:flex-end}
+      body[data-page="status"] .appsHeader .field{display:flex;flex-wrap:wrap;gap:6px;margin:0;align-items:center;min-width:0}
+      body[data-page="status"] .appsHeader .field label{width:100%;font-size:12px;font-weight:600}
+      body[data-page="status"] .appsHeader :is(input,select,button){min-height:44px;max-width:100%;font:inherit}
+      body[data-page="status"] .appsHeader .app-search-field{flex:1 1 260px}
+      body[data-page="status"] #routeFilter{flex:1 1 160px;min-width:0;width:100%;background:var(--panel);color:var(--text);border-color:var(--border)}
+      body[data-page="status"] .app-clear-filter{flex:0 0 auto}
+
+      body[data-page="status"] .application-evidence{font-size:12px;color:var(--muted);margin:0 0 14px;overflow-wrap:anywhere}
+      /* The observed old nested conflict card occupied the whole first fold.
+         Keep warnings, decoded facts and both controls visible, but compact. */
+      body[data-page="status"] .overviewCard{background:var(--panel);border-radius:14px;box-shadow:none;padding:12px 16px;margin-bottom:22px}
+      body[data-page="status"] .overviewCard .card-header-row{margin-bottom:8px}
+      body[data-page="status"] .overviewCard .card-subtitle{font-size:12px}
+      body[data-page="status"] .overviewCard .summaryChips{gap:6px}
+      body[data-page="status"] #conflictCard{padding:12px 14px;border-radius:14px;box-shadow:none;background:var(--panel);margin-bottom:14px}
+      body[data-page="status"] #conflictCard .card-header-row{margin-bottom:8px;gap:8px}
+      body[data-page="status"] #conflictCard .card-title{font-size:16px;line-height:1.25;letter-spacing:0}
+      body[data-page="status"] #conflictCard .card-subtitle{font-size:12px;line-height:1.4}
+      body[data-page="status"] #conflictCard .header-actions .btn{box-shadow:none;min-height:44px}
+      body[data-page="status"] #conflicts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px;align-items:start;font-size:12px;line-height:1.45}
+      body[data-page="status"] #conflicts p{margin:0;overflow-wrap:anywhere}
+      body[data-page="status"] #conflicts > :is(p:first-child,.suggestion-item,.conflict-item){grid-column:1/-1}
+      body[data-page="status"] #conflicts .suggestion-item{padding:7px 10px;margin:0;border-radius:8px}
+      body[data-page="status"] .appsHeader .btn,body[data-page="status"] #appsCard > .card-header-row .header-action{box-shadow:none}
+      body[data-page="status"] .appsHeader select{border-color:var(--border);background:var(--panel)}
+      :root[data-theme="light"] body[data-page="status"] #appsCard{--warn:#8b4b08;--err:#b42332}
+      :root:not([data-theme="light"]) body[data-page="status"] #appsCard{--warn:#f6bf67;--err:#f8a5ad}
+      @media(max-width:480px){
+        body[data-page="status"] .overviewCard{padding:10px 12px;margin-bottom:16px}
+        body[data-page="status"] #conflictCard{padding:10px 12px}
+        body[data-page="status"] #conflicts{grid-template-columns:minmax(0,1fr)}
+        body[data-page="status"] #appsCard > .card-header-row{margin-bottom:12px}
+      }
+      body[data-page="status"] #apps[data-layout="applications"]{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-flow:row;gap:14px;align-items:start}
+      body[data-page="status"] #apps[data-layout="applications"] .app-card{border:1px solid var(--border);border-radius:16px;background:var(--panel);padding:16px;gap:12px;min-width:0;box-shadow:none;transform:none;color:var(--text)}
+      body[data-page="status"] .app-card-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap}
+      body[data-page="status"] .app-card-identity{min-width:0;flex:1 1 120px}
+      body[data-page="status"] .app-card-name{font-family:var(--font-body);font-size:17px;line-height:1.3;letter-spacing:-.015em;overflow-wrap:anywhere;color:var(--heading)}
+      body[data-page="status"] .app-card-route{font:12px/1.5 ui-monospace,monospace;color:var(--muted);overflow-wrap:anywhere}
+      body[data-page="status"] .app-card-health{padding:4px 9px;border-radius:8px;max-width:100%;font-size:11px;line-height:1.4;font-weight:650;background:var(--chipBg);color:var(--text);overflow-wrap:anywhere}
+      body[data-page="status"] .app-card-health[data-attention="failing"]{color:var(--err);border:1px solid var(--err)}
+      body[data-page="status"] .app-card-health:is([data-attention="warning"],[data-attention="mixed"],[data-attention="transport"]){color:var(--warn);border:1px solid var(--warn)}
+      body[data-page="status"] .app-card-issue{margin:0;font-size:12px;line-height:1.5;font-weight:600;overflow-wrap:anywhere;color:var(--text)}
+      body[data-page="status"] .app-card-evidence{display:flex;flex-wrap:wrap;gap:6px;margin:0}
+      body[data-page="status"] .app-target-reading{flex:1 1 130px;border-radius:8px;padding:9px 10px;background:var(--bg2);color:var(--text);font-size:12px;overflow-wrap:anywhere;min-width:0}
+      body[data-page="status"] .app-target-reading[data-reading="error"]{color:var(--err);font-weight:700}
+      body[data-page="status"] .app-target-reading[data-reading="warning"]{color:var(--warn);font-weight:600}
+      body[data-page="status"] .app-card-actions{flex-direction:row;align-items:center;justify-content:flex-end;gap:8px}
+      body[data-page="status"] .app-card-actions .btn{width:auto;min-height:44px;display:inline-flex;align-items:center;justify-content:center;box-shadow:none}
+      body[data-page="status"] .app-technical{border-top:1px solid var(--border);margin:0;padding-top:5px;overflow-wrap:anywhere}
+      body[data-page="status"] :is(.app-technical,.app-infrastructure,.app-ungrouped) > summary{min-height:44px;cursor:pointer;padding:10px 3px;font-weight:600;color:var(--lnk)}
+      body[data-page="status"] #apps[data-layout="applications"] > :is(.app-infrastructure,.app-ungrouped,.app-view-unavailable){grid-column:1/-1;min-width:0}
+      body[data-page="status"] #appsCard :is(button,a,input,select,summary):focus-visible{outline:2px solid var(--lnk);outline-offset:3px}
+      @media(max-width:899px){body[data-page="status"] #apps[data-layout="applications"]{grid-template-columns:minmax(0,1fr)}}
+      @media(max-width:480px){
+        body[data-page="status"] .content{padding-inline:8px}
+        body[data-page="status"] .container{padding-inline:4px}
+        body[data-page="status"] #appsCard .card-header-row{flex-wrap:wrap}
+        body[data-page="status"] #appsCard .appsHeader .toolbar{align-items:stretch}
+        body[data-page="status"] #appsCard .app-search-field{flex-basis:100%}
+        body[data-page="status"] #apps[data-layout="applications"] .app-card{padding:12px}
+        body[data-page="status"] .app-card-actions .btn{flex:1}
+      }
+    </style>
     <script src="/status/config.js"></script>
-    <script src="/status/common.v225-3364ca42136a.js"></script>
+    <script src="/status/common.v230-e280b8d9b825.js"></script>
   </head>
   <body data-page="status">
     <script>window.addEventListener('DOMContentLoaded', function(){ try{ window.DTP && DTP.attachHeader && DTP.attachHeader('status'); }catch{} try{ window.DTP && DTP.initTheme && DTP.initTheme(); }catch{} });</script>
@@ -624,8 +698,8 @@
             <div class="header-main">
               <span class="icon-badge status"><i data-lucide="activity" stroke-width="2.5" style="width:18px;height:18px;"></i></span>
               <div>
-                <p class="card-title">Status Overview</p>
-                <p class="card-subtitle">Proxy URL, targets, generated timestamp</p>
+                <p class="card-title">Workspace evidence</p>
+                <p class="card-subtitle">Last scan only; not live health. Open Health for the separate proxy observation.</p>
               </div>
             </div>
           </div>
@@ -693,13 +767,13 @@
             <div class="header-main">
               <span class="icon-badge apps"><i data-lucide="boxes" stroke-width="2.5" style="width:18px;height:18px;"></i></span>
               <div>
-                <p class="card-title">Configured Apps</p>
-                <p class="card-subtitle">Routes by status, grouping, and filters</p>
+                <p class="card-title">Applications</p>
+                <p class="card-subtitle">See what responded, what needs attention and the routes behind each application.</p>
               </div>
             </div>
-            <button class="icon-btn header-action" id="openRouteCreatorFromStatus" title="Create New Route">
-              <i data-lucide="plus-circle" stroke-width="2.5" style="width:20px;height:20px;"></i>
-            </button>
+            <a class="icon-btn header-action" id="openRouteCreatorFromStatus" href="/dashboard/#create-route" title="Create New Route">
+              <i data-lucide="plus-circle" stroke-width="2.5" style="width:20px;height:20px;" aria-hidden="true"></i><span>New route</span>
+            </a>
           </div>
 
           <div class="card hidden" id="conflictCard" data-dismissible="true">
@@ -725,26 +799,28 @@
             <div class="card appsHeader">
             <div class="toolbar">
               <div class="field">
-                <label class="label">Group By</label>
+                <label class="label" for="groupByMode">View</label>
                 <select id="groupByMode">
-                  <option value="none">None</option>
-                  <option value="config">Config File</option>
+                  <option value="none">Applications</option>
+                  <option value="config">Config files</option>
                 </select>
               </div>
               <div class="field">
-                <label class="label">Sort</label>
+                <label class="label" for="sortMode">Sort</label>
                 <select id="sortMode">
                   <option value="alpha">A–Z</option>
-                  <option value="status">By status</option>
+                  <option value="status">Attention first</option>
                   <option value="depth">By depth</option>
                 </select>
               </div>
-              <div class="field">
-                <label class="label">Filter</label>
-                <input id="routeFilter" type="text" placeholder="/api, ok, warn, err, 200, ngrok:200" />
+              <div class="field app-search-field">
+                <label class="label" for="routeFilter">Search applications or routes</label>
+                <input id="routeFilter" type="text" placeholder="Path, status or target (ngrok:200)" autocomplete="off" aria-describedby="applicationEvidence" />
+                <button type="button" class="btn app-clear-filter" id="clearRouteFilter">Clear</button>
               </div>
             </div>
           </div>
+          <p class="application-evidence" id="applicationEvidence" role="status" aria-live="polite">Loading last scan evidence. Not live health.</p>
           <div class="apps" id="apps">Loading…</div>
         </div>
 
@@ -857,14 +933,6 @@
       }
 
       // Bridge to open dashboard route creator modal from status page
-      function openDashboardRouteCreator(){
-        try{
-          window.open('/dashboard/#create-route', '_blank', 'noopener');
-        }catch(e){
-          logError('Failed to open route creator', e);
-        }
-      }
-
       function initTheme(){
         const stored = localStorage.getItem('dtpTheme');
         // Default to dark if nothing stored
@@ -2280,9 +2348,11 @@
         if (!appsEl) return;
         const vw = Math.max(document.documentElement.clientWidth || 0, window.innerWidth || 0);
         // Only apply masonry on multi-column layouts
-        if (vw < 900) return;
+        if (vw < 900 || appsEl.dataset.layout === 'applications') return;
         
         requestAnimationFrame(() => {
+          // The selected application order is a user decision, not masonry packing.
+          if (appsEl.dataset.layout === 'applications') return;
           const cards = Array.from(appsEl.children);
           if (cards.length === 0) return;
           
@@ -2468,12 +2538,57 @@
 
       const APP_ATTENTION_LABEL = {failing:'Reported server error',mixed:'Mixed observation',warning:'Integration warning',unknown:'Unknown',reported:'Reported client response','ok-reported':'Reported reachable'};
       const APP_ATTENTION_RANK = {failing:0,mixed:1,warning:1,unknown:2,stale:3,reported:4,'ok-reported':5};
+      // Filter exact typed observations, not raw error strings. These are historical
+      // route matches; an application warning is never erased by a child match.
+      function applicationRouteMatches(item, filterParts, meta){
+        const signals = item.signals || {};
+        const observations = Object.values(signals);
+        const http = observations.filter(signal => signal && signal.kind === 'http').map(signal => signal.status);
+        const hasTransport = observations.some(signal => signal && signal.kind === 'transport_error');
+        const severity = http.some(code => code >= 500) ? 'err'
+          : hasTransport || http.some(code => code >= 300 && code !== 308) ? 'warn'
+          : http.length && http.every(code => (code >= 200 && code < 300) || code === 308) ? 'ok' : 'unknown';
+        return filterParts.some(part => {
+          if (['ok','warn','err','unknown'].includes(part)) return severity === part;
+          if (/^\d{3}$/.test(part)) return http.includes(Number(part));
+          const targetCode = /^(ngrok|tunnel|local|localhost|local-proxy):(\d{3})$/.exec(part);
+          if (targetCode) {
+            const targets = targetCode[1] === 'tunnel' || targetCode[1] === 'ngrok' ? ['ngrok']
+              : targetCode[1] === 'local' || targetCode[1] === 'localhost' ? ['localhost','local-proxy'] : ['local-proxy'];
+            return targets.some(target => signals[target]?.kind === 'http' && signals[target].status === Number(targetCode[2]));
+          }
+          return String(item.route).toLowerCase().includes(part)
+            || String(item.name || '').toLowerCase().includes(part)
+            || String(meta[item.route]?.upstream || '').toLowerCase().includes(part);
+        });
+      }
+
+      function applicationIssueSummary(card){
+        const problems = [];
+        for (const detail of card.details || []) {
+          const mcp = /(^|\/)mcp\/?$/.test(detail.route);
+          for (const [target, signal] of Object.entries(detail.signals || {})) {
+            if (signal.kind === 'http' && (signal.status >= 500 || (mcp && signal.status >= 400))
+                || mcp && signal.kind === 'transport_error') {
+              const label = target === 'local-proxy' || target === 'localhost' ? 'local' : 'ngrok';
+              problems.push((mcp ? 'MCP ' : 'Route ') + detail.route + ' · ' + label + ' ' +
+                (signal.kind === 'http' ? String(signal.status) : 'transport problem'));
+            }
+          }
+        }
+        if (problems.length) return problems.slice(0, 2).join(' · ') +
+          (problems.length > 2 ? ' · ' + (problems.length - 2) + ' more readings in technical details' : '');
+        return '';
+      }
+
       function renderApplicationFirst(appsEl, routes, meta, promotions, targetsArr, filterVal, sortMode){
         const unavailable = () => {
           const note = document.createElement('p');
           note.className = 'app-view-unavailable';
           note.textContent = 'Application view unavailable. Showing every route without an inferred status.';
           appsEl.appendChild(note);
+          const evidence = document.getElementById('applicationEvidence');
+          if (evidence) evidence.textContent = 'Application grouping unavailable. Route evidence is from the last scan only; not live health.';
           return false;
         };
         const project = window.DTPApplicationProjection && window.DTPApplicationProjection.projectApplicationCards;
@@ -2481,6 +2596,7 @@
         let projected;
         try { projected = project(routes); } catch (error) { projected = null; }
         if (!projected || projected.ok !== true) return unavailable();
+        appsEl.dataset.layout = 'applications';
         const summaryWrap = document.getElementById('summaryChips');
         if (summaryWrap) {
           summaryWrap.querySelectorAll('[data-app-metric]').forEach(node => node.remove());
@@ -2501,16 +2617,14 @@
           }
         }
         const filterParts = String(filterVal || '').split(/[\s,]+/).filter(Boolean).map(part => part.toLowerCase());
-        const routeMatches = route => filterParts.some(part => String(route).toLowerCase().includes(part) || (/^\d+$/.test(part) && targetsArr.some(target => {
-          const info = (routes.summary && routes.summary[target] || {})[route];
-          return info && info.status === Number(part);
-        })));
+        const routeMatches = item => applicationRouteMatches(item, filterParts, meta);
         const sourceBase = route => {
           const full = (meta[route] && meta[route].sourceFile) || 'unknown.conf';
           return String(full).split('/').pop() || 'unknown.conf';
         };
         const ranked = projected.cards.slice().sort((a, b) => {
           if (sortMode === 'alpha') return String(a.name).localeCompare(String(b.name)) || a.route.localeCompare(b.route);
+          if (sortMode === 'depth') return a.route.split('/').filter(Boolean).length - b.route.split('/').filter(Boolean).length || a.route.localeCompare(b.route);
           const key = card => projected.freshness === 'stale' && card.attention === 'ok-reported' ? 'stale' : card.attention;
           return (APP_ATTENTION_RANK[key(a)] ?? 9) - (APP_ATTENTION_RANK[key(b)] ?? 9) || a.route.localeCompare(b.route);
         });
@@ -2529,16 +2643,25 @@
           let label = card.disposition === 'transport' ? 'Transport problem' : (APP_ATTENTION_LABEL[card.attention] || 'Unknown');
           if (projected.freshness === 'stale') label += ' · stale scan';
           else if (projected.freshness === 'unknown') label += ' · scan time unknown';
-          if (projected.generatedAt) label += ' · ' + projected.generatedAt;
           health.textContent = label;
+          const heading = document.createElement('div');
+          heading.className = 'app-card-heading';
+          const identity = document.createElement('div');
+          identity.className = 'app-card-identity';
+          identity.append(title, path);
+          heading.append(identity, health);
+          const issue = applicationIssueSummary(card);
           const evidence = document.createElement('p');
           evidence.className = 'app-card-evidence';
-          evidence.textContent = Object.entries(card.signals || {}).map(([target, signal]) => {
+          for (const [target, signal] of Object.entries(card.signals || {})) {
             const name = target === 'local-proxy' ? 'local' : target;
-            if (signal && signal.kind === 'http') return name + ' ' + signal.status;
-            if (signal && signal.kind === 'transport_error') return name + ' transport problem';
-            return name + ' unmeasured';
-          }).join(' · ');
+            const reading = document.createElement('span');
+            reading.className = 'app-target-reading';
+            reading.textContent = name + ' ' + (signal?.kind === 'http' ? signal.status : signal?.kind === 'transport_error' ? 'transport problem' : 'unmeasured');
+            reading.dataset.reading = signal?.kind === 'http' ? (signal.status >= 500 ? 'error' : signal.status >= 400 ? 'warning' : 'http') : (signal?.kind === 'transport_error' ? 'warning' : 'unknown');
+            evidence.appendChild(reading);
+          }
+          if (!evidence.children.length) evidence.textContent = 'No target readings recorded';
           const actions = document.createElement('div');
           actions.className = 'app-card-actions';
           const safePath = window.DTPApplicationProjection.openPathFor ? window.DTPApplicationProjection.openPathFor(card.route) : null;
@@ -2555,6 +2678,7 @@
             diagnose.type = 'button';
             diagnose.className = 'btn';
             diagnose.textContent = 'Diagnose';
+            diagnose.setAttribute('aria-label', 'Diagnose ' + (card.name || card.route));
             diagnose.addEventListener('click', () => {
               if (typeof openDiagnoseModal === 'function') openDiagnoseModal(card.route, targetsArr, routes);
               else window.__pendingDiagnoseRoute = card.route;
@@ -2568,6 +2692,7 @@
             open.target = '_blank';
             open.rel = 'noopener';
             open.textContent = 'Open';
+            open.setAttribute('aria-label', 'Open ' + (card.name || card.route));
             actions.appendChild(open);
           }
           const details = document.createElement('details');
@@ -2578,19 +2703,26 @@
           details.appendChild(summary);
           const controls = [card.route, ...card.details.map(item => item.route)];
           controls.forEach(route => details.appendChild(createRouteCard({route, source: sourceBase(route)}, targetsArr, routes, meta, promotions)));
-          article.append(title, path, health, evidence, actions, details);
+          article.appendChild(heading);
+          if (issue) {
+            const note = document.createElement('p');
+            note.className = 'app-card-issue';
+            note.textContent = issue;
+            article.appendChild(note);
+          }
+          article.append(evidence, actions, details);
           return article;
         };
         let shown = 0;
         ranked.forEach(card => {
-          const detailHit = filterParts.length && card.details.some(item => routeMatches(item.route));
-          const selfHit = !filterParts.length || routeMatches(card.route) || filterParts.some(part => String(card.name || '').toLowerCase().includes(part));
+          const detailHit = filterParts.length && card.details.some(routeMatches);
+          const selfHit = !filterParts.length || routeMatches(card);
           if (filterParts.length && !selfHit && !detailHit) return;
-          appsEl.appendChild(paint(card, detailHit && !selfHit));
+          appsEl.appendChild(paint(card, Boolean(detailHit)));
           shown += 1;
         });
-        const infraHits = filterParts.length ? projected.infrastructure.filter(item => routeMatches(item.route)) : projected.infrastructure;
-        if (projected.infrastructure.length) {
+        const infraHits = filterParts.length ? projected.infrastructure.filter(routeMatches) : projected.infrastructure;
+        if (infraHits.length) {
           const infra = document.createElement('details');
           infra.className = 'app-infrastructure';
           if (filterParts.length && infraHits.length) infra.open = true;
@@ -2601,8 +2733,8 @@
           appsEl.appendChild(infra);
         }
         const ungrouped = Array.isArray(projected.ungrouped) ? projected.ungrouped : [];
-        const ungroupedHits = filterParts.length ? ungrouped.filter(item => routeMatches(item.route)) : ungrouped.slice(0, 50);
-        if (ungrouped.length) {
+        const ungroupedHits = filterParts.length ? ungrouped.filter(routeMatches) : ungrouped.slice(0, 50);
+        if (ungroupedHits.length) {
           const box = document.createElement('details');
           box.className = 'app-ungrouped';
           if (filterParts.length && ungroupedHits.length) box.open = true;
@@ -2624,18 +2756,33 @@
           empty.textContent = 'No application or route matches that search.';
           appsEl.appendChild(empty);
         }
+        const evidence = document.getElementById('applicationEvidence');
+        if (evidence) {
+          const freshness = projected.freshness === 'stale' ? 'Older scan' : projected.freshness === 'fresh' ? 'Recent scan' : 'Scan time unknown';
+          evidence.textContent = shown + ' of ' + projected.cards.length + ' grouped applications · ' + freshness +
+            (projected.generatedAt ? ' · ' + new Date(projected.generatedAt).toLocaleString() : '') +
+            (projected.partial ? ' · Partial grouping; search includes ungrouped routes' : '') +
+            ' · Last scan only; not live health.';
+        }
         return true;
       }
 
+      let applicationRebuildSerial = 0;
       async function rebuildApps(){
+        const serial = ++applicationRebuildSerial;
         const routes = routesData;
         const appsEl = document.getElementById('apps');
-        appsEl.innerHTML = '';
+        if (!routes || !appsEl) return;
         const targets = Object.keys(routes.summary||{});
         const meta = routes.metadata || {};
         
         // Load promotions once at the start
         const promotions = await loadPromotions();
+        if (serial !== applicationRebuildSerial || routes !== routesData) return;
+        appsEl.textContent = '';
+        delete appsEl.dataset.layout;
+        const evidence = document.getElementById('applicationEvidence');
+        if (evidence) evidence.textContent = 'Last scan only; not live health.';
         const bySource = {};
         Object.keys(meta).forEach(r => {
           const srcFull = (meta[r] && meta[r].sourceFile) || 'unknown.conf';
@@ -3251,11 +3398,11 @@
           if (preferences.filter) filterEl.value=preferences.filter;
           const debounced = debounce(()=>{ savePrefs(preferences); rebuildApps(); setTimeout(() => { applyMasonryLayout(); try { if (typeof window.toggleCalliopeAffordances === 'function') window.toggleCalliopeAffordances(true); } catch(e) {} }, 100); }, 250);
           filterEl.addEventListener('input',(e)=>{ preferences.filter=e.target.value; debounced(); });
+          const clearFilter = document.getElementById('clearRouteFilter');
+          if (clearFilter) clearFilter.addEventListener('click', () => {
+            filterEl.value = ''; preferences.filter = ''; savePrefs(preferences); rebuildApps(); filterEl.focus();
+          });
         }
-        if (openRouteCreator){
-          openRouteCreator.addEventListener('click', ()=> openDashboardRouteCreator());
-        }
-        
         // Reapply masonry on window resize
         window.addEventListener('resize', debounce(() => { applyMasonryLayout(); }, 300));
         if (selfCheckBtn){

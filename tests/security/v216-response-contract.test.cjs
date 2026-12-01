@@ -91,6 +91,35 @@ test('a valid health read is a successful re-read and a known unavailable proxy 
   assert.equal(unavailableStatus.textContent, 'Health re-read');
 });
 
+test('browser completion time never replaces either historical timestamp or target evidence', async () => {
+  const page = loadHealth();
+  const snapshot = { ...report, generatedAt: '2024-01-02T03:04:05.000Z' };
+  const routeReport = { ...routes, metadata: {}, summary: { 'local-proxy': {}, ngrok: {} } };
+  const before = Date.now();
+  page.setFetch(respond({ '/health.json': { status: 'ok' }, '/status.json': snapshot, '/routes.json': routeReport }));
+  await page.refresh(element());
+  const observed = Date.parse(page.element('observed-at').dateTime);
+  assert.ok(observed >= before && observed <= Date.now());
+  assert.equal(page.element('scan-time').textContent, routes.generatedAt);
+  assert.equal(page.element('status-report-time').textContent, snapshot.generatedAt);
+  assert.equal(page.element('targets').textContent, 'local-proxy, ngrok');
+
+  const partial = loadHealth();
+  partial.setFetch(respond({ '/health.json': { status: 'ok' }, '/status.json': snapshot, '/routes.json': routes }));
+  await partial.refresh(element());
+  assert.equal(partial.element('report-available').textContent, 'Available');
+  assert.equal(partial.element('targets').textContent, 'Unknown');
+
+  const future = loadHealth();
+  future.setFetch(respond({ '/health.json': { status: 'ok' }, '/status.json': snapshot, '/routes.json': { ...routeReport, generatedAt: '2099-01-01T00:00:00.000Z' } }));
+  const status = element();
+  await future.refresh(status);
+  assert.equal(future.element('scan-time').textContent, 'Unknown');
+  assert.doesNotMatch(future.element('scan-conflicts').className, /\bok\b/);
+  assert.equal(future.element('status-report-time').textContent, snapshot.generatedAt);
+  assert.equal(status.classList.has('is-error'), true);
+});
+
 test('HTTP 200 null or array routes stay unavailable and are not a health re-read', async () => {
   for (const body of [null, ['route']]) {
     const page = loadHealth();

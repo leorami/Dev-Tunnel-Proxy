@@ -19,6 +19,7 @@ const http = require('http');
 const url = require('url');
 const fs = require('fs');
 const { listReportsCatalog } = require('./reports-list-catalog.cjs');
+const { readReport } = require('./reports-read.cjs');
 
 const path = require('path');
 const { spawnSync } = require('child_process');
@@ -1075,6 +1076,28 @@ async function handle(req, res){
       }catch(e){
         // V138 corrective: fixed nonsecret public error; never echo raw fs paths.
         return send(res, 500, { ok:false, error: 'reports_list_failed', code: 'REPORTS_LIST_EXCEPTION' });
+      }
+    }
+
+    // GET /api/reports/read?name= one bounded authenticated report, no path in the response
+    if (req.method === 'GET' && u.pathname === apiPath('reports/read')){
+      try{
+        const requested = u.query && typeof u.query.name === 'string' ? u.query.name : '';
+        const result = readReport({ reportsDir: REPORTS_DIR, name: requested, maxBytes: 262144 });
+        if (!result.ok) {
+          const status = result.error === 'report_not_found' ? 404 : 400;
+          return send(res, status, { ok: false, error: result.error || 'report_read_failed' });
+        }
+        return send(res, 200, {
+          ok: true,
+          name: result.name,
+          kind: result.kind,
+          text: result.text,
+          truncated: false,
+          mtimeMs: result.mtimeMs,
+        });
+      }catch(e){
+        return send(res, 500, { ok:false, error: 'report_read_failed', code: 'REPORTS_READ_EXCEPTION' });
       }
     }
 

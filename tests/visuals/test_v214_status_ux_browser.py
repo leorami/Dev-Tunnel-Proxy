@@ -14,7 +14,7 @@ from tests.visuals.status_browser_harness import PAGES, StatusBrowser
 ROOT = Path(__file__).resolve().parents[2]
 HEADER_LIMIT_PX = 128
 CONTROL_MIN_PX = 44
-NAV_LABELS = ("Status", "Health", "Reports", "Dashboard", "Create Route")
+NAV_LABELS = ("Applications", "Health", "Reports", "Routes & configuration")
 TOOL_IDS = ("reloadConfigs", "viewToggle", "themeToggle", "calliopeOpen")
 
 
@@ -195,8 +195,11 @@ _HORIZONTAL_SCROLL_JS = (
 
 _CONTROLS_IN_VIEW_JS = """({min}) => {
   const problems = [];
+  const nav = document.querySelector('#workspace-nav');
+  const navHidden = !!(nav && nav.hidden);
   const controls = [
-    ...document.querySelectorAll('body > header nav a'),
+    ...(navHidden ? [] : document.querySelectorAll('body > header nav a')),
+    ...(navHidden ? document.querySelectorAll('body > header .workspace-menu') : []),
     ...document.querySelectorAll('body > header .header-tools button'),
   ];
   for (const control of controls) {

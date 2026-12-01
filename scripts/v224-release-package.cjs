@@ -143,8 +143,8 @@ function serviceIdentity() {
 
 function staticAssets(root,commit) {
   const health = trackedBytes(root,commit,'status/health.html').toString('utf8');
-  const cssName = health.match(/\/status\/(common\.v225-[0-9a-f]{12}\.css)/)[1];
-  const jsName = health.match(/\/status\/(common\.v225-[0-9a-f]{12}\.js)/)[1];
+  const cssName = health.match(/\/status\/(common\.v230-[0-9a-f]{12}\.css)/)[1];
+  const jsName = health.match(/\/status\/(common\.v230-[0-9a-f]{12}\.js)/)[1];
   const files = [cssName, jsName, ...DOCUMENTS].map((name) => {
     const bytes = trackedBytes(root,commit,'status/'+name);
     return { path: `status/${name}`, sha256: sha256(bytes) };

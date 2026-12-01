@@ -8,10 +8,10 @@
     <link rel="icon" type="image/png" href="/status/assets/favicon.png" />
     <link rel="shortcut icon" href="/status/assets/favicon.svg" />
     <link rel="stylesheet" href="/status/global.css" />
-    <link rel="stylesheet" href="/status/common.v225-6162b8b4977b.css" data-dtp-shared-style="v225" />
+    <link rel="stylesheet" href="/status/common.v230-e33b10aaa0b4.css" data-dtp-shared-style="v230" />
     <script src="/status/vendor/lucide.min.js"></script>
     <script src="/status/config.js"></script>
-    <script src="/status/common.v225-3364ca42136a.js"></script>
+    <script src="/status/common.v230-e280b8d9b825.js"></script>
     <style>
       :root{
         --bg:#0b1220;--bg2:#0e1627;--panel:#111a2b;--panelGlass:rgba(17,26,43,.92);--muted:#5b6b8a;--text:#d9e2f1;--heading:#cfe0ff;--accent:#6aa6ff;--ok:#16c784;--warn:#f59e0b;--err:#ef4444;--chip:#1b2640;
@@ -61,7 +61,36 @@
       .actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px}
       .quick-actions-card{grid-column:1 / -1}
       .quick-actions{display:flex;gap:8px;flex-wrap:wrap}
-      footer{margin:24px 0;color:#7f90b3;text-align:center}
+      footer{margin:24px 0;color:var(--muted);text-align:center}
+
+      /* Owner-approved evidence workspace: separate clocks and sources. */
+      :root:not([data-theme="light"]){--muted:#a5b5cd}
+      body[data-page="health"] .container{max-width:1380px}
+      .health-intro{padding:6px 0 24px;min-width:0}
+      .health-eyebrow{margin:0 0 7px;color:var(--muted);letter-spacing:.11em;font-size:11px;font-weight:700}
+      .health-intro h1{font-size:clamp(28px,3vw,38px);line-height:1.15;letter-spacing:-.035em;margin:0 0 8px;color:var(--heading)}
+      .health-intro p:last-child{margin:0;color:var(--muted);max-width:64ch;font-size:14px}
+      body[data-page="health"] .health-evidence-grid{grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:14px;align-items:start}
+      body[data-page="health"] .card{border-radius:16px;padding:clamp(14px,2vw,22px);min-width:0;background:var(--panel);box-shadow:none;overflow-wrap:anywhere}
+      body[data-page="health"] .card h2{font-size:18px;letter-spacing:-.025em;line-height:1.3;margin-bottom:14px}
+      body[data-page="health"] .row{gap:12px;padding:9px 0;margin:0;border-bottom:1px solid var(--border);align-items:start}
+      body[data-page="health"] .row .value{text-align:right;min-width:0;overflow-wrap:anywhere}
+      body[data-page="health"] .row .label{flex:0 1 auto}
+      body[data-page="health"] #observed-health{font-size:clamp(22px,3vw,32px);letter-spacing:-.025em;line-height:1.2;margin:6px 0 16px}
+      body[data-page="health"] .health-note,body[data-page="health"] #liveness-note{font-size:13px;color:var(--muted);line-height:1.5;margin:14px 0 0}
+      body[data-page="health"] #scan-caveat{font-size:13px;line-height:1.5}
+      body[data-page="health"] .quick-actions-card{grid-column:auto}
+      body[data-page="health"] .quick-actions .btn{min-height:44px;display:inline-flex;align-items:center;justify-content:center}
+      body[data-page="health"] .json-panel summary{min-height:44px;padding:0;display:list-item}
+      body[data-page="health"] .json-panel pre{margin:8px 0 0;max-width:100%}
+      body[data-page="health"] :is(button,a,summary):focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+      @media(max-width:700px){body[data-page="health"] .health-evidence-grid{grid-template-columns:minmax(0,1fr)}}
+      @media(max-width:480px){
+        body[data-page="health"] .container{padding-inline:12px;margin-block:16px}
+        body[data-page="health"] .row{flex-wrap:wrap;gap:4px}
+        body[data-page="health"] .row .value{text-align:left}
+        body[data-page="health"] .quick-actions .btn{flex:1 1 125px}
+      }
       @media (max-width:1280px){.split{grid-template-columns:1fr}}
       @media (max-width:899px){
         .container,.split,.grid,.card,pre{min-width:0;max-width:100%}
@@ -88,37 +117,51 @@
           <a class="btn tab" href="/reports" title="Browse generated reports">Reports</a>
           <a class="btn tab" href="/dashboard/" target="_blank" rel="noopener">Dashboard</a>
           <span class="divider" aria-hidden="true"></span>
-          <button class="btn action" id="reloadConfigs" title="Reload all configurations and rescan apps">Reload</button>
+          <button class="btn action" id="reloadConfigs" title="Re-read health and the last scan report">Re-read</button>
           <button class="btn action" id="themeToggle" title="Toggle theme" aria-label="Toggle theme">Theme</button>
           <button class="btn action" id="calliopeOpen" title="Toggle Calliope" aria-label="Toggle Calliope" aria-pressed="false"><img src="/status/assets/calliope_heart_stethoscope.svg" alt="Calliope" style="width:16px;height:16px;vertical-align:middle;"></button>
         </div>
       </div>
     </header>
-    <div class="container">
-      <div class="grid">
-        <div class="card">
-          <h2>Observed now</h2>
-          <div class="row"><div class="label">Proxy liveness</div><div class="value" id="observed-health">—</div></div>
+    <main class="container">
+      <div class="health-intro">
+        <p class="health-eyebrow">WORKSPACE EVIDENCE</p>
+        <h1>Health</h1>
+        <p>Understand what the proxy returned, what was measured in the last scan, and where evidence is missing.</p>
+      </div>
+      <div class="grid health-evidence-grid">
+        <section class="card health-observation" aria-labelledby="health-observation-title">
+          <h2 id="health-observation-title">Latest proxy check</h2>
+          <div class="label">Proxy liveness</div>
+          <p class="value" id="observed-health" role="status">—</p>
+          <div class="row"><div class="label">Browser check ended</div><time class="value" id="observed-at">—</time></div>
           <p id="liveness-note">This only says whether /health.json responded. It is not upstream or application health.</p>
-        </div>
-        <div class="card">
-          <h2>Last scan report</h2>
+        </section>
+        <section class="card" aria-labelledby="routes-report-title">
+          <h2 id="routes-report-title">Last scan report</h2>
           <div class="row"><div class="label">Historical report</div><div class="value" id="report-available">—</div></div>
-          <div class="row"><div class="label">Historical proxy</div><div class="value" id="ngrok-url">—</div></div>
           <div class="row"><div class="label">Report time</div><div class="value" id="scan-time">—</div></div>
+          <div class="row"><div class="label">Freshness</div><div class="value" id="scan-freshness">—</div></div>
           <div class="row"><div class="label">Conflicts on that scan</div><div class="value" id="scan-conflicts">—</div></div>
           <div class="row"><div class="label">Historical targets</div><div class="value" id="targets">—</div></div>
           <p id="scan-caveat">Last scan only; not live health</p>
-        </div>
-        <div class="card quick-actions-card">
-          <h2>Quick Actions</h2>
+        </section>
+        <section class="card health-snapshot" id="status-snapshot-card" aria-labelledby="status-snapshot-title">
+          <h2 id="status-snapshot-title">Separate status snapshot</h2>
+          <div class="row"><div class="label">Historical proxy</div><div class="value" id="ngrok-url">—</div></div>
+          <div class="row"><div class="label">Snapshot time</div><div class="value" id="status-report-time">—</div></div>
+          <p class="health-note">This is a separate status document. Its timestamp and proxy URL do not establish the time or state of the routes report.</p>
+        </section>
+        <section class="card quick-actions-card">
+          <h2>Evidence sources</h2>
           <div class="quick-actions">
             <a class="btn" href="/health.json">Health JSON</a>
             <a class="btn" href="/status.json">Status JSON</a>
             <a class="btn" href="/routes.json">Routes JSON</a>
             <a class="btn" href="/reports/">Reports Directory</a>
+            <a class="btn" href="/status">View applications</a>
           </div>
-        </div>
+        </section>
       </div>
 
       <div class="split">
@@ -135,7 +178,7 @@
       <footer>
         Built for fast, reliable, <strong>sharable</strong> local development.
       </footer>
-    </div>
+    </main>
     <script>
       async function getJson(url){
         const res=await fetch(url,{headers:{'ngrok-skip-browser-warning':'true'},cache:'no-cache'});
@@ -155,9 +198,15 @@
       function safeCount(value){
         return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
       }
-      function reportedTime(value){
-        if (typeof value !== 'string' || !value.trim() || !Number.isFinite(Date.parse(value))) return 'Unknown';
+      // Match the Status projection's strict UTC and non-future evidence rule.
+      function reportedTime(value, now = Date.now()){
+        if (typeof value !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?Z$/.test(value)) return 'Unknown';
+        const ms = Date.parse(value);
+        if (!Number.isFinite(ms) || ms > now || new Date(ms).toISOString().slice(0,19) !== value.slice(0,19)) return 'Unknown';
         return value;
+      }
+      function healthRecord(value){
+        return value !== null && typeof value === 'object' && !Array.isArray(value);
       }
       function conflictText(routes){
         const count = routes && routes.nginxConflicts && routes.nginxConflicts.totalConflicts;
@@ -175,6 +224,7 @@
         let healthFailed = false, statusFailed = false, routesFailed = false;
         try { health = await readJson('/health.json'); }
         catch (e) { healthFailed = true; }
+        const observedAt = new Date().toISOString();
         try { report = await readJson('/status.json'); }
         catch (e) {
           try { report = await readJson('/.artifacts/reports/health-latest.json'); }
@@ -184,6 +234,9 @@
         catch (e) { routesFailed = true; }
         if (generation !== healthGeneration) return { stale: true };
 
+        const observedTime = document.getElementById('observed-at');
+        observedTime.dateTime = observedAt;
+        observedTime.textContent = new Date(observedAt).toLocaleString();
         const knownLiveness = !healthFailed && !!health && (health.status === 'ok' || health.status === 'unavailable');
         const observed = document.getElementById('observed-health');
         if (!knownLiveness) {
@@ -196,22 +249,25 @@
           observed.textContent = 'Proxy not ok';
           observed.className = 'value err';
         }
-        const routesObject = !routesFailed && !!routes && typeof routes === 'object' && !Array.isArray(routes);
+        const routesObject = !routesFailed && healthRecord(routes);
         const reportFact = document.getElementById('report-available');
         reportFact.textContent = routesObject ? 'Available' : 'Unavailable';
         reportFact.className = 'value';
-        const proxy = report && typeof report.ngrok === 'string' && report.ngrok ? report.ngrok : 'Unknown';
+        const proxy = healthRecord(report) && typeof report.ngrok === 'string' && report.ngrok ? report.ngrok : 'Unknown';
         document.getElementById('ngrok-url').textContent = proxy;
-        const when = reportedTime(routesObject ? routes.generatedAt : '');
+        document.getElementById('status-report-time').textContent = reportedTime(healthRecord(report) ? report.generatedAt : null);
+        const evidenceNow = Date.now();
+        const when = reportedTime(routesObject ? routes.generatedAt : '', evidenceNow);
         const scanTimeKnown = when !== 'Unknown';
         document.getElementById('scan-time').textContent = when;
+        document.getElementById('scan-freshness').textContent = !scanTimeKnown ? 'Unknown' : evidenceNow - Date.parse(when) > 15 * 60 * 1000 ? 'Older scan' : 'Recent scan';
         const conflicts = document.getElementById('scan-conflicts');
         const conflictCount = routesObject && routes.nginxConflicts ? routes.nginxConflicts.totalConflicts : null;
         const conflictLabel = routesObject ? conflictText(routes) : 'Unknown';
         conflicts.textContent = conflictLabel;
         const conflictKnown = scanTimeKnown && conflictLabel !== 'Unknown';
         conflicts.className = 'value' + (!conflictKnown ? '' : (conflictCount > 0 ? ' err' : ' ok'));
-        const names = report && report.results && typeof report.results === 'object' ? Object.keys(report.results) : [];
+        const names = routesObject && healthRecord(routes.summary) ? Object.keys(routes.summary).filter(key => healthRecord(routes.summary[key])) : [];
         document.getElementById('targets').textContent = names.length ? names.join(', ') : 'Unknown';
         document.getElementById('status-json').textContent = report ? JSON.stringify(report, null, 2) : 'Unavailable';
         document.getElementById('routes-json').textContent = routesObject ? JSON.stringify(routes, null, 2) : 'Unavailable';
