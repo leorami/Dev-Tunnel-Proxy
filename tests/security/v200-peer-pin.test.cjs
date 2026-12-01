@@ -109,3 +109,51 @@ test('pair authorization reads one coherent registry snapshot instead of assembl
   assert.equal(reads,1,'one checked registry read for both reciprocal roles');
  }finally{s.close();}
 });
+
+test('revocation and identical re-enrollment never resurrect previously issued network or host proofs',()=>{
+ const s=sandbox();try{
+  const {r,svc,a,b,row,tra,cal}=pairedFixture(s);
+  const original=r.snapshot().sha256;
+  const network=authenticate(svc,b);
+  const host=svc.bindHostSender({role:'calliope',deviceId:b.deviceId});
+  assert.ok(network);assert.ok(host);
+  assert.equal(svc.authenticatedRecipient(network),'calliope');
+  assert.equal(svc.resolveAuthenticatedSender(host).sender,'calliope');
+  const other=openEnrollmentRegistry(s.enrollment);
+  assert.equal(other.revoke(b.deviceId),true);
+  other.enroll(row('calliope',b,cal,tra));
+  assert.equal(svc.authenticatedRecipient(network),null);
+  assert.equal(svc.resolveAuthenticatedSender(host),null);
+  assert.notEqual(r.snapshot().sha256,original);
+  const fresh=authenticate(svc,b);
+  assert.ok(fresh);assert.equal(svc.authenticatedRecipient(fresh),'calliope');
+ }finally{s.close();}
+});
+test('legacy enrollment is readable without mutation; explicit next write persists a new validated generation',()=>{
+ const s=sandbox();try{
+  const {r,a,b,row,tra,cal}=pairedFixture(s);
+  const file=path.join(s.enrollment,'enrollment.json');
+  const legacy=Buffer.from(JSON.stringify({version:1,devices:[
+    row('trajectory',a,tra,cal),row('calliope',b,cal,tra)]}));
+  fs.writeFileSync(file,legacy);
+  assert.equal(r.role('trajectory').deviceId,a.deviceId);
+  assert.deepEqual(fs.readFileSync(file),legacy);
+  assert.equal(r.revoke(b.deviceId),true);
+  const first=JSON.parse(fs.readFileSync(file,'utf8'));
+  assert.match(first.generation,/^[a-f0-9]{64}$/);
+  r.enroll(row('calliope',b,cal,tra));
+  const second=JSON.parse(fs.readFileSync(file,'utf8'));
+  assert.match(second.generation,/^[a-f0-9]{64}$/);
+  assert.notEqual(second.generation,first.generation);
+  assert.equal(openEnrollmentRegistry(s.enrollment).role('calliope').deviceId,b.deviceId);
+ }finally{s.close();}
+});
+test('a present but malformed enrollment generation is rejected, not treated as legacy',()=>{
+ const s=sandbox();try{
+  const {r}=pairedFixture(s);
+  const file=path.join(s.enrollment,'enrollment.json');
+  const doc=JSON.parse(fs.readFileSync(file,'utf8'));
+  doc.generation=null;fs.writeFileSync(file,JSON.stringify(doc));
+  assert.throws(()=>r.snapshot(),/UNSAFE_ENROLLMENT_FILE/);
+ }finally{s.close();}
+});
