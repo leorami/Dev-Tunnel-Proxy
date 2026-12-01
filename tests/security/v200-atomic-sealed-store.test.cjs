@@ -87,3 +87,63 @@ test('RED: invalid or oversized sealed stores are refused without any filesystem
   assert.equal(fs.existsSync(s.file),false);
  }finally{s.close();}
 });
+
+test('sealed store reader requires nonblocking no-follow descriptor open',()=>{
+ const s=sandbox();try{
+  const data=crypto.randomBytes(80);
+  writePrivateSealedStore(s.file,data);
+  const original=fs.openSync,flags=[];
+  fs.openSync=function(file,mode,...args){
+   if(file===s.file)flags.push(mode);
+   return original.call(fs,file,mode,...args);
+  };
+  let read;
+  try{read=readPrivateSealedStore(s.file);}finally{fs.openSync=original;}
+  assert.deepEqual(read,data);
+  assert.equal(flags.length,1);
+  assert.notEqual(flags[0]&fs.constants.O_NONBLOCK,0);
+  assert.notEqual(flags[0]&fs.constants.O_NOFOLLOW,0);
+ }finally{s.close();}
+});
+test('sealed store reader never uses unbounded descriptor read-to-EOF',()=>{
+ const s=sandbox();try{
+  const data=crypto.randomBytes(80);
+  writePrivateSealedStore(s.file,data);
+  const observed=fs.statSync(s.file),whole=fs.readFileSync,read=fs.readSync,requests=[];
+  const matches=fd=>{const st=fs.fstatSync(fd);return st.dev===observed.dev&&st.ino===observed.ino;};
+  fs.readFileSync=function(file,...args){
+   if(typeof file==='number'&&matches(file))throw Error('UNBOUNDED_SEALED_READ');
+   return whole.call(fs,file,...args);
+  };
+  fs.readSync=function(fd,buffer,offset,length,position){
+   if(matches(fd))requests.push(length);
+   return read.call(fs,fd,buffer,offset,length,position);
+  };
+  let result;
+  try{result=readPrivateSealedStore(s.file);}
+  finally{fs.readFileSync=whole;fs.readSync=read;}
+  assert.deepEqual(result,data);
+  assert.ok(requests.length>=1);
+  assert.ok(requests.every(n=>Number.isSafeInteger(n)&&n>0&&n<=data.length+1));
+ }finally{s.close();}
+});
+test('sealed store refuses real growth immediately after the first descriptor stat',()=>{
+ const s=sandbox();try{
+  const data=crypto.randomBytes(80);
+  writePrivateSealedStore(s.file,data);
+  const observed=fs.statSync(s.file),original=fs.fstatSync;
+  let grew=false;
+  fs.fstatSync=function(fd,...args){
+   const st=original.call(fs,fd,...args);
+   if(!grew&&st.dev===observed.dev&&st.ino===observed.ino){
+    grew=true;
+    fs.appendFileSync(s.file,Buffer.from([7]));
+   }
+   return st;
+  };
+  try{assert.throws(()=>readPrivateSealedStore(s.file),/UNSAFE_SIGNAL_SEALED_STORE/);}
+  finally{fs.fstatSync=original;}
+  assert.equal(grew,true);
+  assert.deepEqual(fs.readFileSync(s.file),Buffer.concat([data,Buffer.from([7])]));
+ }finally{s.close();}
+});
