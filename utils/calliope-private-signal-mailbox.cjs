@@ -25,7 +25,7 @@ const FLAGS=Object.freeze({ownerApprovalGranted:false,exportAuthorized:false,
  productionChangeAuthorized:false});
 const DENY=Object.freeze({ok:false,status:'PRIVATE_MAILBOX_DENIED',...FLAGS});
 const CANDIDATE=['ok','status','sender','recipient','project','messageId',
- 'signalMessageType','ciphertextBase64url','byteLength',
+ 'signalMessageType','ciphertextBase64url','byteLength','createdAtMs','expiresAtMs',
  'ownerApprovalGranted','exportAuthorized','executionAuthorized',
  'healingPerformed','liveAttested','productionChangeAuthorized'];
 function exact(input,fields){
@@ -194,7 +194,10 @@ function createPrivateSignalMailbox({
      ![2,3].includes(p.signalMessageType)||
      typeof p.ciphertextBase64url!=='string'||!B64.test(p.ciphertextBase64url)||
      !Number.isSafeInteger(p.byteLength)||p.byteLength<32||
-     p.byteLength>maxMessageBytes)return DENY;
+     p.byteLength>maxMessageBytes||
+     !Number.isSafeInteger(p.createdAtMs)||p.createdAtMs<=0||
+     !Number.isSafeInteger(p.expiresAtMs)||p.expiresAtMs<=p.createdAtMs||
+     p.expiresAtMs-p.createdAtMs>60000)return DENY;
   for(const flag of Object.keys(FLAGS)){
    if(p[flag]!==false)return DENY;
   }
@@ -205,8 +208,12 @@ function createPrivateSignalMailbox({
   const digest=payloadDigest(bytes);
   let at;
   try{at=now();}catch{return DENY;}
-  if(!Number.isSafeInteger(at)||at<=0||at>Number.MAX_SAFE_INTEGER-60000)return DENY;
+  if(!Number.isSafeInteger(at)||at<=0||at>Number.MAX_SAFE_INTEGER-60000||
+     p.createdAtMs>at||p.expiresAtMs<=at)return DENY;
   function durableReceipt(rec){
+   // An idempotent retry must not promise a new lease or revive a retained
+   // record whose original admission lifetime has elapsed.
+   if(at<rec.storedAtMs||at>=rec.expiresAtMs)return deny('PRIVATE_MAILBOX_EXPIRED');
    return Object.freeze({
     ok:true,status:'PRIVATE_MAILBOX_ENQUEUED',
     sender:rec.sender,role:rec.sender,recipient:rec.recipient,project:rec.project,
@@ -241,7 +248,7 @@ function createPrivateSignalMailbox({
     sender:p.sender,recipient:p.recipient,project:p.project,
     messageId:p.messageId,signalMessageType:p.signalMessageType,
     ciphertextBase64url:p.ciphertextBase64url,byteLength:p.byteLength,
-    payloadSha256:digest,storedAtMs:at,expiresAtMs:at+60000
+    payloadSha256:digest,storedAtMs:at,expiresAtMs:p.expiresAtMs
    };
    const serialized=DOMAIN+JSON.stringify(record);
    if(used.bytes+Buffer.byteLength(serialized)>maxTotalBytes)return deny('PRIVATE_MAILBOX_FULL');
@@ -289,7 +296,7 @@ function createPrivateSignalMailbox({
        !Number.isSafeInteger(rec.expiresAtMs)||
        rec.expiresAtMs<=rec.storedAtMs||
        rec.expiresAtMs-rec.storedAtMs>60000)return DENY;
-    if(rec.expiresAtMs<=at)continue;
+    if(at<rec.storedAtMs||rec.expiresAtMs<=at)continue;
     items.push(Object.freeze({
      messageId:rec.messageId,sender:rec.sender,project:rec.project,
      signalMessageType:rec.signalMessageType,
