@@ -320,17 +320,23 @@ export async function createSignalEndpoint({
     operationTail=finished.catch(()=>{});
     return finished;
   }
+  function snapshotRecord(value){
+    // Never convert an invalid array into an apparently valid host binding.
+    if(!value||typeof value!=='object'||Array.isArray(value))return null;
+    return {...value};
+  }
   function publicBundle(){return schedule(()=>publicBundleOnce(),{maintenance:true});}
-  function acceptPeerBundle(bundle){
-    const snapshot=bundle&&typeof bundle==='object'?{...bundle}:bundle;
+  async function acceptPeerBundle(bundle){
+    const snapshot=snapshotRecord(bundle);
+    if(!snapshot)throw Error('UNTRUSTED_BUNDLE_IDENTITY');
     return schedule(()=>acceptPeerBundleOnce(snapshot),{maintenance:true});
   }
-  function sendProxyStatus(binding){
-    const snapshot=binding&&typeof binding==='object'?{...binding}:binding;
+  async function sendProxyStatus(binding){
+    const snapshot=snapshotRecord(binding);
     return schedule(()=>sendProxyStatusOnce(snapshot));
   }
-  function receiveProxyStatus(packet,options={}){
-    const snapshot=packet&&typeof packet==='object'?{...packet}:packet;
+  async function receiveProxyStatus(packet,options={}){
+    const snapshot=snapshotRecord(packet);
     const enqueueReply=options?.enqueueReply;
     return schedule(()=>receiveProxyStatusOnce(snapshot,{enqueueReply}));
   }
@@ -405,9 +411,9 @@ export async function createSignalEndpoint({
     checkpoint();
     return {ackAfterDurable:true,reply,retry};
   }
-  function readProxyStatus(packet,view){
-    const snapshot=packet&&typeof packet==='object'?{...packet}:packet;
-    const bound=view&&typeof view==='object'?{...view}:view;
+  async function readProxyStatus(packet,view){
+    const snapshot=snapshotRecord(packet);
+    const bound=snapshotRecord(view);
     return schedule(()=>readProxyStatusOnce(snapshot,bound));
   }
   async function readProxyStatusOnce(packet,view){
