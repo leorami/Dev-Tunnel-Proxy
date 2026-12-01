@@ -50,3 +50,62 @@ test('GREEN control: reciprocal Signal fingerprints and distinct Ed25519 transpo
   assert.equal(svc.isRecipientEnrolled({recipient:'calliope'}),true);
  }finally{s.close();}
 });
+
+function pairedFixture(s){
+ const r=openEnrollmentRegistry(s.enrollment),a=createTransportIdentity(),b=createTransportIdentity();
+ const tra='ab'.repeat(32),cal='cd'.repeat(32);
+ const row=(role,id,signal,peer)=>({version:1,role,deviceId:id.deviceId,revoked:false,
+   transportPublicKeySpki:id.transportPublicKeySpki,signalIdentitySha256:signal,peerSignalIdentitySha256:peer});
+ r.enroll(row('trajectory',a,tra,cal));r.enroll(row('calliope',b,cal,tra));
+ const svc=createLivePrivateSignalService({enrollmentDir:s.enrollment,mailbox:createPrivateSignalMailbox({directory:s.mailbox})});
+ return {r,a,b,tra,cal,row,svc};
+}
+function authenticate(svc,identity){
+ const {signDeviceProof}=require('../../utils/devproxy-v199-device-proof.cjs');
+ const crypto=require('node:crypto'),time=String(Date.now()),nonce=crypto.randomBytes(32).toString('hex');
+ const pathname='/devproxy/api/signal/private/inbox',body=Buffer.alloc(0);
+ const sig=signDeviceProof({privateKeyPkcs8:identity.transportPrivateKeyPkcs8,method:'GET',pathname,body,time,nonce,deviceId:identity.deviceId});
+ return svc.authenticateRequest({method:'GET',url:pathname,headers:{
+  'x-devproxy-device-id':identity.deviceId,'x-devproxy-device-time':time,'x-devproxy-device-nonce':nonce,'x-devproxy-device-sig':sig}},body);
+}
+test('structural role and device ID alone cannot substitute for a live authenticated proof',()=>{
+ const s=sandbox();try{
+  const {svc,a}=pairedFixture(s);
+  const forged=Object.freeze({role:'trajectory',deviceId:a.deviceId});
+  assert.equal(svc.resolveAuthenticatedSender(forged),null);
+  assert.equal(svc.authenticatedRecipient(forged),null);
+  const proof=authenticate(svc,a);
+  assert.ok(proof);
+  assert.equal(svc.resolveAuthenticatedSender(proof).sender,'trajectory');
+  assert.equal(svc.authenticatedRecipient(proof),'trajectory');
+ }finally{s.close();}
+});
+test('authenticated proof cannot cross changed reciprocal enrollment even when transport identity is reused',()=>{
+ const s=sandbox();try{
+  const {r,svc,a,b,row,tra,cal}=pairedFixture(s);
+  const proof=authenticate(svc,a);assert.ok(proof);
+  assert.equal(svc.authenticatedRecipient(proof),'trajectory');
+  r.revoke(a.deviceId);r.revoke(b.deviceId);
+  const next='ef'.repeat(32);
+  r.enroll(row('trajectory',a,next,cal));r.enroll(row('calliope',b,cal,next));
+  assert.equal(svc.resolveAuthenticatedSender(proof),null);
+  assert.equal(svc.authenticatedRecipient(proof),null);
+  const fresh=authenticate(svc,a);assert.ok(fresh);
+  assert.equal(svc.resolveAuthenticatedSender(fresh).senderSignalKeySha256,next);
+ }finally{s.close();}
+});
+test('pair authorization reads one coherent registry snapshot instead of assembling identities from separate reads',()=>{
+ const s=sandbox();try{
+  const {svc}=pairedFixture(s);
+  const file=path.join(s.enrollment,'enrollment.json'),identity=fs.statSync(file);
+  const original=fs.openSync;
+  let reads=0;
+  fs.openSync=function(target,...args){
+   if(target===file)reads++;
+   return original.call(fs,target,...args);
+  };
+  try{assert.equal(svc.isRecipientEnrolled({recipient:'calliope'}),true);}
+  finally{fs.openSync=original;}
+  assert.equal(reads,1,'one checked registry read for both reciprocal roles');
+ }finally{s.close();}
+});
