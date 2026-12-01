@@ -104,10 +104,10 @@ code{font-size:12px;overflow-wrap:anywhere;background:var(--ms-surface);padding:
       enabled.disabled=interval.disabled=!editable;
       save.disabled=!editable||!dirty||!isValid;
       reset.disabled=!editable;discard.disabled=!editable||!dirty;
-      read.hidden=!['unavailable','uncertain'].includes(phase);
-      read.textContent=phase==='uncertain'?'Check configuration':'Retry read';
-      form.setAttribute('aria-busy',String(phase==='saving'||phase==='loading'||phase==='checking'));
-      save.textContent=phase==='saving'?'Saving…':'Save changes';
+      read.hidden=!['unavailable','uncertain','check-unavailable'].includes(phase);
+      read.textContent=phase==='unavailable'?'Retry read':'Check configuration';
+      form.setAttribute('aria-busy',String(['saving','loading','checking','preflight'].includes(phase)));
+      save.textContent=phase==='saving'?'Saving…':phase==='preflight'?'Checking…':'Save changes';
       by('autoScanEnabledLabel').textContent=!baseline?'Unknown':enabled.checked?'On':'Off';
       by('autoScanReported').textContent=baseline?
         (baseline.enabled?'Enabled':'Disabled')+' · '+baseline.intervalSeconds+' s':'Unavailable';
@@ -117,6 +117,8 @@ code{font-size:12px;overflow-wrap:anywhere;background:var(--ms-surface);padding:
       let title,detail,tone='info';
       if(phase==='loading'){title='Reading configuration';detail='Waiting for the settings service.';}
       else if(phase==='unavailable'){title='Configuration unavailable';detail='No editable configuration was confirmed. Retry the read before making changes.';tone='error';}
+      else if(phase==='preflight'){title='Checking current configuration';detail='Checking for a known newer reported value before sending your changes.';}
+      else if(phase==='check-unavailable'){title='Configuration check unavailable';detail='Nothing was sent. Your draft is retained; check configuration before saving.';tone='error';}
       else if(phase==='saving'){title='Saving configuration';detail='Waiting for the settings service to confirm the requested values.';}
       else if(phase==='checking'){title='Checking configuration';detail='Reading the reported values without resending your changes.';}
       else if(phase==='uncertain'){title='Save outcome uncertain';detail='Your draft is retained. Check the reported configuration before trying to save again.';tone='warning';}
@@ -137,17 +139,19 @@ code{font-size:12px;overflow-wrap:anywhere;background:var(--ms-surface);padding:
       return {enabled:body.settings.enabled,intervalSeconds:body.settings.intervalSeconds};
     }
     async function load(reconcile=false){
-      if(reconcile?phase!=='uncertain':!['loading','unavailable'].includes(phase))return;
+      if(reconcile?!['uncertain','check-unavailable'].includes(phase):!['loading','unavailable'].includes(phase))return;
+      const priorPhase=phase,priorBaseline=baseline;
       const retained=reconcile?draft():null;
       phase=reconcile?'checking':'loading';notice='';render();
       try{
         baseline=await request('GET');
+        if(!same(priorBaseline,baseline))restartRequired=false;
         fill(retained||baseline);
         if(reconcile)notice=same(retained,baseline)?
-          'Reported values match your draft. The earlier save outcome and running state were not independently verified.':
+          (priorPhase==='uncertain'?'Reported values match your draft. The earlier save outcome and running state were not independently verified.':'Reported values already match your draft. No write was made.'):
           'Reported values differ from your retained draft. Review and save explicitly if you still want the change.';
         phase='ready';
-      }catch{phase=reconcile?'uncertain':'unavailable';}
+      }catch{phase=reconcile?priorPhase:'unavailable';}
       render();
     }
     async function submit(event){
@@ -155,7 +159,20 @@ code{font-size:12px;overflow-wrap:anywhere;background:var(--ms-surface);padding:
       if(!baseline||!['ready','saved'].includes(phase))return;
       const value=draft();
       if(!valid(value)||same(value,baseline))return;
-      phase='saving';notice='';render();
+      // Avoid overwriting a *known* newer baseline. This is a read-before-write
+      // guard, not atomic compare-and-set; the current server offers no CAS.
+      phase='preflight';notice='';render();
+      let current;
+      try{current=await request('GET');}
+      catch{phase='check-unavailable';render();return;}
+      if(!same(current,baseline)){
+        baseline=current;restartRequired=false;fill(value);phase='ready';
+        notice='Configuration changed since you began editing. '+(same(value,current)?
+          'Reported values already match your draft. No write was made.':
+          'Your draft is retained. Review the new reported values before saving again.');
+        render();return;
+      }
+      phase='saving';render();
       try{
         const confirmed=await request('POST',value);
         if(!same(confirmed,value))throw Error('SETTINGS_ECHO_MISMATCH');
@@ -170,7 +187,7 @@ code{font-size:12px;overflow-wrap:anywhere;background:var(--ms-surface);padding:
     enabled.addEventListener('change',changed);interval.addEventListener('input',changed);
     reset.addEventListener('click',()=>{if(!baseline||!['ready','saved'].includes(phase))return;fill(defaults);changed();});
     discard.addEventListener('click',()=>{if(!baseline||!['ready','saved'].includes(phase))return;fill(baseline);changed();});
-    read.addEventListener('click',()=>{void load(phase==='uncertain');});
+    read.addEventListener('click',()=>{void load(['uncertain','check-unavailable'].includes(phase));});
     const instance=Object.freeze({});mounted.set(host,instance);
     render();void load();return instance;
   }
