@@ -586,7 +586,7 @@
         *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
       }
     </style>
-    <link rel="stylesheet" href="/status/common.v225-6162b8b4977b.css" data-dtp-shared-style="v225" />
+    <link rel="stylesheet" href="/status/common.v230-a9047154c12d.css" data-dtp-shared-style="v230" />
     <style>
       /* Approved Applications experience: evidence-first, stable order, quiet cards. */
       body[data-page="status"] .container{max-width:1380px}
@@ -662,7 +662,7 @@
       }
     </style>
     <script src="/status/config.js"></script>
-    <script src="/status/common.v225-3364ca42136a.js"></script>
+    <script src="/status/common.v230-2aa6c827697f.js"></script>
   </head>
   <body data-page="status">
     <script>window.addEventListener('DOMContentLoaded', function(){ try{ window.DTP && DTP.attachHeader && DTP.attachHeader('status'); }catch{} try{ window.DTP && DTP.initTheme && DTP.initTheme(); }catch{} });</script>
@@ -771,9 +771,9 @@
                 <p class="card-subtitle">See what responded, what needs attention and the routes behind each application.</p>
               </div>
             </div>
-            <button type="button" class="icon-btn header-action" id="openRouteCreatorFromStatus" title="Create New Route">
+            <a class="icon-btn header-action" id="openRouteCreatorFromStatus" href="/dashboard/#create-route" title="Create New Route">
               <i data-lucide="plus-circle" stroke-width="2.5" style="width:20px;height:20px;" aria-hidden="true"></i><span>New route</span>
-            </button>
+            </a>
           </div>
 
           <div class="card hidden" id="conflictCard" data-dismissible="true">
@@ -933,14 +933,6 @@
       }
 
       // Bridge to open dashboard route creator modal from status page
-      function openDashboardRouteCreator(){
-        try{
-          window.open('/dashboard/#create-route', '_blank', 'noopener');
-        }catch(e){
-          logError('Failed to open route creator', e);
-        }
-      }
-
       function initTheme(){
         const stored = localStorage.getItem('dtpTheme');
         // Default to dark if nothing stored
@@ -3411,10 +3403,6 @@
             filterEl.value = ''; preferences.filter = ''; savePrefs(preferences); rebuildApps(); filterEl.focus();
           });
         }
-        if (openRouteCreator){
-          openRouteCreator.addEventListener('click', ()=> openDashboardRouteCreator());
-        }
-        
         // Reapply masonry on window resize
         window.addEventListener('resize', debounce(() => { applyMasonryLayout(); }, 300));
         if (selfCheckBtn){

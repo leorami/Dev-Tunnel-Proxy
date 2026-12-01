@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 HEADER_LIMIT_PX = 128
 NARROW_HEADER_LIMIT_PX = 144
 CONTROL_MIN_PX = 44
-NAV_LABELS = ("Status", "Health", "Reports", "Dashboard", "Create Route")
+NAV_LABELS = ("Applications", "Health", "Reports", "Routes & configuration")
 ICON_TOOLS = ("reloadConfigs", "viewToggle", "themeToggle")
 WIDTHS = (320, 360, 390, 430)
 
@@ -291,7 +291,7 @@ class SharedShellBrowser(unittest.TestCase):
     def test_dashboard_header_keeps_its_destinations(self):
         html = (ROOT / "dashboard" / "public" / "index.html").read_text(encoding="utf-8")
         header = html[html.index("<header>"):html.index("</header>")]
-        for label in ("Status", "Health", "Reports", "Dashboard"):
+        for label in NAV_LABELS:
             self.assertIn(label, header)
         self.assertIn('href="/status"', header)
         self.assertIn('href="/health"', header)
@@ -451,12 +451,20 @@ _FIT_JS = """({limit, min}) => {
     problems.push({kind: 'brand'});
   }
   const labels = [...header.querySelectorAll('nav a')].map((link) => link.textContent.trim());
-  if (labels.join('|') !== 'Status|Health|Reports|Dashboard|Create Route') {
+  if (labels.join('|') !== 'Applications|Health|Reports|Routes & configuration') {
     problems.push({kind: 'labels', labels});
   }
   const nav = header.querySelector('nav');
+  const navHidden = !!(nav && nav.hidden);
+  if (navHidden) {
+    const menu = header.querySelector('.workspace-menu');
+    const rect = menu ? menu.getBoundingClientRect() : {width: 0, height: 0, left: -1, right: 9999};
+    if (!menu || rect.width < min - 0.5 || rect.height < min - 0.5 || rect.left < -1 || rect.right > window.innerWidth + 1) {
+      problems.push({kind: 'menu', width: Math.round(rect.width || 0)});
+    }
+  }
   const navRect = nav.getBoundingClientRect();
-  for (const link of header.querySelectorAll('nav a')) {
+  for (const link of navHidden ? [] : header.querySelectorAll('nav a')) {
     const rect = link.getBoundingClientRect();
     if (rect.width < 8 || rect.left < -1 || rect.right > window.innerWidth + 1
       || rect.left < navRect.left - 1 || rect.right > navRect.right + 1

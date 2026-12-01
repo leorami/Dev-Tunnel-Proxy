@@ -73,12 +73,16 @@
       /* Header Styles */
       header {
         background: var(--headerBg);
-        backdrop-filter: saturate(160%) blur(8px);
         border-bottom: 1px solid var(--border);
         padding: 12px 20px;
-        position: sticky;
-        top: 0;
+        position: static;
+        top: auto;
         z-index: 100;
+      }
+      .workspace-menu { display: none; }
+      @media (max-width: 899px) {
+        .workspace-menu { display: inline-flex; min-width: 44px; min-height: 44px; align-items: center; justify-content: center; }
+        #workspace-nav[hidden] { display: none !important; }
       }
       
       .header-row {
@@ -643,16 +647,39 @@
           <span class="brand">Dev Tunnel Proxy</span>
         </h1>
         <div class="header-actions">
-          <a class="tab btn" href="/status">Status</a>
-          <a class="tab btn" href="/health">Health</a>
-          <a class="tab btn" href="/reports">Reports</a>
-          <a class="tab btn active" href="/dashboard/">Dashboard</a>
+          <button type="button" class="action btn workspace-menu" aria-controls="workspace-nav" aria-expanded="false">Menu</button>
+          <nav class="header-nav" id="workspace-nav" aria-label="Workspace">
+            <a class="tab btn" href="/status">Applications</a>
+            <a class="tab btn" href="/health">Health</a>
+            <a class="tab btn" href="/reports">Reports</a>
+            <a class="tab btn active" href="/dashboard/" aria-current="page">Routes & configuration</a>
+          </nav>
           <span class="divider" aria-hidden="true"></span>
           <button class="action btn" id="themeToggle" title="Toggle theme" aria-label="Toggle theme">Theme</button>
         </div>
       </div>
     </header>
-    
+    <script>
+      (function(){
+        var menu = document.querySelector('body > header .workspace-menu');
+        var nav = document.getElementById('workspace-nav');
+        if (!menu || !nav || !window.matchMedia) return;
+        var compact = window.matchMedia('(max-width: 899px)');
+        function apply(){
+          if (!compact.matches) { menu.hidden = true; nav.hidden = false; return; }
+          menu.hidden = false;
+          if (menu.getAttribute('aria-expanded') !== 'true') nav.hidden = true;
+        }
+        menu.addEventListener('click', function(){
+          var open = nav.hidden;
+          nav.hidden = !open;
+          menu.setAttribute('aria-expanded', open ? 'true' : 'false');
+        });
+        if (compact.addEventListener) compact.addEventListener('change', apply);
+        apply();
+      })();
+    </script>
+
     <div class="container">
       <div class="tools-grid">
         <!-- Route Creator (launch modal) -->
@@ -663,7 +690,7 @@
               <p style="margin:0;">Preview a base-path friendly config, optionally install it when you check Install now, and download the file.</p>
             </div>
             <div class="actions">
-              <button id="openRouteModal" class="primary">Open Route Creator</button>
+              <button id="openRouteModal" class="primary">New route</button>
             </div>
           </div>
         </div>

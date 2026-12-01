@@ -221,6 +221,8 @@ class WorkspaceExperience(unittest.TestCase):
             }"""
         )
         self.assertTrue(order)
+        self.assertFalse(page.locator("#reportCleanup").evaluate("el => el.open"))
+        page.locator("#reportCleanup summary").click()
         page.locator("#prune7").click()
         dialog = page.locator(".dialog-modal")
         dialog.wait_for(timeout=4000)

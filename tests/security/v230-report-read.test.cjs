@@ -83,7 +83,7 @@ test('reports/read is a bounded authenticated GET and not a public alias', () =>
   const readAt = api.indexOf("apiPath('reports/read')");
   assert.ok(listAt > 0);
   assert.ok(readAt > listAt);
-  const branch = api.slice(readAt, readAt + 1200);
+  const branch = api.slice(readAt, api.indexOf("apiPath('reports/prune')", readAt));
   assert.match(branch, /readReport\(/);
   assert.match(branch, /maxBytes/);
   assert.doesNotMatch(branch, /mkdirSync|unlinkSync|writeFileSync/);
