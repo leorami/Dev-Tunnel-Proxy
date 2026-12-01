@@ -11,34 +11,39 @@ const {verifyDeviceProof}=require('./devproxy-v199-device-proof.cjs');
 function createLivePrivateSignalService({enrollmentDir,mailbox,now=Date.now}){
   if(!mailbox)throw Error('LIVE_MAILBOX_REQUIRED');
   const registry=openEnrollmentRegistry(enrollmentDir);
+  const issuedProofs=new WeakMap();
   function authenticateRequest(req,rawBody){
+    const snapshot=registry.snapshot();
     const parsed=url.parse(req.url,true);
     const record=verifyDeviceProof({
       method:req.method,
       pathname:parsed.pathname||'',
       body:Buffer.isBuffer(rawBody)?rawBody:Buffer.alloc(0),
       headers:req.headers,
-      lookup:registry.lookup,
+      lookup:deviceId=>snapshot.devices.find(item=>item.deviceId===deviceId)||null,
       now,
       consumeNonce:registry.consumeNonce
     });
     if(!record)return null;
-    return Object.freeze({deviceId:record.deviceId,role:record.role});
+    const proof=Object.freeze({deviceId:record.deviceId,role:record.role});
+    issuedProofs.set(proof,snapshot.sha256);
+    return proof;
   }
   // The same two enrolled, mutually pinned devices are the only allowed
   // sender/recipient pair, in either direction. No caller-selected role.
   function otherRole(role){
     return role==='trajectory'?'calliope':role==='calliope'?'trajectory':null;
   }
-  function activeProof(proof){
-    if(!proof||!otherRole(proof.role))return null;
-    const record=registry.lookup(proof.deviceId);
+  function activeProof(proof,snapshot){
+    if(!proof||!issuedProofs.has(proof)||issuedProofs.get(proof)!==snapshot.sha256||!otherRole(proof.role))return null;
+    const record=snapshot.devices.find(item=>item.deviceId===proof.deviceId);
     return record&&!record.revoked&&record.role===proof.role?record:null;
   }
-  function enrolledPair(senderRole){
+  function enrolledPair(senderRole,snapshot=registry.snapshot()){
     const recipientRole=otherRole(senderRole);
     if(!recipientRole)return null;
-    const sender=registry.role(senderRole),recipient=registry.role(recipientRole);
+    const activeRole=role=>snapshot.devices.find(item=>item.role===role&&!item.revoked)||null;
+    const sender=activeRole(senderRole),recipient=activeRole(recipientRole);
     if(!sender||!recipient||
        sender.deviceId===recipient.deviceId||
        sender.signalIdentitySha256===recipient.signalIdentitySha256||
@@ -47,9 +52,10 @@ function createLivePrivateSignalService({enrollmentDir,mailbox,now=Date.now}){
     return {sender,recipient};
   }
   function resolveAuthenticatedSender(proof){
-    const record=activeProof(proof);
+    const snapshot=registry.snapshot();
+    const record=activeProof(proof,snapshot);
     if(!record)return null;
-    const pair=enrolledPair(record.role);
+    const pair=enrolledPair(record.role,snapshot);
     if(!pair||pair.sender.deviceId!==record.deviceId)return null;
     return {
       sender:pair.sender.role,project:'devproxy',recipient:pair.recipient.role,
@@ -58,9 +64,10 @@ function createLivePrivateSignalService({enrollmentDir,mailbox,now=Date.now}){
     };
   }
   function authenticatedRecipient(proof){
-    const record=activeProof(proof);
+    const snapshot=registry.snapshot();
+    const record=activeProof(proof,snapshot);
     if(!record)return null;
-    const pair=enrolledPair(otherRole(record.role));
+    const pair=enrolledPair(otherRole(record.role),snapshot);
     return pair&&pair.recipient.deviceId===record.deviceId?record.role:null;
   }
   function isRecipientEnrolled(principal){
