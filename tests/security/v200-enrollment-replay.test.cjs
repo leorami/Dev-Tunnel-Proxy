@@ -101,21 +101,22 @@ test('a transport identity cannot silently move between enrolled roles',()=>{
  }finally{s.close();}
 });
 function interleaveAfterRegistryRead(file,otherWrite,operation){
- const original=fs.readFileSync,identity=fs.statSync(file);
+ // Interleave after the complete checked descriptor read has closed, before
+ // the registry mutation can commit. This tests the same stale snapshot
+ // boundary regardless of the bounded reader's internal implementation.
+ const original=fs.closeSync,identity=fs.statSync(file);
  let fired=false;
- fs.readFileSync=function(target,...args){
-  const result=original.call(fs,target,...args);
-  if(!fired&&typeof target==='number'){
-   const observed=fs.fstatSync(target);
-   if(observed.dev===identity.dev&&observed.ino===identity.ino){
-    fired=true;
-    otherWrite();
-   }
+ fs.closeSync=function(fd){
+  const observed=!fired?fs.fstatSync(fd):null;
+  const result=original.call(fs,fd);
+  if(observed&&observed.dev===identity.dev&&observed.ino===identity.ino){
+   fired=true;
+   otherWrite();
   }
   return result;
  };
  try{return operation();}
- finally{fs.readFileSync=original;assert.equal(fired,true);}
+ finally{fs.closeSync=original;assert.equal(fired,true);}
 }
 test('stale enrollment cannot undo a revocation committed after its registry read',()=>{
  const s=sandbox();try{
