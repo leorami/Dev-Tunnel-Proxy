@@ -143,6 +143,7 @@
       "tests/security/recovery-image-tag-binding.test.mjs",
       "tests/security/release-decision-readonly.test.mjs",
       "tests/security/reports-list-contract.test.cjs",
+      "tests/security/v230-report-read.test.cjs",
       "tests/security/restore-route-precedence.test.mjs",
       "tests/security/security-release-integration.test.mjs",
       "tests/security/trusted-origin-compose-gate.test.mjs",
@@ -212,6 +213,7 @@
       "tests/visuals/test_v222_calliope_consent_browser.py",
       "tests/visuals/test_v223_application_cards_browser.py",
       "tests/visuals/test_v224_delivery_truth_browser.py",
+      "tests/visuals/test_v230_workspace_browser.py",
       "tests/visuals/test_verified_public_login_artifact.py"
     ],
     "blocked-capability": [
