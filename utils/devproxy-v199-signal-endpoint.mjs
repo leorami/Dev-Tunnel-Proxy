@@ -16,6 +16,8 @@ const THREAD=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,80}$/;
 const REQUEST_WINDOW_MS=60000;
 const RESULT_WINDOW_MS=120000;
 const BINDING_CAP=256;
+const BUNDLE_FIELDS=Object.freeze(['registrationId','deviceId','identityPublic','preId','prePublic',
+  'signedId','signedPublic','signedSig','kyberId','kyberPublic','kyberSig']);
 
 function sha256(bytes){
   return createHash('sha256').update(bytes).digest('hex');
@@ -184,6 +186,17 @@ export async function createSignalEndpoint({
   }
   async function publicBundleOnce(){
     requireActive();
+    // This pilot supports one enrolled generation, not implicit rotation of
+    // the fixed prekey IDs. Lost responses may retry the exact unused bundle.
+    if(state.publishedBundle){
+      if(!prekeys.has(71)||!signed.has(72)||!kyber.has(73)||kyberUsed.size!==0||sessions.size!==0)
+        throw Error('PREKEY_GENERATION_REQUIRES_ROTATION');
+      return {...state.publishedBundle};
+    }
+    // Older sealed stores may already have issued or consumed a generation.
+    // Its original public response is not recoverable from the old contract.
+    if(prekeys.size||signed.size||kyber.size||kyberUsed.size||sessions.size)
+      throw Error('PREKEY_GENERATION_REQUIRES_ROTATION');
     const ec=Signal.PrivateKey.generate();
     const signedKey=Signal.PrivateKey.generate();
     const pq=Signal.KEMKeyPair.generate();
@@ -192,8 +205,7 @@ export async function createSignalEndpoint({
     await stores.pre.savePreKey(71,Signal.PreKeyRecord.new(71,ec.getPublicKey(),ec));
     await stores.signed.saveSignedPreKey(72,Signal.SignedPreKeyRecord.new(72,now(),signedKey.getPublicKey(),signedKey,signedSig));
     await stores.kyber.saveKyberPreKey(73,Signal.KyberPreKeyRecord.new(73,now(),pq,pqSig));
-    checkpoint();
-    return {
+    const bundle={
       registrationId:role==='trajectory'?11:23,deviceId:1,
       identityPublic:Buffer.from(identitySecret.getPublicKey().serialize()).toString('hex'),
       preId:71,prePublic:Buffer.from(ec.getPublicKey().serialize()).toString('hex'),
@@ -202,6 +214,9 @@ export async function createSignalEndpoint({
       kyberId:73,kyberPublic:Buffer.from(pq.getPublicKey().serialize()).toString('hex'),
       kyberSig:Buffer.from(pqSig).toString('hex')
     };
+    state.publishedBundle=bundle;
+    checkpoint();
+    return {...bundle};
   }
   function pinPeer(identityHex){
     requireActive();
@@ -215,6 +230,17 @@ export async function createSignalEndpoint({
     requireActive();
     if(!pinned||Buffer.from(pinned.serialize()).toString('hex')!==bundle.identityPublic)
       throw Error('UNTRUSTED_BUNDLE_IDENTITY');
+    if(!exactKeys(bundle,BUNDLE_FIELDS))throw Error('INVALID_PEER_BUNDLE');
+    const fields=BUNDLE_FIELDS.map(name=>bundle[name]);
+    if(fields.some((value,i)=>['registrationId','deviceId','preId','signedId','kyberId'].includes(BUNDLE_FIELDS[i])?
+      !Number.isSafeInteger(value)||value<1||value>0xffffffff:
+      typeof value!=='string'||value.length<2||value.length>16384||value.length%2!==0||!/^[0-9a-f]+$/.test(value)))
+      throw Error('INVALID_PEER_BUNDLE');
+    const digest=sha256(Buffer.from(JSON.stringify(fields)));
+    if(state.acceptedBundleDigest||sessions.size){
+      if(state.acceptedBundleDigest===digest&&sessions.size===1&&sessions.has(peer))return;
+      throw Error('PEER_BUNDLE_ROTATION_REQUIRED');
+    }
     const built=Signal.PreKeyBundle.new(
       bundle.registrationId,bundle.deviceId,bundle.preId,
       Signal.PublicKey.deserialize(Buffer.from(bundle.prePublic,'hex')),bundle.signedId,
@@ -223,6 +249,7 @@ export async function createSignalEndpoint({
       Signal.KEMPublicKey.deserialize(Buffer.from(bundle.kyberPublic,'hex')),Buffer.from(bundle.kyberSig,'hex')
     );
     await Signal.processPreKeyBundle(built,Signal.ProtocolAddress.new(peer,1),me,stores.session,stores.identity);
+    state.acceptedBundleDigest=digest;
     checkpoint();
   }
   async function encryptJson(payload){
