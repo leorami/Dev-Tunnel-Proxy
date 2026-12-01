@@ -1,5 +1,11 @@
 name: V230 workspace synthetic originals
 on:
+  pull_request:
+    paths:
+      - '.github/workflows/devproxy-v230-workspace-pixels.yml'
+      - 'scripts/visuals/capture_v230_workspace.py'
+      - 'status/**'
+      - 'dashboard/public/index.html'
   workflow_dispatch:
 permissions:
   contents: read
