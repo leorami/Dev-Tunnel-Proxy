@@ -365,3 +365,60 @@ test('queued send snapshots host intent at invocation rather than reading a late
     assert.equal((await room.trajectory.readProxyStatus(result.reply,{...room.fields,requestNonce:sent.nonce})).threadId,room.fields.threadId);
   }finally{rmSync(room.home,{recursive:true,force:true});}
 });
+
+test('a published prekey bundle survives repeat reads and restart without replacing its key material',async()=>{
+  const home=dir();
+  try{
+    const store=join(home,'calliope.store');
+    const first=await open('calliope',store,health,()=>1700000000000);
+    const bundle=await first.publicBundle();
+    const sealed=readFileSync(store);
+    assert.deepEqual(await first.publicBundle(),bundle);
+    assert.deepEqual(readFileSync(store),sealed);
+    const restarted=await open('calliope',store,health,()=>1700000000000);
+    assert.deepEqual(await restarted.publicBundle(),bundle);
+    assert.deepEqual(readFileSync(store),sealed);
+  }finally{rmSync(home,{recursive:true,force:true});}
+});
+test('the pilot refuses silent prekey rotation after a published generation is consumed',async()=>{
+  const room=await pair();
+  try{
+    const sent=await room.trajectory.sendProxyStatus(room.fields);
+    await room.calliope.receiveProxyStatus(sent.packet,sink());
+    const before=readFileSync(room.calliopeStore);
+    await assert.rejects(()=>room.calliope.publicBundle(),/PREKEY_GENERATION_REQUIRES_ROTATION/);
+    assert.deepEqual(readFileSync(room.calliopeStore),before);
+    const reopened=await open('calliope',room.calliopeStore,health,()=>room.clock());
+    await assert.rejects(()=>reopened.publicBundle(),/PREKEY_GENERATION_REQUIRES_ROTATION/);
+    assert.deepEqual(readFileSync(room.calliopeStore),before);
+    const next=await room.trajectory.sendProxyStatus(room.fields);
+    const response=await reopened.receiveProxyStatus(next.packet,sink());
+    assert.equal((await room.trajectory.readProxyStatus(response.reply,{...room.fields,requestNonce:next.nonce})).requestNonce,next.nonce);
+  }finally{rmSync(room.home,{recursive:true,force:true});}
+});
+test('an established sender never reinitializes its ratchet from a repeated or changed peer bundle',async()=>{
+  const home=dir();
+  try{
+    const now=()=>1700000000000;
+    const trajectoryStore=join(home,'trajectory.store');
+    const calliopeStore=join(home,'calliope.store');
+    const trajectory=await open('trajectory',trajectoryStore,undefined,now);
+    const calliope=await open('calliope',calliopeStore,health,now);
+    trajectory.pinPeer(calliope.identityPublicHex());
+    calliope.pinPeer(trajectory.identityPublicHex());
+    const bundle=await calliope.publicBundle();
+    await trajectory.acceptPeerBundle(bundle);
+    const before=readFileSync(trajectoryStore);
+    await trajectory.acceptPeerBundle({...bundle});
+    assert.deepEqual(readFileSync(trajectoryStore),before);
+    const reopened=await open('trajectory',trajectoryStore,undefined,now);
+    await reopened.acceptPeerBundle(bundle);
+    assert.deepEqual(readFileSync(trajectoryStore),before);
+    await assert.rejects(()=>reopened.acceptPeerBundle({...bundle,preId:bundle.preId+1}),/PEER_BUNDLE_ROTATION_REQUIRED/);
+    assert.deepEqual(readFileSync(trajectoryStore),before);
+    const fields={origin:'host',ownerSessionSha256:session,threadId:'bundle-retry',recipientSignalKeySha256:await calliope.identitySha256()};
+    const sent=await reopened.sendProxyStatus(fields);
+    const response=await calliope.receiveProxyStatus(sent.packet,sink());
+    assert.equal((await reopened.readProxyStatus(response.reply,{...fields,requestNonce:sent.nonce})).requestNonce,sent.nonce);
+  }finally{rmSync(home,{recursive:true,force:true});}
+});
