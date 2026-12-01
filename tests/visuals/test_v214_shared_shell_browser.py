@@ -86,6 +86,24 @@ class SharedShellBrowser(unittest.TestCase):
         self.assertEqual(self.session.non_get(), [])
         self.assertEqual(self.session.external(), [])
 
+    def test_mac_notification_health_probe_stays_local_and_reports_the_bridge_down(self):
+        page = self.session.open(PAGES["status"], 1365, 900, "light")
+        self._wait_status(page)
+        page.wait_for_timeout(600)
+        probes = [item for item in self.session.traffic if item.get("outcome") == "local-notification-probe"]
+        platform = page.evaluate("() => navigator.platform")
+        if "MAC" in platform.upper():
+            self.assertGreaterEqual(len(probes), 1, self.session.traffic)
+            self.assertTrue(all(item["path"] == "/health" and item["method"] == "GET" for item in probes))
+            page.wait_for_function(
+                "() => (document.querySelector('#notificationsServiceText')?.textContent || '').toLowerCase().includes('not running')",
+                timeout=8000,
+            )
+        else:
+            self.assertEqual(probes, [])
+        self.assertEqual(self.session.external(), [])
+        self.assertEqual(self.session.non_get(), [])
+
     def test_health_refresh_rereads_the_endpoint_and_the_report_once(self):
         page = self.session.open(PAGES["health"], 390, 844, "dark")
         self._wait_health(page)

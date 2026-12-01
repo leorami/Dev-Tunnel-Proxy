@@ -2,8 +2,9 @@
 
 // Builds a non-running release manifest and, when asked, a private stage.
 // It does not start Docker, write the active /app bind, or install into a
-// git checkout. Static replacement stays on scripts/v216-frontend-install.cjs,
-// whose temporary-directory guard is unchanged.
+// git checkout. The V232 workspace installer is scripts/v231-workspace-install.cjs.
+// The historical three-document helper remains scripts/v216-frontend-install.cjs
+// and is not the current installer. Its temporary-directory guard is unchanged.
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -18,7 +19,6 @@ const ENTRYPOINTS = Object.freeze([
   'utils/notificationsAPI.js',
   'utils/proxyConfigAPI.js',
 ]);
-const DOCUMENTS = Object.freeze(['health.html', 'reports.html', 'status.html']);
 // Keep aligned with the fixed runtime reader's eight-document allowlist.
 const REVIEWED_DOCS = Object.freeze([
   'README.md', 'docs/ARCHITECTURE.md', 'docs/API.md', 'docs/CALLIOPE_ASSISTANT.md',
@@ -30,13 +30,21 @@ const ORDER = Object.freeze([
   'stage-api-closure',
   'replace-existing-hardened-api',
   'verify-existing-api-through-canonical-proxy',
-  'switch-three-documents',
+  'switch-workspace-documents',
 ]);
 const INVERSE = Object.freeze([
-  'restore-three-document-preimages',
+  'restore-workspace-preimages',
   'restore-api-closure-preimage',
+  'retain-previous-open-tab-assets',
   'retain-new-hashed-assets-for-open-tabs',
 ]);
+const LEGACY_V216 = Object.freeze({
+  id: 'legacy-v216-three-document',
+  documents: ['health.html', 'reports.html', 'status.html'],
+  installer: 'scripts/v216-frontend-install.cjs',
+  advertisedAsCurrentInstaller: false,
+});
+const ASSET_REF = /\/status\/((?:common|monitoring-settings)\.v[0-9]+-[0-9a-f]{12}\.(?:css|js))/g;
 
 function sha256(bytes) {
   return crypto.createHash('sha256').update(bytes).digest('hex');
@@ -150,32 +158,65 @@ const WORKSPACE_SOURCES = Object.freeze([
   ['dashboard/public/index.html', 'dashboard', 'index.html'],
 ]);
 
-function workspaceDestinations(root, commit) {
-  const listed = git(root, ['ls-files', 'status', 'dashboard/public']).split('\n').filter(Boolean);
-  const names = new Set();
-  for (const rel of listed) {
-    if (/^status\/(?:common|monitoring-settings)\.v[0-9]+-[0-9a-f]{12}\.(?:css|js)$/.test(rel) || rel === 'status/monitoring-settings.js') {
-      names.add(rel);
+function referencedAssets(root, commit) {
+  const found = [];
+  const seen = new Set();
+  for (const [source] of WORKSPACE_SOURCES) {
+    const html = trackedBytes(root, commit, source).toString('utf8');
+    for (const match of html.matchAll(ASSET_REF)) {
+      const rel = `status/${match[1]}`;
+      if (seen.has(rel)) continue;
+      seen.add(rel);
+      found.push(rel);
     }
   }
-  const documents = WORKSPACE_SOURCES.map(([source, rootName, dest]) => ({
-    path: source, root: rootName, dest, sha256: sha256(trackedBytes(root, commit, source)),
-  }));
-  const assets = [...names].sort().map((source) => ({
-    path: source,
-    root: 'status',
-    dest: source.slice('status/'.length),
-    sha256: sha256(trackedBytes(root, commit, source)),
-  }));
-  return [...documents, ...assets];
+  return found.sort();
 }
 
-function staticAssets(root,commit) {
-  const health = trackedBytes(root,commit,'status/health.html').toString('utf8');
-  const cssName = health.match(/\/status\/(common\.v230-[0-9a-f]{12}\.css)/)[1];
-  const jsName = health.match(/\/status\/(common\.v230-[0-9a-f]{12}\.js)/)[1];
+function retainedOpenTabAssets(root) {
+  return git(root, ['ls-files', '--', 'status']).split('\n').filter((rel) => (
+    /^status\/(?:common|monitoring-settings)\.v[0-9]+-[0-9a-f]{12}\.(?:css|js)$/.test(rel)
+  )).sort();
+}
+
+function workspaceDestinations(root, commit) {
+  const documents = WORKSPACE_SOURCES.map(([source, rootName, dest]) => ({
+    path: source,
+    root: rootName,
+    dest,
+    sha256: sha256(trackedBytes(root, commit, source)),
+    immutable: false,
+  }));
+  const referenced = new Set(referencedAssets(root, commit));
+  const assets = [...referenced, ...retainedOpenTabAssets(root).filter((source) => !referenced.has(source))]
+    .sort()
+    .map((source) => ({
+      path: source,
+      root: 'status',
+      dest: source.slice('status/'.length),
+      sha256: sha256(trackedBytes(root, commit, source)),
+      immutable: true,
+      referenced: referenced.has(source),
+    }));
+  const component = 'status/monitoring-settings.js';
+  const extra = git(root, ['ls-files', '--', component]) === component
+    ? [{
+      path: component,
+      root: 'status',
+      dest: 'monitoring-settings.js',
+      sha256: sha256(trackedBytes(root, commit, component)),
+      immutable: false,
+    }]
+    : [];
+  return [...documents, ...assets, ...extra];
+}
+
+function staticAssets(root, commit) {
   const destinations = workspaceDestinations(root, commit);
-  return { cssName, jsName, files: destinations };
+  const css = destinations.find((file) => file.referenced && /^common\.v[0-9]+-[0-9a-f]{12}\.css$/.test(file.dest));
+  const js = destinations.find((file) => file.referenced && /^common\.v[0-9]+-[0-9a-f]{12}\.js$/.test(file.dest));
+  if (!css || !js) throw new Error('referenced shared assets missing');
+  return { cssName: css.dest, jsName: js.dest, files: destinations };
 }
 
 function buildManifest(root) {
@@ -197,10 +238,17 @@ function buildManifest(root) {
     closure: files,
     reviewedDocs,
     staticAssets: assets,
-    workspace: { destinations: assets.files },
+    workspace: {
+      destinations: assets.files,
+      documentIdentities: WORKSPACE_SOURCES.map(([source]) => source),
+      roots: ['status', 'dashboard'],
+      generation: sha256(Buffer.from(JSON.stringify(assets.files.map((file) => [file.path, file.sha256])))),
+      sourceCommit: commit,
+    },
     service: identity,
-    installer: 'scripts/v216-frontend-install.cjs',
+    installer: 'scripts/v231-workspace-install.cjs',
     installerGuard: 'temporary-directory-and-not-a-git-checkout',
+    legacy: LEGACY_V216,
     order: ORDER.slice(),
     inverse: INVERSE.slice(),
     preimage: { documents: null, apiClosure: null, observed: false },
@@ -249,10 +297,6 @@ function stagePackage(root, target) {
     if (sha256(bytes) !== file.sha256) throw new Error(`drift:${file.path}`);
     fs.writeFileSync(out, bytes, { mode: 0o600, flag: 'wx' });
   }
-  for (const name of [manifest.staticAssets.cssName, manifest.staticAssets.jsName, ...DOCUMENTS]) {
-    const bytes = trackedBytes(root,manifest.sourceCommit,'status/'+name);
-    fs.writeFileSync(path.join(dest, 'static', name), bytes, { mode: 0o600, flag: 'wx' });
-  }
   for (const file of manifest.workspace.destinations) {
     const bytes = trackedBytes(root,manifest.sourceCommit,file.path);
     if (sha256(bytes) !== file.sha256) throw new Error(`drift:${file.path}`);
@@ -262,11 +306,15 @@ function stagePackage(root, target) {
   }
   const inverse = {
     order: INVERSE.slice(),
-    documents: DOCUMENTS.slice(),
+    documents: manifest.workspace.documentIdentities.slice(),
+    legacy: LEGACY_V216,
+    generation: manifest.workspace.generation,
+    sourceCommit: manifest.sourceCommit,
     workspace: manifest.workspace.destinations.map((file) => ({
-      source: file.path, root: file.root, dest: file.dest, sha256: file.sha256,
+      source: file.path, root: file.root, dest: file.dest, sha256: file.sha256, immutable: file.immutable === true,
     })),
-    assetsRetainedForOpenTabs: [manifest.staticAssets.cssName, manifest.staticAssets.jsName],
+    assetsRetainedForOpenTabs: manifest.workspace.destinations.filter((file) => file.immutable).map((file) => file.dest),
+    retainPreviousOpenTabAssets: true,
     apiClosure: manifest.closure.map((file) => file.path),
     reviewedDocs: manifest.reviewedDocs.map(file=>file.path),
     preimageObserved:false,

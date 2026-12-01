@@ -60,7 +60,19 @@ test('staging keeps status and dashboard index files apart and maps the inverse 
     assert.notDeepEqual(statusIndex, dashboardIndex);
     assert.equal(sha256(statusIndex), staged.manifest.staticAssets.files.find((file) => file.path === 'status/index.html').sha256);
     assert.equal(sha256(dashboardIndex), staged.manifest.staticAssets.files.find((file) => file.path === 'dashboard/public/index.html').sha256);
-    assert.equal(staged.inverse.documents.length, 3);
+    assert.deepEqual(staged.inverse.documents, [
+      'status/index.html',
+      'status/login.html',
+      'status/status.html',
+      'status/health.html',
+      'status/reports.html',
+      'dashboard/public/index.html',
+    ]);
+    assert.equal(staged.inverse.legacy.id, 'legacy-v216-three-document');
+    assert.equal(staged.inverse.legacy.advertisedAsCurrentInstaller, false);
+    assert.equal(staged.manifest.order.includes('switch-three-documents'), false);
+    assert.equal(fs.existsSync(path.join(stage, 'static', 'health.html')), false);
+    assert.equal(staged.inverse.generation, staged.manifest.workspace.generation);
     assert.equal(staged.inverse.workspace.length, staged.manifest.workspace.destinations.length);
     for (const row of staged.inverse.workspace) {
       assert.equal(row.root === 'status' || row.root === 'dashboard', true);
@@ -215,6 +227,83 @@ test('V232 rollback refuses a newer destination instead of overwriting unrelated
   fs.writeFileSync(old,'newer owner work');
   assert.throws(()=>rollbackWorkspace(docroot,custodyDir),/drift|identity|changed|preimage/);
   assert.equal(fs.readFileSync(old,'utf8'),'newer owner work');
+});
+
+test('V232 rejects a hardlink destination before any write', (t) => {
+  const { docroot, custodyDir, old, row } = releaseFixture(t);
+  const { installWorkspace } = installer();
+  fs.linkSync(old, path.join(docroot, 'status', 'health-alias.html'));
+  assert.throws(() => installWorkspace({
+    docroot, custodyDir, destinations: [row('status', 'health.html', 'new')],
+  }), /hardlink/);
+  assert.equal(fs.readFileSync(old, 'utf8'), 'original');
+  assert.equal(fs.readFileSync(path.join(docroot, 'status', 'health-alias.html'), 'utf8'), 'original');
+});
+
+test('V232 rollback rejects a stale generation without writing', (t) => {
+  const { docroot, custodyDir, old, row } = releaseFixture(t);
+  const { installWorkspace, rollbackWorkspace } = installer();
+  installWorkspace({ docroot, custodyDir, destinations: [row('status', 'health.html', 'new')] });
+  const journal = path.join(custodyDir, 'journal.json');
+  const parsed = JSON.parse(fs.readFileSync(journal, 'utf8'));
+  parsed.generation = 'a'.repeat(64);
+  fs.writeFileSync(journal, JSON.stringify(parsed));
+  assert.throws(() => rollbackWorkspace(docroot, custodyDir), /stale|journal/);
+  assert.equal(fs.readFileSync(old, 'utf8'), 'new');
+});
+
+test('V232 recovers a killed install of all six documents and keeps the new immutable asset', (t) => {
+  const { base, docroot, custodyDir } = releaseFixture(t);
+  const { sha256: hash } = require('../../scripts/v224-release-package.cjs');
+  const names = [
+    ['status', 'index.html'],
+    ['status', 'login.html'],
+    ['status', 'status.html'],
+    ['status', 'health.html'],
+    ['status', 'reports.html'],
+    ['dashboard', 'index.html'],
+  ];
+  for (const [root, dest] of names) {
+    fs.writeFileSync(path.join(docroot, root, dest), `original:${root}/${dest}`);
+  }
+  const assetBody = Buffer.from('synthetic asset');
+  const asset = `monitoring-settings.v232-${hash(assetBody).slice(0, 12)}.js`;
+  const destinations = [
+    ...names.map(([root, dest]) => ({
+      root,
+      dest,
+      sha256: hash(Buffer.from(`next:${root}/${dest}`)),
+      bytesBase64: Buffer.from(`next:${root}/${dest}`).toString('base64'),
+    })),
+    { root: 'status', dest: asset, sha256: hash(assetBody), bytesBase64: assetBody.toString('base64') },
+  ];
+  const spec = path.join(base, 'spec.json');
+  fs.writeFileSync(spec, JSON.stringify({ docroot, custodyDir, destinations }));
+  const script = path.join(ROOT, 'scripts/v231-workspace-install.cjs');
+  const killed = spawnSync(process.execPath, [script, 'install', spec], {
+    env: { ...process.env, V231_KILL_AT: 'renamed:2' },
+  });
+  assert.equal(killed.status, null);
+  assert.equal(killed.signal, 'SIGKILL');
+  assert.equal(fs.readFileSync(path.join(docroot, 'status', 'index.html'), 'utf8'), 'next:status/index.html');
+  const { recoverWorkspace } = installer();
+  recoverWorkspace(docroot, custodyDir);
+  for (const [root, dest] of names) {
+    assert.equal(fs.readFileSync(path.join(docroot, root, dest), 'utf8'), `original:${root}/${dest}`);
+  }
+  assert.equal(fs.existsSync(path.join(docroot, 'status', asset)), false);
+
+  const again = spawnSync(process.execPath, [script, 'install', spec], {
+    env: { ...process.env, V231_KILL_AT: 'journaled:6' },
+  });
+  assert.equal(again.status, null);
+  assert.equal(again.signal, 'SIGKILL');
+  assert.deepEqual(fs.readFileSync(path.join(docroot, 'status', asset)), assetBody);
+  recoverWorkspace(docroot, custodyDir);
+  for (const [root, dest] of names) {
+    assert.equal(fs.readFileSync(path.join(docroot, root, dest), 'utf8'), `original:${root}/${dest}`);
+  }
+  assert.deepEqual(fs.readFileSync(path.join(docroot, 'status', asset)), assetBody);
 });
 
 test('V232 inverse retains a newly introduced content-addressed asset for open tabs',t=>{
