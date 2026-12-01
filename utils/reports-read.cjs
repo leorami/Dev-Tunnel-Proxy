@@ -21,7 +21,13 @@ function deny(error) {
 }
 
 function sameIdentity(left, right) {
-  return !!left && !!right && left.dev === right.dev && left.ino === right.ino && left.isFile();
+  return !!left && !!right
+    && left.dev === right.dev
+    && left.ino === right.ino
+    && left.size === right.size
+    && left.mtimeMs === right.mtimeMs
+    && left.ctimeMs === right.ctimeMs
+    && left.isFile();
 }
 
 function readReport({ reportsDir, name, maxBytes }) {

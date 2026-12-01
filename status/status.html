@@ -623,6 +623,7 @@
         body[data-page="status"] #conflictCard .card-header-row{flex-wrap:nowrap}
         body[data-page="status"] #conflictCard .header-actions .btn{padding:8px 10px}
         body[data-page="status"] .overviewCard{margin-bottom:8px;padding:8px 12px}
+        body[data-page="status"] #workspaceMeta{display:none}
         body[data-page="status"] #applicationEvidence{margin:6px 0}
       }
       body[data-page="status"] .app-secondary-controls{margin:0}
@@ -640,7 +641,7 @@
       :root[data-theme="light"] body[data-page="status"] #appsCard{--warn:#8b4b08;--err:#b42332}
       :root:not([data-theme="light"]) body[data-page="status"] #appsCard{--warn:#f6bf67;--err:#f8a5ad}
       @media(max-width:480px){
-        body[data-page="status"] .overviewCard{padding:10px 12px;margin-bottom:16px}
+        body[data-page="status"] .overviewCard{padding:8px 12px;margin-bottom:8px}
         body[data-page="status"] #conflictCard{padding:10px 12px}
         body[data-page="status"] #conflicts{grid-template-columns:minmax(0,1fr)}
         body[data-page="status"] #appsCard > .card-header-row{margin-bottom:12px}
@@ -728,9 +729,10 @@
               </div>
             </div>
           </div>
+          <div class="summaryChips" id="summaryChips"></div>
           <details id="workspaceMeta">
             <summary>Workspace details</summary>
-            <div class="summaryChips" id="summaryChips"></div>
+            <div class="summaryChips" id="workspaceScanMeta"></div>
           </details>
         </div>
         
@@ -3244,8 +3246,8 @@
         globalNgrokUrl = ngrokTxt;
         
         // Build overview chips row with bold labels (DOM text nodes; no HTML interpolation)
-        const summaryWrap = document.getElementById('summaryChips');
-        summaryWrap.textContent = '';
+        const summaryWrap = document.getElementById('workspaceScanMeta');
+        if (summaryWrap) summaryWrap.textContent = '';
         const reportTime = typeof routes.generatedAt === 'string' ? Date.parse(routes.generatedAt) : NaN;
         const generatedTime = Number.isFinite(reportTime) && reportTime <= Date.now()
           ? formatExplicitUtc(new Date(reportTime)) : 'Unknown';

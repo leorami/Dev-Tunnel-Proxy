@@ -37,11 +37,16 @@ test('the workspace package lists distinct serving paths and every referenced im
     .map((match) => `status/${match[1]}`);
   assert.ok(referenced.length >= 2);
   for (const rel of new Set(referenced)) assert.equal(paths.includes(rel), true, rel);
-  const changed = spawnSync('git', ['diff', '--name-only', 'fcf7b88e6dc55fa79d9dfb50b7d9c154a20c9a8b', 'HEAD', '--', 'status', 'dashboard/public'], {
-    cwd: ROOT, encoding: 'utf8',
-  });
+  const baseline = 'fcf7b88e6dc55fa79d9dfb50b7d9c154a20c9a8b';
+  const hasBaseline = spawnSync('git', ['cat-file', '-e', `${baseline}^{commit}`], { cwd: ROOT }).status === 0;
+  const changed = hasBaseline
+    ? spawnSync('git', ['diff', '--name-only', baseline, 'HEAD', '--', 'status', 'dashboard/public'], { cwd: ROOT, encoding: 'utf8' })
+    : spawnSync('git', ['ls-files', '--', 'status', 'dashboard/public'], { cwd: ROOT, encoding: 'utf8' });
   assert.equal(changed.status, 0);
-  for (const rel of changed.stdout.split('\n').filter((name) => /\.(html|css|js)$/.test(name))) {
+  const product = hasBaseline
+    ? /\.(html|css|js)$/
+    : /^(?:status\/(?:index|login|status|health|reports)\.html|dashboard\/public\/index\.html|status\/(?:common|monitoring-settings)\.v[0-9]+-[0-9a-f]{12}\.(?:css|js))$/;
+  for (const rel of changed.stdout.split('\n').filter((name) => product.test(name))) {
     assert.equal(paths.includes(rel) || paths.includes(rel.replace(/^dashboard\/public\//, 'dashboard/')), true, rel);
   }
 });
