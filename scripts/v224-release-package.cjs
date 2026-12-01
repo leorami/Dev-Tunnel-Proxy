@@ -173,6 +173,12 @@ function referencedAssets(root, commit) {
   return found.sort();
 }
 
+function retainedOpenTabAssets(root) {
+  return git(root, ['ls-files', '--', 'status']).split('\n').filter((rel) => (
+    /^status\/(?:common|monitoring-settings)\.v[0-9]+-[0-9a-f]{12}\.(?:css|js)$/.test(rel)
+  )).sort();
+}
+
 function workspaceDestinations(root, commit) {
   const documents = WORKSPACE_SOURCES.map(([source, rootName, dest]) => ({
     path: source,
@@ -181,13 +187,17 @@ function workspaceDestinations(root, commit) {
     sha256: sha256(trackedBytes(root, commit, source)),
     immutable: false,
   }));
-  const assets = referencedAssets(root, commit).map((source) => ({
-    path: source,
-    root: 'status',
-    dest: source.slice('status/'.length),
-    sha256: sha256(trackedBytes(root, commit, source)),
-    immutable: true,
-  }));
+  const referenced = new Set(referencedAssets(root, commit));
+  const assets = [...referenced, ...retainedOpenTabAssets(root).filter((source) => !referenced.has(source))]
+    .sort()
+    .map((source) => ({
+      path: source,
+      root: 'status',
+      dest: source.slice('status/'.length),
+      sha256: sha256(trackedBytes(root, commit, source)),
+      immutable: true,
+      referenced: referenced.has(source),
+    }));
   const component = 'status/monitoring-settings.js';
   const extra = git(root, ['ls-files', '--', component]) === component
     ? [{
@@ -203,8 +213,8 @@ function workspaceDestinations(root, commit) {
 
 function staticAssets(root, commit) {
   const destinations = workspaceDestinations(root, commit);
-  const css = destinations.find((file) => /^common\.v[0-9]+-[0-9a-f]{12}\.css$/.test(file.dest));
-  const js = destinations.find((file) => /^common\.v[0-9]+-[0-9a-f]{12}\.js$/.test(file.dest));
+  const css = destinations.find((file) => file.referenced && /^common\.v[0-9]+-[0-9a-f]{12}\.css$/.test(file.dest));
+  const js = destinations.find((file) => file.referenced && /^common\.v[0-9]+-[0-9a-f]{12}\.js$/.test(file.dest));
   if (!css || !js) throw new Error('referenced shared assets missing');
   return { cssName: css.dest, jsName: js.dest, files: destinations };
 }
