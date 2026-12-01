@@ -49,8 +49,12 @@ test('staging refuses a git checkout and the active bind, and writes a private i
   try {
     const staged = stagePackage(ROOT, stage);
     assert.equal(fs.existsSync(path.join(stage, 'api-source', 'utils', 'calliope-route-report-grounding.cjs')), true);
-    assert.equal(fs.existsSync(path.join(stage, 'static', staged.manifest.staticAssets.jsName)), true);
-    assert.deepEqual(staged.inverse.order[0], 'restore-three-document-preimages');
+    assert.equal(fs.existsSync(path.join(stage, 'static', 'status', staged.manifest.staticAssets.jsName)), true);
+    assert.equal(fs.existsSync(path.join(stage, 'static', staged.manifest.staticAssets.jsName)), false);
+    assert.deepEqual(staged.inverse.order[0], 'restore-workspace-preimages');
+    assert.equal(staged.manifest.legacy.id, 'legacy-v216-three-document');
+    assert.equal(staged.manifest.legacy.advertisedAsCurrentInstaller, false);
+    assert.equal(staged.manifest.installer, 'scripts/v231-workspace-install.cjs');
     const written = JSON.parse(fs.readFileSync(path.join(stage, 'manifest.json'), 'utf8'));
     assert.equal(written.digest, staged.manifest.digest);
     const changed = path.join(stage, 'api-source', 'utils', 'status-application-projection.cjs');
@@ -67,9 +71,11 @@ test('manifest is non-authorizing and switches the API before its dependent docu
   assert.equal(manifest.service.productionChangeAuthorized, false);
   assert.equal(manifest.service.deployed, false);
   assert.equal(manifest.service.identityBasis, 'synthetic-hardened-shape-only');
-  assert.ok(manifest.order.indexOf('replace-existing-hardened-api') < manifest.order.indexOf('switch-three-documents'));
+  assert.ok(manifest.order.indexOf('replace-existing-hardened-api') < manifest.order.indexOf('switch-workspace-documents'));
   assert.ok(manifest.order.includes('verify-existing-api-through-canonical-proxy'));
-  assert.ok(manifest.order.indexOf('verify-existing-api-through-canonical-proxy') < manifest.order.indexOf('switch-three-documents'));
+  assert.ok(manifest.order.indexOf('verify-existing-api-through-canonical-proxy') < manifest.order.indexOf('switch-workspace-documents'));
+  assert.equal(manifest.order.includes('switch-three-documents'), false);
+  assert.equal(manifest.legacy.advertisedAsCurrentInstaller, false);
   assert.equal(manifest.preimage.observed, false);
 });
 

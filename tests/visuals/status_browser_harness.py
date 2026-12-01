@@ -226,6 +226,17 @@ class StatusBrowser:
             and not parsed.username
             and not parsed.password
         )
+        if (
+            parsed.scheme == "http"
+            and parsed.hostname == "127.0.0.1"
+            and parsed.port == 17888
+            and (parsed.path or "/") == "/health"
+            and request.method == "GET"
+        ):
+            record["outcome"] = "local-notification-probe"
+            self.traffic.append(record)
+            route.abort()
+            return
         if not fixture or request.method not in ("GET", "HEAD"):
             if fixture and request.method not in ("GET", "HEAD"):
                 record["outcome"] = "deny-fixture"

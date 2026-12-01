@@ -74,11 +74,27 @@ class IntegratedWorkspace(unittest.TestCase):
         button.click()
         page.wait_for_selector('[data-report-selected="health-synthetic.json"]', timeout=8000)
         self.assertEqual(button.get_attribute("aria-pressed"), "true")
+        focused_outline = button.evaluate(
+            """el => {
+              el.focus({ focusVisible: true });
+              const style = getComputedStyle(el);
+              return { style: style.outlineStyle, width: parseFloat(style.outlineWidth), offset: parseFloat(style.outlineOffset) };
+            }"""
+        )
+        self.assertEqual(focused_outline["style"], "solid", focused_outline)
+        self.assertGreaterEqual(focused_outline["offset"], 4, focused_outline)
         # Selection must be visible after focus leaves, not only machine-readable.
         button.evaluate("el => el.blur()")
         selected_outline = button.evaluate("el => ({ style: getComputedStyle(el).outlineStyle, width: parseFloat(getComputedStyle(el).outlineWidth) })")
         self.assertEqual(selected_outline["style"], "solid", selected_outline)
         self.assertGreaterEqual(selected_outline["width"], 2, selected_outline)
+        other = page.locator('[data-report-name="health-synthetic-older.json"]')
+        other_outline = other.evaluate("el => getComputedStyle(el).outlineStyle")
+        self.assertNotEqual(other_outline, "solid")
+        page.set_viewport_size({"width": 390, "height": 844})
+        compact_outline = button.evaluate("el => ({ style: getComputedStyle(el).outlineStyle, width: parseFloat(getComputedStyle(el).outlineWidth) })")
+        self.assertEqual(compact_outline["style"], "solid", compact_outline)
+        self.assertGreaterEqual(compact_outline["width"], 2, compact_outline)
         self.assertIn("Observation", page.locator("[data-report-inspection]").inner_text())
         self.assertIn("UTC", page.locator("[data-report-time]").first.inner_text())
         page.locator('[data-report-name="health-synthetic-older.json"]').click()
@@ -93,7 +109,12 @@ class IntegratedWorkspace(unittest.TestCase):
         self.assertEqual(button.get_attribute("aria-pressed"), "false")
         bare = self.session.open("/status/reports.html", 390, 844, "dark", ready="header", reports="bare")
         bare.wait_for_selector("[data-report-catalog='populated']", timeout=8000)
-        bare.locator('[data-report-name="health-bare-a.json"]').click()
+        dark_button = bare.locator('[data-report-name="health-bare-a.json"]')
+        dark_button.click()
+        dark_button.evaluate("el => el.blur()")
+        dark_outline = dark_button.evaluate("el => ({ style: getComputedStyle(el).outlineStyle, width: parseFloat(getComputedStyle(el).outlineWidth) })")
+        self.assertEqual(dark_outline["style"], "solid", dark_outline)
+        self.assertGreaterEqual(dark_outline["width"], 2, dark_outline)
         bare.locator('[data-report-name="health-bare-b.json"]').click()
         bare.wait_for_selector('[data-report-comparison="unavailable"]', timeout=8000)
         unavailable = bare.locator("[data-report-comparison-text]").inner_text()

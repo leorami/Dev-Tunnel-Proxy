@@ -5,13 +5,14 @@ const fs=require('node:fs');
 const path=require('node:path');
 const root=path.resolve(__dirname,'../..');
 const read=p=>fs.readFileSync(path.join(root,p),'utf8');
-test('Origin source pin distinguishes published master, pending candidates and consumer verification',()=>{
+test('Origin source pin records published registration without claiming full adoption',()=>{
  const lock=JSON.parse(read('CORE_PROTOCOL_LOCK.json'));
  assert.equal(lock.master_repository,'leorami/project-template');
  assert.match(lock.master_commit_sha,/^[a-f0-9]{40}$/);
  assert.match(lock.master_blob_sha,/^[a-f0-9]{40}$/);
  assert.equal(lock.integration_status,'public-consumer-reference-only');
- assert.equal(lock.registration_status,'PENDING_ORIGIN_REGISTRY');
+ assert.equal(lock.published_master_head,'48eafa6b734ea5bf3fe4d96d7eb396d5c7f5c548');
+ assert.equal(lock.registration_status,'REGISTRATION_PUBLISHED_VERIFIED');
  assert.equal(lock.verification_status,'NOT_VERIFIED_FULL_ADOPTION');
 });
 test('local operating contract preserves privacy, owner authority and original evidence',()=>{
