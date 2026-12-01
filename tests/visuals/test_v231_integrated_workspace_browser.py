@@ -134,6 +134,39 @@ class IntegratedWorkspace(unittest.TestCase):
             32,
         )
 
+    def test_header_badges_stay_circular_when_the_subtitle_wraps(self):
+        widths = (1365, 768, 390, 320)
+        themes = ("light", "dark")
+        for width in widths:
+            for theme in themes:
+                page = self.session.open(
+                    "/status/status.html",
+                    width,
+                    900,
+                    theme,
+                    conflict_key="ambiguous",
+                )
+                page.wait_for_selector(".icon-badge", timeout=8000)
+                page.evaluate(
+                    """() => {
+                      document.querySelectorAll('.card-subtitle').forEach((node) => {
+                        node.textContent = 'Last scan only, with a long wrapping workspace subtitle that must not squeeze a circular badge into an oval.';
+                      });
+                    }"""
+                )
+                boxes = page.evaluate(
+                    """() => [...document.querySelectorAll('.icon-badge')].filter((node) => node.getClientRects().length).map((node) => {
+                      const box = node.getBoundingClientRect();
+                      return { width: box.width, height: box.height };
+                    })"""
+                )
+                self.assertGreaterEqual(len(boxes), 3, (width, theme))
+                for box in boxes:
+                    self.assertAlmostEqual(box["width"], box["height"], delta=0.5, msg=(width, theme, box))
+                    self.assertAlmostEqual(box["width"], 36, delta=0.5, msg=(width, theme, box))
+                self.assertLessEqual(page.evaluate("() => document.documentElement.scrollWidth"), width + 1)
+                self.session.close_page()
+
     def test_workspace_pages_share_nav_type_and_shadow(self):
         samples = []
         for path in PAGES:
