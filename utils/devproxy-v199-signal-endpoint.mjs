@@ -77,6 +77,9 @@ export async function createSignalEndpoint({
   if(!state.durableReplies||typeof state.durableReplies!=='object'||Array.isArray(state.durableReplies))state.durableReplies={};
   if(!state.rejectedCipher||typeof state.rejectedCipher!=='object'||Array.isArray(state.rejectedCipher))state.rejectedCipher={};
   if(!state.readCache||typeof state.readCache!=='object'||Array.isArray(state.readCache))state.readCache={};
+  // Accepted ciphertext and its ratchet checkpoint must survive a transient
+  // read-only health failure. Older V1 stores have no accepted requests.
+  if(!state.acceptedRequests||typeof state.acceptedRequests!=='object'||Array.isArray(state.acceptedRequests))state.acceptedRequests={};
   if(!Array.isArray(state.seen))state.seen=[];
   function persist(){
     const blob=seal(sealingKey,Buffer.from(JSON.stringify(state)));
@@ -250,8 +253,9 @@ export async function createSignalEndpoint({
     const nonce=randomBytes(32).toString('hex');
     const sentAtMs=now();
     if(!Number.isSafeInteger(sentAtMs))throw Error('STATUS_STALE');
-    const packet=await encryptJson({version:1,intent:'proxy.status',nonce,sentAtMs,...fields});
+    // Refuse capacity before changing the sender ratchet.
     remember(state.pending,nonce);
+    const packet=await encryptJson({version:1,intent:'proxy.status',nonce,sentAtMs,...fields});
     state.pending[nonce]={...fields,sentAtMs};
     checkpoint();
     return {nonce,packet};
@@ -268,7 +272,28 @@ export async function createSignalEndpoint({
     checkpoint();
     throw Error(code);
   }
-  async function receiveProxyStatus(packet,options={}){
+  function requestFresh(sentAtMs,clock){
+    return Number.isSafeInteger(clock)&&sentAtMs<=clock+5000&&clock-sentAtMs<=REQUEST_WINDOW_MS;
+  }
+  // The endpoint's one ratchet must not be advanced by competing receives.
+  // A bounded queue preserves the existing retry result for exact duplicates.
+  let receiveTail=Promise.resolve();
+  let receiveQueued=0;
+  function receiveProxyStatus(packet,options={}){
+    if(receiveQueued>=BINDING_CAP)return Promise.reject(Error('ENDPOINT_BUSY'));
+    receiveQueued++;
+    const work=receiveTail.then(()=>receiveProxyStatusOnce(packet,options));
+    receiveTail=work.catch(()=>{}).finally(()=>{receiveQueued--;});
+    return work;
+  }
+  function denyAccepted(accepted,code){
+    // Keep the original nonce reservation and terminal decision even when the
+    // separate rejected-cipher cache is full. Clock rollback cannot revive it.
+    accepted.deniedCode=code;
+    checkpoint();
+    throw Error(code);
+  }
+  async function receiveProxyStatusOnce(packet,options){
     if(role!=='calliope'||typeof readPublicHealth!=='function')throw Error('RECIPIENT_ROLE_REQUIRED');
     requireActive();
     const key=cipherKey(packet);
@@ -282,35 +307,55 @@ export async function createSignalEndpoint({
       return {ackAfterDurable:true,reply:stored.reply,retry:true};
     }
     if(state.rejectedCipher[key])throw Error(state.rejectedCipher[key]);
-    const plain=JSON.parse((await decryptRaw(packet)).toString('utf8'));
-    const fields=bindingOf(plain);
-    if(!exactKeys(plain,INTENT)||plain.version!==1||plain.intent!=='proxy.status'||
-       typeof plain.nonce!=='string'||!SHA.test(plain.nonce)||
-       !Number.isSafeInteger(plain.sentAtMs)||!fields)return rejectCipher(key,'STATUS_INTENT_DENIED');
-    if(fields.recipientSignalKeySha256!==await identitySha256())return rejectCipher(key,'RECIPIENT_MISMATCH');
-    const clock=now();
-    if(!Number.isSafeInteger(clock)||plain.sentAtMs>clock+5000||clock-plain.sentAtMs>REQUEST_WINDOW_MS)
-      return rejectCipher(key,'STATUS_STALE');
-    if(state.seen.includes(plain.nonce))return rejectCipher(key,'STATUS_REPLAY');
+    let accepted=state.acceptedRequests[key];
+    const retry=!!accepted;
+    if(accepted&&accepted.deniedCode)throw Error(accepted.deniedCode);
+    if(!accepted){
+      // The combined accepted + completed budget is still the existing cap.
+      // Do not consume a ratchet message if we cannot reserve durable custody.
+      if(state.seen.length>=BINDING_CAP||
+         Object.keys(state.durableReplies).length+Object.keys(state.acceptedRequests).length>=BINDING_CAP)
+        throw Error('ENDPOINT_BINDING_FULL');
+      const raw=await decryptRaw(packet);
+      let plain;
+      try{plain=JSON.parse(raw.toString('utf8'));}
+      catch{return rejectCipher(key,'STATUS_INTENT_DENIED');}
+      const fields=bindingOf(plain);
+      if(!exactKeys(plain,INTENT)||plain.version!==1||plain.intent!=='proxy.status'||
+         typeof plain.nonce!=='string'||!SHA.test(plain.nonce)||
+         !Number.isSafeInteger(plain.sentAtMs)||!fields)return rejectCipher(key,'STATUS_INTENT_DENIED');
+      if(fields.recipientSignalKeySha256!==await identitySha256())return rejectCipher(key,'RECIPIENT_MISMATCH');
+      if(!requestFresh(plain.sentAtMs,now()))return rejectCipher(key,'STATUS_STALE');
+      if(state.seen.includes(plain.nonce))return rejectCipher(key,'STATUS_REPLAY');
+      accepted={requestNonce:plain.nonce,sentAtMs:plain.sentAtMs,...fields};
+      state.seen.push(plain.nonce);
+      state.acceptedRequests[key]=accepted;
+      // Commit decrypted binding and advanced libsignal state together BEFORE
+      // the external read. A retry must never decrypt this packet a second time.
+      checkpoint();
+    }
+    if(!requestFresh(accepted.sentAtMs,now()))return denyAccepted(accepted,'STATUS_STALE');
     const health=await readPublicHealth();
+    requireActive();
+    const clock=now();
+    if(!requestFresh(accepted.sentAtMs,clock))return denyAccepted(accepted,'STATUS_STALE');
     const summary=boundedSummary(health);
-    if(!summary)return rejectCipher(key,'HEALTH_SUMMARY_DENIED');
+    if(!summary)return denyAccepted(accepted,'HEALTH_SUMMARY_DENIED');
+    const fields=bindingOf(accepted);
     const reply=await encryptJson({
       version:1,intent:'proxy.status.result',executable:false,
       observedAtMs:clock,source:'devproxy.api.ai.health',summary,
-      requestNonce:plain.nonce,...fields
+      requestNonce:accepted.requestNonce,...fields
     });
-    if(state.seen.length>=BINDING_CAP)return rejectCipher(key,'ENDPOINT_BINDING_FULL');
-    remember(state.durableReplies,key);
-    state.seen.push(plain.nonce);
     state.durableReplies[key]={
-      reply,requestNonce:plain.nonce,sentAtMs:plain.sentAtMs,delivered:false,...fields
+      reply,requestNonce:accepted.requestNonce,sentAtMs:accepted.sentAtMs,delivered:false,...fields
     };
+    delete state.acceptedRequests[key];
     checkpoint();
     await deliverReply(reply,options.enqueueReply);
     state.durableReplies[key].delivered=true;
     checkpoint();
-    return {ackAfterDurable:true,reply,retry:false};
+    return {ackAfterDurable:true,reply,retry};
   }
   async function readProxyStatus(packet,view){
     if(role!=='trajectory')throw Error('SENDER_ROLE_REQUIRED');
