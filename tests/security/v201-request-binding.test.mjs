@@ -236,3 +236,53 @@ test('a health read that crosses the request deadline never produces a fresh-loo
     assert.equal(sinkForReply.replies.length,0);
   }finally{rmSync(room.home,{recursive:true,force:true});}
 });
+
+test('a separately opened endpoint cannot overwrite a newer durable revocation',async()=>{
+  const room=await pair();
+  try{
+    const other=await open('trajectory',room.trajectoryStore,undefined,()=>room.clock());
+    other.revoke();
+    const revokedBytes=readFileSync(room.trajectoryStore);
+    await assert.rejects(()=>room.trajectory.sendProxyStatus(room.fields),/SIGNAL_STORE_GENERATION_CHANGED/);
+    assert.deepEqual(readFileSync(room.trajectoryStore),revokedBytes);
+    await assert.rejects(()=>room.trajectory.sendProxyStatus(room.fields),/ENDPOINT_STORE_REOPEN_REQUIRED/);
+    const reopened=await open('trajectory',room.trajectoryStore,undefined,()=>room.clock());
+    await assert.rejects(()=>reopened.sendProxyStatus(room.fields),/ENDPOINT_REVOKED/);
+  }finally{rmSync(room.home,{recursive:true,force:true});}
+});
+
+test('a stale endpoint cannot return a cached durable reply after another instance revokes it',async()=>{
+  const room=await pair();
+  try{
+    const sent=await room.trajectory.sendProxyStatus(room.fields);
+    const replies=sink();
+    await room.calliope.receiveProxyStatus(sent.packet,replies);
+    const other=await open('calliope',room.calliopeStore,health,()=>room.clock());
+    other.revoke();
+    const revokedBytes=readFileSync(room.calliopeStore);
+    await assert.rejects(()=>room.calliope.receiveProxyStatus(sent.packet,replies),/SIGNAL_STORE_GENERATION_CHANGED/);
+    assert.equal(replies.replies.length,1);
+    assert.deepEqual(readFileSync(room.calliopeStore),revokedBytes);
+  }finally{rmSync(room.home,{recursive:true,force:true});}
+});
+
+test('revocation by another instance during an awaited observation prevents stale checkpoint and reply publication',async()=>{
+  let release,entered;
+  const wait=new Promise(resolve=>{release=resolve;});
+  const reading=new Promise(resolve=>{entered=resolve;});
+  const room=await pair(async()=>{entered();await wait;return health();});
+  try{
+    const sent=await room.trajectory.sendProxyStatus(room.fields);
+    const replies=sink();
+    const inFlight=room.calliope.receiveProxyStatus(sent.packet,replies);
+    await reading;
+    const other=await open('calliope',room.calliopeStore,health,()=>room.clock());
+    other.revoke();
+    const revokedBytes=readFileSync(room.calliopeStore);
+    const rejection=assert.rejects(inFlight,/SIGNAL_STORE_GENERATION_CHANGED/);
+    release();
+    await rejection;
+    assert.equal(replies.replies.length,0);
+    assert.deepEqual(readFileSync(room.calliopeStore),revokedBytes);
+  }finally{release();rmSync(room.home,{recursive:true,force:true});}
+});
