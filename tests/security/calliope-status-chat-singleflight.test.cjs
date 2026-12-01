@@ -78,7 +78,9 @@ test('long route titles and action icons do not overlap on narrow cards', () => 
   assert.match(page, /\.action-buttons-container\s*\{[^}]*flex-wrap:\s*wrap/s);
 });
 test('Auto-Scan controls can wrap instead of forcing a clipped nowrap row', () => {
-  assert.match(page, /#autoScanSubcard\s+\.settings-row\s*\{[^}]*flex-wrap:\s*wrap/s);
+  const component = fs.readFileSync(path.join(__dirname, '../../status/monitoring-settings.js'), 'utf8');
+  assert.match(component, /\.actions\{[^}]*flex-wrap:\s*wrap/s);
+  assert.match(component, /@container\(max-width:300px\)\{\.row\{grid-template-columns:minmax\(0,1fr\)\}/);
   assert.match(page, /\.settings-grid\s*\{[^}]*minmax\(min\(100%,\s*320px\)/s);
 });
 test('mobile drawer dedicates meaningful space to chat and keeps composer in view', () => {
@@ -96,6 +98,8 @@ test('rapid Enter is single-flight and Clear suppresses stale or aborted replies
 });
 
 test('Auto-Scan toggle text follows the actual saved or unsaved checkbox state', () => {
-  assert.match(page, /id="autoScanEnabledLabel"/);
-  assert.match(page, /enabledLabel\.textContent\s*=\s*currentEnabled\s*\?\s*'On'\s*:\s*'Off'/);
+  const component = fs.readFileSync(path.join(__dirname, '../../status/monitoring-settings.js'), 'utf8');
+  assert.match(component, /id="autoScanEnabledLabel"/);
+  assert.match(component, /autoScanEnabledLabel'\)\.textContent=!baseline\?'Unknown':enabled\.checked\?'On':'Off'/);
+  assert.doesNotMatch(page, /id="autoScanEnabledLabel"/);
 });

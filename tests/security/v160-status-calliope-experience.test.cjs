@@ -99,7 +99,7 @@ test('hierarchy: Status overview and routes precede Settings/Auto-Scan progressi
   const overviewAt = statusHtml.indexOf('id="summaryChips"');
   const appsAt = statusHtml.indexOf('id="appsCard"');
   const settingsAt = statusHtml.indexOf('id="settingsCard"');
-  const autoScanAt = statusHtml.indexOf('id="autoScanSubcard"');
+  const autoScanAt = statusHtml.indexOf('id="monitoringSettingsHost"');
   assert.ok(overviewAt > 0 && appsAt > overviewAt, 'apps after overview');
   assert.ok(settingsAt > appsAt, 'settings after configured apps');
   assert.ok(autoScanAt > settingsAt, 'auto-scan inside settings');
