@@ -214,6 +214,7 @@
       "tests/visuals/test_v223_application_cards_browser.py",
       "tests/visuals/test_v224_delivery_truth_browser.py",
       "tests/visuals/test_v230_workspace_browser.py",
+      "tests/visuals/test_public_entry_experience.py",
       "tests/visuals/test_verified_public_login_artifact.py"
     ],
     "blocked-capability": [
