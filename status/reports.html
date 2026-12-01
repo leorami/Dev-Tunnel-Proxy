@@ -324,11 +324,13 @@
             const name = String(item && item.name != null ? item.name : '');
             const row = document.createElement('tr');
             const nameTd = document.createElement('td');
+            nameTd.textContent = name;
             const button = document.createElement('button');
             button.type = 'button';
             button.className = 'report-name';
-            button.setAttribute('data-report-name', name);
-            button.textContent = name;
+            button.setAttribute('data-report-name', nameTd.textContent);
+            button.textContent = nameTd.textContent;
+            nameTd.replaceChildren(button);
             button.addEventListener('click', () => toggleSelected(name));
             nameTd.appendChild(button);
             const kindTd = document.createElement('td');
