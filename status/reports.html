@@ -23,7 +23,9 @@
       table{width:100%;border-collapse:collapse}
       th{padding:12px;text-align:left;font-weight:700;color:var(--heading);font-size:13px;border-bottom:2px solid var(--border)}
       td{padding:12px;border-bottom:1px solid var(--border);font-size:13px}
-      .report-name{font-family:ui-monospace,monospace;font-size:12px;background:transparent;color:inherit;border:0;padding:0;font-weight:650}
+      .report-name{font-family:ui-monospace,monospace;font-size:12px;background:transparent;color:inherit;border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-weight:650;min-height:44px;min-width:44px;width:100%;text-align:left}
+      .report-name[aria-pressed="true"]{background:var(--panel);outline:2px solid var(--lnk);outline-offset:2px}
+      .report-utc{display:block;color:var(--muted);font-size:11px}
       .report-cleanup summary{cursor:pointer;font-weight:700;color:var(--heading)}
       .cleanup-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
       .report-text{white-space:pre-wrap;overflow:auto;max-height:320px;font-size:12px;background:var(--codeBg,transparent);border:1px solid var(--border);border-radius:8px;padding:10px}
@@ -36,6 +38,16 @@
         td{padding:6px 0;border-bottom:none}
         tr{padding:8px 0;border-bottom:1px solid var(--border)}
       }
+    </style>
+  
+    <style data-workspace-grammar>
+      body > header nav[aria-label="Workspace"] a {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        font-size: 14px;
+        border-radius: 8px;
+        box-shadow: none;
+      }
+      body > header { box-shadow: none; }
     </style>
   </head>
   <body data-page="reports">
@@ -58,7 +70,7 @@
                 <th>Name</th>
                 <th>Type</th>
                 <th>Size</th>
-                <th>Observed</th>
+                <th>File modified</th>
               </tr>
             </thead>
             <tbody id="rows" data-report-catalog="loading">
@@ -71,7 +83,7 @@
           <section class="card" id="reportSelected" data-report-selected="">
             <h2>Selected report</h2>
             <p data-report-inspection>No report selected. Choose a name in the catalog to inspect that saved observation.</p>
-            <pre class="report-text" data-report-text></pre>
+            <pre class="report-text" data-report-text hidden></pre>
           </section>
           <section class="card" id="reportComparison" data-report-comparison="unavailable">
             <h2>Comparison</h2>
@@ -183,9 +195,22 @@
         return 'other';
       }
 
-      function formatObserved(ms){
-        if (!Number.isFinite(ms)) return 'Unknown time (UTC)';
-        return new Date(ms).toISOString() + ' UTC';
+      function formatUtc(value){
+        const date = value instanceof Date ? value : new Date(value);
+        if (!Number.isFinite(date.getTime())) return 'Time unavailable (UTC)';
+        const months = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+        const pad = (item) => String(item).padStart(2, '0');
+        return months[date.getUTCMonth()] + ' ' + date.getUTCDate() + ', ' + date.getUTCFullYear() + ', ' + pad(date.getUTCHours()) + ':' + pad(date.getUTCMinutes()) + ':' + pad(date.getUTCSeconds()) + ' UTC';
+      }
+
+      function exactUtc(value){
+        const date = value instanceof Date ? value : new Date(value);
+        if (!Number.isFinite(date.getTime())) return 'exact UTC unavailable';
+        return date.toISOString() + ' UTC';
+      }
+
+      function validObserved(value){
+        return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value) && Number.isFinite(Date.parse(value));
       }
 
       function compareClient(left, right){
@@ -207,11 +232,25 @@
         if (a.kind === 'other' || a.kind !== b.kind) {
           return { available: false, reason: 'comparison unavailable: reports are not like-for-like' };
         }
+        const timeA = validObserved(a.data.generatedAt) ? a.data.generatedAt : null;
+        const timeB = validObserved(b.data.generatedAt) ? b.data.generatedAt : null;
+        const targetA = typeof a.data.target === 'string' && a.data.target.trim() ? a.data.target : null;
+        const targetB = typeof b.data.target === 'string' && b.data.target.trim() ? b.data.target : null;
+        if (!timeA || !timeB) return { available: false, reason: 'comparison unavailable: observation time was not reported' };
+        if (!targetA || !targetB) return { available: false, reason: 'comparison unavailable: target was not reported' };
+        const statusOk = (value) => value === 'ok' || value === 'error' || value === 'warn';
+        if (a.kind === 'health-json' && (!statusOk(a.data.status) || !statusOk(b.data.status))) {
+          return { available: false, reason: 'comparison unavailable: status was not reported' };
+        }
         return {
           available: true,
           kind: a.kind,
-          targets: [a.data.target, b.data.target].filter((value) => typeof value === 'string'),
-          times: [a.data.generatedAt, b.data.generatedAt].filter((value) => typeof value === 'string'),
+          distinctTargets: targetA !== targetB,
+          distinctTimes: timeA !== timeB,
+          pairs: [
+            { label: 'Target', left: targetA, right: targetB },
+            { label: 'Observed at', left: timeA, right: timeB },
+          ],
           status: a.kind === 'health-json' ? { left: a.data.status, right: b.data.status } : null,
         };
       }
@@ -225,12 +264,17 @@
           return;
         }
         panel.setAttribute('data-report-comparison', 'available');
+        const distinct = result.distinctTargets || result.distinctTimes;
         const lines = [
-          'Like-for-like ' + result.kind + ' comparison.',
-          'Targets: ' + (result.targets.join(', ') || 'none recorded'),
-          'Times: ' + result.times.join(', '),
+          distinct
+            ? 'Distinct ' + result.kind + ' observations. Different targets or times are not the same observation and do not show a live health change.'
+            : 'Like-for-like ' + result.kind + ' comparison.',
         ];
-        if (result.status) lines.push('Status ' + String(result.status.left) + ' -> ' + String(result.status.right));
+        (result.pairs || []).forEach((pair) => {
+          lines.push('Left ' + pair.label.toLowerCase() + ': ' + pair.left);
+          lines.push('Right ' + pair.label.toLowerCase() + ': ' + pair.right);
+        });
+        if (result.status) lines.push('Status ' + result.status.left + ' -> ' + result.status.right);
         text.textContent = lines.join('\n');
       }
 
@@ -243,6 +287,7 @@
           panel.setAttribute('data-report-selected', '');
           inspection.textContent = 'No report selected. Choose a name in the catalog to inspect that saved observation.';
           pre.textContent = '';
+          pre.hidden = true;
           paintComparison(null);
           return;
         }
@@ -267,8 +312,11 @@
         if (shown.error) {
           inspection.textContent = shown.name + ' could not be read (' + shown.error + '). Nothing was changed.';
           pre.textContent = '';
+          pre.hidden = true;
         } else {
-          inspection.textContent = shown.name + ' · ' + (shown.kind || kindOf(shown.name)) + ' · ' + formatObserved(Number(shown.mtimeMs));
+          const observed = validObserved(shown.observedAt) ? formatUtc(shown.observedAt) + ' · exact ' + exactUtc(shown.observedAt) : 'Observation time unavailable';
+          inspection.textContent = shown.name + ' · ' + (shown.kind || kindOf(shown.name)) + ' · File modified ' + formatUtc(Number(shown.fileModifiedMs != null ? shown.fileModifiedMs : shown.mtimeMs)) + ' · ' + observed;
+          pre.hidden = false;
           pre.textContent = String(shown.text || '');
         }
         if (reads.length < 2 || reads.some((item) => item.error)) {
@@ -281,6 +329,9 @@
       function toggleSelected(name){
         if (selectedNames.includes(name)) selectedNames = selectedNames.filter((item) => item !== name);
         else selectedNames = selectedNames.concat(name).slice(-2);
+        document.querySelectorAll('[data-report-name]').forEach((button) => {
+          button.setAttribute('aria-pressed', selectedNames.includes(button.getAttribute('data-report-name')) ? 'true' : 'false');
+        });
         refreshSelection();
       }
 
@@ -329,6 +380,7 @@
             button.type = 'button';
             button.className = 'report-name';
             button.setAttribute('data-report-name', nameTd.textContent);
+            button.setAttribute('aria-pressed', selectedNames.includes(name) ? 'true' : 'false');
             button.textContent = nameTd.textContent;
             nameTd.replaceChildren(button);
             button.addEventListener('click', () => toggleSelected(name));
@@ -340,7 +392,11 @@
             const timeTd = document.createElement('td');
             timeTd.setAttribute('data-report-time', '');
             const ms = item && Number(item.mtimeMs);
-            timeTd.textContent = formatObserved(ms);
+            timeTd.textContent = formatUtc(ms);
+            const exact = document.createElement('span');
+            exact.className = 'report-utc';
+            exact.textContent = exactUtc(ms);
+            timeTd.appendChild(exact);
             row.appendChild(nameTd);
             row.appendChild(kindTd);
             row.appendChild(sizeTd);

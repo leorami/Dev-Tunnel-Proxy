@@ -590,7 +590,7 @@
     <style>
       /* Approved Applications experience: evidence-first, stable order, quiet cards. */
       body[data-page="status"] .container{max-width:1380px}
-      body[data-page="status"] #appsCard{padding:0;background:transparent;box-shadow:none;border:0}
+      body[data-page="status"] > header, body[data-page="status"] .header-actions .header-nav .btn{box-shadow:none} body[data-page="status"] #appsCard{padding:0;background:transparent;box-shadow:none;border:0}
       body[data-page="status"] #appsCard > .card-header-row .card-title{font-size:clamp(23px,2.4vw,32px);letter-spacing:-.035em;line-height:1.2}
       body[data-page="status"] #appsCard > .card-header-row .card-subtitle{font-size:13px;line-height:1.5}
       body[data-page="status"] #appsCard .header-main{min-width:0}
@@ -611,7 +611,22 @@
       body[data-page="status"] .overviewCard .card-header-row{margin-bottom:8px}
       body[data-page="status"] .overviewCard .card-subtitle{font-size:12px}
       body[data-page="status"] .overviewCard .summaryChips{gap:6px}
-      body[data-page="status"] #conflictCard{padding:12px 14px;border-radius:14px;box-shadow:none;background:var(--panel);margin-bottom:14px}
+      body[data-page="status"] #conflictCard{padding:10px 12px;border-radius:14px;box-shadow:none;background:var(--panel);margin-bottom:10px}
+      body[data-page="status"] #conflictCard .card-header-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+      body[data-page="status"] #conflictCard .card-subtitle{display:none}
+      body[data-page="status"] #conflictCard .header-actions{display:flex;flex-wrap:nowrap}
+      body[data-page="status"] #conflictDetail:not([open]) > #conflicts{display:none}
+      body[data-page="status"] #conflictSummary p{margin:0;font-size:13px;line-height:1.35}
+      @media (max-width:899px){
+        body[data-page="status"] #appsCard > .card-header-row .card-subtitle{display:none}
+        body[data-page="status"] #appsCard > .card-header-row{margin-bottom:6px}
+        body[data-page="status"] #conflictCard .card-header-row{flex-wrap:nowrap}
+        body[data-page="status"] #conflictCard .header-actions .btn{padding:8px 10px}
+        body[data-page="status"] .overviewCard{margin-bottom:8px;padding:8px 12px}
+        body[data-page="status"] #applicationEvidence{margin:6px 0}
+      }
+      body[data-page="status"] .app-secondary-controls{margin:0}
+      body[data-page="status"] .app-secondary-controls>summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
       body[data-page="status"] #conflictCard .card-header-row{margin-bottom:8px;gap:8px}
       body[data-page="status"] #conflictCard .card-title{font-size:16px;line-height:1.25;letter-spacing:0}
       body[data-page="status"] #conflictCard .card-subtitle{font-size:12px;line-height:1.4}
@@ -663,6 +678,16 @@
     </style>
     <script src="/status/config.js"></script>
     <script src="/status/common.v230-e280b8d9b825.js"></script>
+  
+    <style data-workspace-grammar>
+      body > header nav[aria-label="Workspace"] a {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        font-size: 14px;
+        border-radius: 8px;
+        box-shadow: none;
+      }
+      body > header { box-shadow: none; }
+    </style>
   </head>
   <body data-page="status">
     <script>window.addEventListener('DOMContentLoaded', function(){ try{ window.DTP && DTP.attachHeader && DTP.attachHeader('status'); }catch{} try{ window.DTP && DTP.initTheme && DTP.initTheme(); }catch{} });</script>
@@ -703,7 +728,10 @@
               </div>
             </div>
           </div>
-          <div class="summaryChips" id="summaryChips"></div>
+          <details id="workspaceMeta">
+            <summary>Workspace details</summary>
+            <div class="summaryChips" id="summaryChips"></div>
+          </details>
         </div>
         
         <div class="ai-drawer collapsed" id="aiDrawer">
@@ -793,26 +821,33 @@
                 <button class="btn" id="conflictAckBtn">Dismiss</button>
               </div>
             </div>
-            <div id="conflicts">Loading conflicts...</div>
+            <div id="conflictSummary"></div>
+            <details id="conflictDetail">
+              <summary>Review conflict detail</summary>
+              <div id="conflicts"></div>
+            </details>
           </div>
     
             <div class="card appsHeader">
             <div class="toolbar">
-              <div class="field">
-                <label class="label" for="groupByMode">View</label>
-                <select id="groupByMode">
-                  <option value="none">Applications</option>
-                  <option value="config">Config files</option>
-                </select>
-              </div>
-              <div class="field">
-                <label class="label" for="sortMode">Sort</label>
-                <select id="sortMode">
-                  <option value="alpha">A–Z</option>
-                  <option value="status">Attention first</option>
-                  <option value="depth">By depth</option>
-                </select>
-              </div>
+              <details class="app-secondary-controls">
+                <summary>Sort and group</summary>
+                <div class="field">
+                  <label class="label" for="groupByMode">View</label>
+                  <select id="groupByMode">
+                    <option value="none">Applications</option>
+                    <option value="config">Config files</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label class="label" for="sortMode">Sort</label>
+                  <select id="sortMode">
+                    <option value="alpha">A–Z</option>
+                    <option value="status">Attention first</option>
+                    <option value="depth">By depth</option>
+                  </select>
+                </div>
+              </details>
               <div class="field app-search-field">
                 <label class="label" for="routeFilter">Search applications or routes</label>
                 <input id="routeFilter" type="text" placeholder="Path, status or target (ngrok:200)" autocomplete="off" aria-describedby="applicationEvidence" />
@@ -857,35 +892,8 @@
               </div>
             </div>
 
-            <!-- Auto-Scan Settings Sub-card -->
-            <div class="settings-subcard" id="autoScanSubcard">
-              <h3>
-                <span title="Automatically scan routes for health issues"><i data-lucide="scan" stroke-width="2.5" style="width:20px;height:20px;vertical-align:middle;margin-right:8px"></i>Auto-Scan</span>
-              </h3>
-              
-              <div class="settings-row" style="justify-content: space-between; flex-wrap: nowrap; gap: 8px; min-height: 32px; align-items: center;">
-                <label title="Enable or disable automatic route health scanning" style="flex-shrink: 0; display: flex; align-items: center;">
-                  <input type="checkbox" id="autoScanEnabled" class="toggle-checkbox">
-                  <span id="autoScanEnabledLabel" style="font-weight: 600; font-size: 13px;">On</span>
-                </label>
-                
-                <div class="chip" style="font-size: 13px; flex-shrink: 0; display: flex; align-items: center;" title="Scan interval in seconds">
-                  <i data-lucide="clock" stroke-width="2.5" style="width:16px;height:16px;vertical-align:middle;margin-right:6px"></i>
-                  <input type="number" id="autoScanInterval" min="5" max="300" step="5" class="compact-input" title="Scan interval (5-300 seconds)">
-                  <span style="color: var(--muted);">s</span>
-                </div>
-                
-                <div style="display: flex; gap: 6px; margin-left: auto; flex-shrink: 0; align-items: center;">
-                  <button class="chip" id="autoScanSave" disabled style="cursor: pointer; opacity: 0.5; pointer-events: none; background: var(--ok); border-color: var(--ok); color: white; font-weight: 600; font-size: 13px; padding: 8px 14px;" title="Save changes">
-                    <i data-lucide="save" stroke-width="2.5" style="width:16px;height:16px"></i>
-                  </button>
-                  <button class="chip" id="autoScanReset" style="cursor: pointer; opacity: 0.7; font-size: 13px; padding: 8px 14px;" title="Reset to defaults (enabled, 15s)">
-                    <i data-lucide="rotate-ccw" stroke-width="2.5" style="width:16px;height:16px"></i>
-                  </button>
-                </div>
-              </div>
-              
-              <div id="autoScanStatus" style="display: none; padding: 8px; border-radius: 6px; font-size: 11px; margin-top: 8px;"></div>
+            <div class="settings-subcard" id="monitoringSettingsMount">
+              <div id="monitoringSettingsHost"></div>
             </div>
           </div>
         </details>
@@ -894,6 +902,7 @@
       </div>
     </div>
 
+    <script src="/status/monitoring-settings.v231-6074746ce7cb.js"></script>
     <script src="/status/vendor/marked.min.js"></script>
     <script src="/status/vendor/purify.min.js"></script>
     <script>
@@ -913,6 +922,14 @@
       const logError = (...args)=>{ try{ console.error(...args); }catch{} };
 
       // Lucide icon helper
+      function formatExplicitUtc(date){
+        if (!(date instanceof Date) || !Number.isFinite(date.getTime())) return 'Time unavailable (UTC)';
+        const months = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+        const pad = (value) => String(value).padStart(2, '0');
+        const human = months[date.getUTCMonth()] + ' ' + date.getUTCDate() + ', ' + date.getUTCFullYear() + ', ' + pad(date.getUTCHours()) + ':' + pad(date.getUTCMinutes()) + ':' + pad(date.getUTCSeconds()) + ' UTC';
+        return human + ' · exact ' + date.toISOString() + ' UTC';
+      }
+
       function createIcon(name, size = 16, className = '', strokeWidth = 2.5) {
         const i = document.createElement('i');
         i.setAttribute('data-lucide', name);
@@ -2760,7 +2777,7 @@
         if (evidence) {
           const freshness = projected.freshness === 'stale' ? 'Older scan' : projected.freshness === 'fresh' ? 'Recent scan' : 'Scan time unknown';
           evidence.textContent = shown + ' of ' + projected.cards.length + ' grouped applications · ' + freshness +
-            (projected.generatedAt ? ' · ' + new Date(projected.generatedAt).toLocaleString() : '') +
+            (projected.generatedAt ? ' · ' + formatExplicitUtc(new Date(projected.generatedAt)) : '') +
             (projected.partial ? ' · Partial grouping; search includes ungrouped routes' : '') +
             ' · Last scan only; not live health.';
         }
@@ -3231,7 +3248,7 @@
         summaryWrap.textContent = '';
         const reportTime = typeof routes.generatedAt === 'string' ? Date.parse(routes.generatedAt) : NaN;
         const generatedTime = Number.isFinite(reportTime) && reportTime <= Date.now()
-          ? new Date(reportTime).toLocaleString() : 'Unknown';
+          ? formatExplicitUtc(new Date(reportTime)) : 'Unknown';
         const targets = Object.keys(routes.summary||{});
         function appendLabeledSummaryChip(label, value) {
           const chip = chipEl('', '');
@@ -3555,6 +3572,7 @@
       function showConflictManagement(routes) {
         const conflictCard = document.getElementById('conflictCard');
         const conflictsDiv = document.getElementById('conflicts');
+        const summaryDiv = document.getElementById('conflictSummary');
         const ackBtn = document.getElementById('conflictAckBtn');
         const fixBtn = document.getElementById('conflictFixBtn');
         const summary = routes.nginxConflicts || routes.conflictSummary || {};
@@ -3568,6 +3586,7 @@
         }
 
         conflictCard.classList.remove('hidden');
+        if (summaryDiv) summaryDiv.textContent = '';
         conflictsDiv.textContent = '';
         function appendText(parent, tag, value, className) {
           const el = document.createElement(tag);
@@ -3576,17 +3595,15 @@
           parent.appendChild(el);
           return el;
         }
+        const summaryParent = summaryDiv || conflictsDiv;
         appendText(conflictsDiv, 'p',
           'Historical scan evidence - not live routing authority. No configuration changes can be made from this report.');
-        if (total !== null) {
-          appendText(conflictsDiv, 'p', 'Reported conflict count: ' + total);
-        }
+        const countText = total === null ? 'Reported conflict count unavailable' : 'Reported conflict count: ' + total;
+        const detailText = (conflicts.length === 0 || warnings.length !== conflicts.length || (total !== null && total !== conflicts.length))
+          ? ' Some details unavailable.'
+          : '';
+        appendText(summaryParent, 'p', countText + '.' + detailText);
         appendText(conflictsDiv, 'p', 'Decoded route details: ' + conflicts.length);
-        if (conflicts.length === 0 || warnings.length !== conflicts.length ||
-            (total !== null && total !== conflicts.length)) {
-          appendText(conflictsDiv, 'p',
-            'Some conflict details unavailable or ambiguous. Verify current configuration before acting.', 'suggestion-item');
-        }
 
         for (const conflict of conflicts) {
           const item = document.createElement('div');
@@ -4239,7 +4256,7 @@ docker exec dev-proxy nginx -t && docker exec dev-proxy nginx -s reload`;
           
           const timestamp = document.createElement('div');
           timestamp.className = 'healing-entry-timestamp';
-          timestamp.textContent = new Date(entry.timestamp).toLocaleString();
+          timestamp.textContent = formatExplicitUtc(new Date(entry.timestamp));
           
           header.appendChild(issue);
           header.appendChild(timestamp);
@@ -5303,7 +5320,7 @@ docker exec dev-proxy nginx -t && docker exec dev-proxy nginx -s reload`;
             const recent5 = [...healingHistory].reverse().slice(0,5);
             if (recent5.length){
               const lines = recent5.map((h)=>{
-                const when = h.timestamp ? new Date(h.timestamp).toLocaleString() : '—';
+                const when = h.timestamp ? formatExplicitUtc(new Date(h.timestamp)) : '—';
                 const route = h.route || h.issue || 'unknown';
                 const outcome = h.success ? '✅' : '❌';
                 const steps = (h.actions && h.actions.length) ? ` — steps: ${h.actions.join(', ')}` : '';
@@ -5377,169 +5394,16 @@ docker exec dev-proxy nginx -t && docker exec dev-proxy nginx -s reload`;
         // legacy buttons removed
       }
 
-      // ========================================
-      // AUTO-SCAN SETTINGS MANAGEMENT
-      // ========================================
-      
-      // Track original settings to detect changes
-      let originalAutoScanSettings = { enabled: true, intervalSeconds: 15 };
-      
-      function checkAutoScanChanges() {
-        const enabledCheckbox = document.getElementById('autoScanEnabled');
-        const intervalInput = document.getElementById('autoScanInterval');
-        const saveBtn = document.getElementById('autoScanSave');
-        
-        if (!enabledCheckbox || !intervalInput || !saveBtn) return;
-        
-        const currentEnabled = enabledCheckbox.checked;
-        const enabledLabel = document.getElementById('autoScanEnabledLabel');
-        if (enabledLabel) enabledLabel.textContent = currentEnabled ? 'On' : 'Off';
-        const currentInterval = parseInt(intervalInput.value, 10);
-        
-        const hasChanges = currentEnabled !== originalAutoScanSettings.enabled || 
-                          currentInterval !== originalAutoScanSettings.intervalSeconds;
-        
-        if (hasChanges) {
-          saveBtn.disabled = false;
-          saveBtn.style.opacity = '1';
-          saveBtn.style.pointerEvents = 'auto';
-        } else {
-          saveBtn.disabled = true;
-          saveBtn.style.opacity = '0.5';
-          saveBtn.style.pointerEvents = 'none';
-        }
+      const settingsCard = document.getElementById('settingsCard');
+      if (settingsCard) {
+        settingsCard.addEventListener('toggle', function(){
+          if (!settingsCard.open || settingsCard.dataset.monitoringMounted === '1') return;
+          const host = document.getElementById('monitoringSettingsHost');
+          if (!host || !window.DevProxyMonitoringSettings || !window.DTP || !DTP.config) return;
+          settingsCard.dataset.monitoringMounted = '1';
+          window.DevProxyMonitoringSettings.mount(host, { endpoint: DTP.config.apiPath('settings/auto-scan') });
+        });
       }
-      
-      async function loadAutoScanSettings() {
-        try {
-          const response = await fetch(window.DTP.config.apiPath('settings/auto-scan'));
-          if (response.ok) {
-            const data = await response.json();
-            if (data.ok && data.settings) {
-              const enabledCheckbox = document.getElementById('autoScanEnabled');
-              const intervalInput = document.getElementById('autoScanInterval');
-              
-              originalAutoScanSettings = { ...data.settings };
-              
-              if (enabledCheckbox) enabledCheckbox.checked = data.settings.enabled;
-              if (intervalInput) intervalInput.value = data.settings.intervalSeconds;
-              
-              checkAutoScanChanges();
-              return data.settings;
-            }
-          }
-        } catch (e) {
-          console.error('Failed to load auto-scan settings:', e);
-        }
-        // Return defaults on error
-        return { enabled: true, intervalSeconds: 15 };
-      }
-      
-      async function saveAutoScanSettings() {
-        const enabledCheckbox = document.getElementById('autoScanEnabled');
-        const intervalInput = document.getElementById('autoScanInterval');
-        const statusDiv = document.getElementById('autoScanStatus');
-        const saveBtn = document.getElementById('autoScanSave');
-        
-        if (!enabledCheckbox || !intervalInput || !statusDiv || !saveBtn) return;
-        
-        const settings = {
-          enabled: enabledCheckbox.checked,
-          intervalSeconds: parseInt(intervalInput.value, 10)
-        };
-        
-        // Validate interval
-        if (settings.intervalSeconds < 5 || settings.intervalSeconds > 300) {
-          statusDiv.style.display = 'block';
-          statusDiv.style.background = 'rgba(239, 68, 68, 0.15)';
-          statusDiv.style.color = 'var(--err)';
-          statusDiv.textContent = '❌ Interval must be between 5 and 300 seconds';
-          return;
-        }
-        
-        saveBtn.disabled = true;
-        saveBtn.style.opacity = '0.5';
-        saveBtn.innerHTML = '⏳';
-        
-        try {
-          const response = await fetch(window.DTP.config.apiPath('settings/auto-scan'), {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(settings)
-          });
-          
-          const data = await response.json();
-          
-          if (response.ok && data.ok) {
-            originalAutoScanSettings = { ...settings };
-            saveBtn.innerHTML = '';
-            saveBtn.appendChild(createIcon('save', 16, '', 2.5));
-            refreshIcons();
-            checkAutoScanChanges();
-            
-            statusDiv.style.display = 'block';
-            statusDiv.style.background = 'rgba(22, 199, 132, 0.15)';
-            statusDiv.style.color = 'var(--ok)';
-            statusDiv.innerHTML = `✅ Saved! Restart: <code style="padding: 2px 6px; background: var(--codeBg); border-radius: 4px; font-size: 10px;">./smart-build.sh restart</code>`;
-            
-            setTimeout(() => {
-              statusDiv.style.display = 'none';
-            }, 8000);
-          } else {
-            throw new Error(data.error || 'Failed to save settings');
-          }
-        } catch (e) {
-          statusDiv.style.display = 'block';
-          statusDiv.style.background = 'rgba(239, 68, 68, 0.15)';
-          statusDiv.style.color = 'var(--err)';
-          statusDiv.textContent = `❌ ${e.message}`;
-          saveBtn.innerHTML = '';
-          saveBtn.appendChild(createIcon('save', 16, '', 2.5));
-          refreshIcons();
-          saveBtn.disabled = false;
-          saveBtn.style.opacity = '1';
-        }
-      }
-      
-      function resetAutoScanSettings() {
-        const enabledCheckbox = document.getElementById('autoScanEnabled');
-        const intervalInput = document.getElementById('autoScanInterval');
-        
-        if (enabledCheckbox) enabledCheckbox.checked = true;
-        if (intervalInput) intervalInput.value = 15;
-        
-        checkAutoScanChanges();
-      }
-      
-      // Initialize auto-scan settings on page load
-      (async function initAutoScanSettings() {
-        try {
-          await loadAutoScanSettings();
-          
-          const saveBtn = document.getElementById('autoScanSave');
-          const resetBtn = document.getElementById('autoScanReset');
-          const enabledCheckbox = document.getElementById('autoScanEnabled');
-          const intervalInput = document.getElementById('autoScanInterval');
-          
-          if (saveBtn) {
-            saveBtn.addEventListener('click', saveAutoScanSettings);
-          }
-          
-          if (resetBtn) {
-            resetBtn.addEventListener('click', resetAutoScanSettings);
-          }
-          
-          if (enabledCheckbox) {
-            enabledCheckbox.addEventListener('change', checkAutoScanChanges);
-          }
-          
-          if (intervalInput) {
-            intervalInput.addEventListener('input', checkAutoScanChanges);
-          }
-        } catch (e) {
-          console.error('Failed to initialize auto-scan settings:', e);
-        }
-      })();
 
     </script>
   </body>
