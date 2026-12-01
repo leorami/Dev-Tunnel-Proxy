@@ -88,3 +88,68 @@ test('GREEN: replay of a used nonce and reversed order are rejected after regist
   assert.equal(next.consumeNonce(i.deviceId,n,1800000000001),false);
  }finally{s.close();}
 });
+
+test('a transport identity cannot silently move between enrolled roles',()=>{
+ const s=sandbox();try{
+  const r=openEnrollmentRegistry(s.dir),i=createTransportIdentity();
+  r.enroll(record('trajectory',i));
+  const file=path.join(s.dir,'enrollment.json'),before=fs.readFileSync(file);
+  assert.throws(()=>r.enroll(record('calliope',i)),/ENROLLMENT_DEVICE_ROLE_MISMATCH/);
+  assert.deepEqual(fs.readFileSync(file),before);
+  assert.equal(r.role('trajectory').deviceId,i.deviceId);
+  assert.equal(r.role('calliope'),null);
+ }finally{s.close();}
+});
+function interleaveAfterRegistryRead(file,otherWrite,operation){
+ const original=fs.readFileSync,identity=fs.statSync(file);
+ let fired=false;
+ fs.readFileSync=function(target,...args){
+  const result=original.call(fs,target,...args);
+  if(!fired&&typeof target==='number'){
+   const observed=fs.fstatSync(target);
+   if(observed.dev===identity.dev&&observed.ino===identity.ino){
+    fired=true;
+    otherWrite();
+   }
+  }
+  return result;
+ };
+ try{return operation();}
+ finally{fs.readFileSync=original;assert.equal(fired,true);}
+}
+test('stale enrollment cannot undo a revocation committed after its registry read',()=>{
+ const s=sandbox();try{
+  const stale=openEnrollmentRegistry(s.dir),current=openEnrollmentRegistry(s.dir);
+  const a=createTransportIdentity(),b=createTransportIdentity();
+  stale.enroll(record('trajectory',a));
+  const file=path.join(s.dir,'enrollment.json');
+  let revokedBytes;
+  assert.throws(()=>interleaveAfterRegistryRead(file,()=>{
+   assert.equal(current.revoke(a.deviceId),true);
+   revokedBytes=fs.readFileSync(file);
+  },()=>stale.enroll(record('calliope',b))),/SIGNAL_STORE_GENERATION_CHANGED/);
+  assert.deepEqual(fs.readFileSync(file),revokedBytes);
+  assert.equal(current.lookup(a.deviceId).revoked,true);
+  assert.equal(current.role('calliope'),null);
+  stale.enroll(record('calliope',b));
+  assert.equal(current.lookup(a.deviceId).revoked,true);
+  assert.equal(current.role('calliope').deviceId,b.deviceId);
+ }finally{s.close();}
+});
+test('stale revocation cannot discard a concurrent independent enrollment',()=>{
+ const s=sandbox();try{
+  const stale=openEnrollmentRegistry(s.dir),current=openEnrollmentRegistry(s.dir);
+  const a=createTransportIdentity(),b=createTransportIdentity();
+  stale.enroll(record('trajectory',a));
+  const file=path.join(s.dir,'enrollment.json');
+  let committedBytes;
+  assert.throws(()=>interleaveAfterRegistryRead(file,()=>{
+   current.enroll(record('calliope',b));
+   committedBytes=fs.readFileSync(file);
+  },()=>stale.revoke(a.deviceId)),/SIGNAL_STORE_GENERATION_CHANGED/);
+  assert.deepEqual(fs.readFileSync(file),committedBytes);
+  assert.equal(stale.revoke(a.deviceId),true);
+  assert.equal(current.lookup(a.deviceId).revoked,true);
+  assert.equal(current.role('calliope').deviceId,b.deviceId);
+ }finally{s.close();}
+});
