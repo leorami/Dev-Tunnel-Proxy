@@ -135,3 +135,85 @@ jobs:
           check-latest: true
       - name: Installer safety and recovery on hosted macOS
         run: node --test --test-timeout=180000 tests/security/v217-frontend-install-safety.test.cjs tests/security/v216-frontend-install.test.cjs
+
+  monitoring-settings-originals:
+    if: ${{ startsWith(github.head_ref, 'evidence/devproxy-monitoring-settings-') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 'caa4bbac983bf5b9be1243a5947541c909ae6f39'
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install isolated browser runner
+        run: |
+          python -m pip install 'playwright==1.56.0'
+          python -m playwright install --with-deps chromium
+      - name: Verify and capture exact component originals
+        env:
+          CANDIDATE_SHA: 'caa4bbac983bf5b9be1243a5947541c909ae6f39'
+        run: |
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          python -m unittest -v tests.visuals.test_monitoring_settings_browser
+          python - <<'PY'
+          import hashlib,json,os,struct,subprocess
+          from pathlib import Path
+          from tests.visuals.test_monitoring_settings_browser import MonitoringSettingsTests
+          from playwright.sync_api import expect
+          source=os.environ["CANDIDATE_SHA"]
+          assert subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()==source
+          out=Path(os.environ["RUNNER_TEMP"])/"monitoring-settings-originals"
+          out.mkdir()
+          frames=[]
+          case=MonitoringSettingsTests()
+          case.setUpClass()
+          try:
+              for state,width,height,theme in [
+                  ("reported",1000,850,"light"),("reported",1000,850,"dark"),
+                  ("draft",390,844,"light"),("draft",390,844,"dark"),
+                  ("saved",1000,850,"light"),("saved",390,844,"dark"),
+                  ("unavailable",390,844,"light"),("uncertain",1000,850,"dark"),
+                  ("invalid",320,900,"dark")
+              ]:
+                  case.setUp()
+                  try:
+                      if state=="unavailable":
+                          case.get_reply=(503,{"ok":False})
+                      page=case.open(width,height,theme)
+                      if state=="unavailable":
+                          expect(page.get_by_text("Configuration unavailable",exact=True)).to_be_visible()
+                      else:
+                          case.ready(page)
+                          if state in ("draft","saved","uncertain","invalid"):
+                              page.locator("#autoScanInterval").fill("3" if state=="invalid" else "45")
+                          if state=="uncertain":
+                              case.post_reply=(200,{"ok":True,"settings":{"enabled":True,"intervalSeconds":30}})
+                          if state in ("saved","uncertain"):
+                              page.locator("#autoScanSave").click()
+                              expect(page.get_by_text("Saved · restart required" if state=="saved" else "Save outcome uncertain",exact=True)).to_be_visible()
+                      assert page.evaluate("document.documentElement.scrollWidth")<=width
+                      case.clean()
+                      name=f"monitoring-{state}-{width}-{theme}.png"
+                      raw=page.screenshot(path=str(out/name),full_page=False)
+                      assert struct.unpack(">II",raw[16:24])==(width,height)
+                      frames.append({"file":name,"kind":"ACTUAL_BROWSER_COMPONENT_SYNTHETIC","state":state,
+                          "theme":theme,"width":width,"height":height,"sha256":hashlib.sha256(raw).hexdigest(),
+                          "sourcePath":"status/monitoring-settings.js"})
+                  finally:
+                      case.tearDown()
+          finally:
+              case.tearDownClass()
+          manifest={"schema":"origin.visual-evidence.v1","syntheticOnly":True,"classification":"synthetic_component_no_owner_data","testedSourceSha":source,"servedSha":source,"integratedWorkspace":False,"frames":frames}
+          (out/"MANIFEST.json").write_text(json.dumps(manifest,indent=2)+"\n")
+          print(json.dumps(manifest))
+          PY
+      - name: Upload exact component browser originals
+        uses: actions/upload-artifact@v4
+        with:
+          name: monitoring-settings-originals
+          path: ${{ runner.temp }}/monitoring-settings-originals/
+          retention-days: 2
+          if-no-files-found: error
