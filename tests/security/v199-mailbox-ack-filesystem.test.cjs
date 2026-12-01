@@ -96,3 +96,78 @@ test('GREEN control: privately owned regular 0600 ACKs survive restart without r
   assert.equal(restarted.list('calliope').ok,true);
  }finally{s.close()}
 });
+
+test('RED: malformed ACK contents cannot silently hide a retained message',()=>{
+ const s=sandbox();
+ try{
+  const m=createPrivateSignalMailbox({directory:s.dir,now:()=>NOW});
+  const p=accepted();
+  assert.equal(m.enqueue(p).ok,true);
+  fs.writeFileSync(path.join(s.dir,p.messageId+'.ack'),'incomplete-ack',{mode:0o600});
+  assert.equal(m.list('calliope').ok,false);
+  assert.equal(m.enqueue(p).ok,false);
+ }finally{s.close();}
+});
+test('RED: mismatched ACK digest cannot suppress a retained message',()=>{
+ const s=sandbox();
+ try{
+  const m=createPrivateSignalMailbox({directory:s.dir,now:()=>NOW});
+  const p=accepted();
+  assert.equal(m.enqueue(p).ok,true);
+  fs.writeFileSync(path.join(s.dir,p.messageId+'.ack'),'V1\n'+'0'.repeat(64)+'\n',{mode:0o600});
+  assert.equal(m.list('calliope').ok,false);
+  assert.equal(m.enqueue(p).ok,false);
+ }finally{s.close();}
+});
+test('RED: a durable ACK takes precedence over retained ciphertext after interrupted cleanup',()=>{
+ const s=sandbox();
+ try{
+  const m=createPrivateSignalMailbox({directory:s.dir,now:()=>NOW});
+  const p=accepted();
+  const receipt=m.enqueue(p);
+  assert.equal(receipt.ok,true);
+  const msg=path.join(s.dir,p.messageId+'.msg');
+  const bytes=fs.readFileSync(msg);
+  assert.equal(m.ack({recipient:'calliope',messageId:p.messageId}).ok,true);
+  fs.writeFileSync(msg,bytes,{mode:0o600});
+  const reopened=createPrivateSignalMailbox({directory:s.dir,now:()=>NOW});
+  assert.equal(reopened.list('calliope').ok,true);
+  assert.equal(reopened.list('calliope').items.length,0);
+  const duplicate=reopened.enqueue(p);
+  assert.equal(duplicate.ok,false);
+  assert.equal(duplicate.status,'PRIVATE_MAILBOX_DUPLICATE');
+  assert.equal(fs.readFileSync(msg).equals(bytes),true);
+ }finally{s.close();}
+});
+test('RED: corrupted ciphertext or record identity is not returned or acknowledged as durable',()=>{
+ const s=sandbox();
+ try{
+  const m=createPrivateSignalMailbox({directory:s.dir,now:()=>NOW});
+  const p=accepted();
+  assert.equal(m.enqueue(p).ok,true);
+  const msg=path.join(s.dir,p.messageId+'.msg');
+  const raw=fs.readFileSync(msg,'utf8');
+  const sep=raw.indexOf('\n')+1;
+  const record=JSON.parse(raw.slice(sep));
+  for(const changes of [
+    {ciphertextBase64url:crypto.randomBytes(96).toString('base64url')},
+    {byteLength:97},
+    {messageId:'0'.repeat(64)},
+    {recipient:'trajectory'}
+  ]){
+   fs.writeFileSync(msg,raw.slice(0,sep)+JSON.stringify({...record,...changes}),{mode:0o600});
+   assert.equal(m.list('calliope').ok,false);
+   assert.equal(m.enqueue(p).ok,false);
+   assert.equal(m.ack({recipient:'calliope',messageId:p.messageId}).ok,false);
+   assert.equal(fs.existsSync(path.join(s.dir,p.messageId+'.ack')),false);
+  }
+ }finally{s.close();}
+});
+test('RED: quota includes actual serialized incoming record bytes',()=>{
+ const s=sandbox();
+ try{
+  const m=createPrivateSignalMailbox({directory:s.dir,now:()=>NOW,maxMessageBytes:256,maxTotalBytes:256});
+  assert.equal(m.enqueue(accepted()).status,'PRIVATE_MAILBOX_FULL');
+  assert.deepEqual(fs.readdirSync(s.dir),[]);
+ }finally{s.close();}
+});
