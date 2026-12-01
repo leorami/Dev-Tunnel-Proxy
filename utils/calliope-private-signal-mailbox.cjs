@@ -101,7 +101,7 @@ function readBoundedRecord(fd,st){
   throw Error('UNSAFE_MAILBOX_ENTRY');
  return buffer.subarray(0,offset);
 }
-function readMsg(directory,name){
+function readMsg(directory,name,durableDirectoryIdentity){
  const target=path.join(directory,name);
  let fd;
  try{
@@ -128,10 +128,14 @@ function readMsg(directory,name){
   const ciphertext=Buffer.from(parsed.ciphertextBase64url,'base64url');
   if(ciphertext.length!==parsed.byteLength||ciphertext.toString('base64url')!==parsed.ciphertextBase64url||
      payloadDigest(ciphertext)!==parsed.payloadSha256)throw Error('UNSAFE_MAILBOX_ENTRY');
+  // A complete record may survive an unsuccessful prior fsync. Do not
+  // return a retry custody receipt until the same checked descriptor and
+  // its containing directory have been synchronized successfully.
+  if(durableDirectoryIdentity){fs.fsyncSync(fd);fsyncDir(directory,durableDirectoryIdentity);}
   return parsed;
  }finally{if(fd!==undefined)fs.closeSync(fd);}
 }
-function readAckDigest(directory,name){
+function readAckDigest(directory,name,expected){
  const target=path.join(directory,name);
  let fd;
  try{
@@ -145,14 +149,23 @@ function readAckDigest(directory,name){
   const raw=readBoundedRecord(fd,st).toString('utf8');
   const m=/^V1\n([a-f0-9]{64})\n$/.exec(raw);
   if(!m)throw Error('UNSAFE_MAILBOX_ENTRY');
+  // A visible tombstone is not proof of durable acknowledgement after an
+  // interrupted write. Re-establish durability before suppressing a record.
+  fs.fsyncSync(fd);fsyncDir(directory,expected);
   return m[1];
  }finally{if(fd!==undefined)fs.closeSync(fd);}
 }
-function fsyncDir(directory){
- const rootFd=fs.openSync(directory,fs.constants.O_RDONLY|fs.constants.O_DIRECTORY);
- try{fs.fsyncSync(rootFd);}finally{fs.closeSync(rootFd);}
+function fsyncDir(directory,expected){
+ const rootFd=fs.openSync(directory,fs.constants.O_RDONLY|fs.constants.O_DIRECTORY|fs.constants.O_NOFOLLOW);
+ try{
+  const st=fs.fstatSync(rootFd);
+  if(!st.isDirectory()||!expected||st.dev!==expected.dev||st.ino!==expected.ino||
+     (st.mode&0o777)!==0o700||(typeof process.getuid==='function'&&st.uid!==process.getuid()))
+   throw Error('INVALID_MAILBOX_DIRECTORY');
+  fs.fsyncSync(rootFd);
+ }finally{fs.closeSync(rootFd);}
 }
-function writeExclusive(directory,filename,body,mode){
+function writeExclusive(directory,filename,body,mode,expected){
  const target=path.join(directory,filename);
  let fd;
  try{
@@ -165,7 +178,7 @@ function writeExclusive(directory,filename,body,mode){
   fs.writeFileSync(fd,body);
   fs.fsyncSync(fd);
  }finally{if(fd!==undefined)fs.closeSync(fd);}
- fsyncDir(directory);
+ fsyncDir(directory,expected);
 }
 function createPrivateSignalMailbox({
  directory,now=Date.now,maxMessages=64,maxMessageBytes=32768,
@@ -179,7 +192,7 @@ function createPrivateSignalMailbox({
     maxTotalBytes>1048576)throw Error('INVALID_MAILBOX_CAPACITY');
  const expected=validateDirectory(directory);
  function acknowledgments(names){
-  return new Map(names.filter(name=>ACK.test(name)).map(name=>[name.slice(0,64),readAckDigest(directory,name)]));
+  return new Map(names.filter(name=>ACK.test(name)).map(name=>[name.slice(0,64),readAckDigest(directory,name,expected)]));
  }
  function occupied(names){
   let bytes=0,messages=0;
@@ -246,12 +259,12 @@ function createPrivateSignalMailbox({
    // The durable acknowledgment wins over retained ciphertext after interrupted
    // cleanup. Validate the tombstone and any surviving record before deciding.
    if(names.includes(ackName)){
-    const digest=readAckDigest(directory,ackName);
+    const digest=readAckDigest(directory,ackName,expected);
     if(names.includes(msgName)&&readMsg(directory,msgName).payloadSha256!==digest)return DENY;
     return deny('PRIVATE_MAILBOX_DUPLICATE');
    }
    if(names.includes(msgName)){
-    const rec=readMsg(directory,msgName);
+    const rec=readMsg(directory,msgName,expected);
     if(rec.sender===p.sender&&rec.recipient===p.recipient&&rec.project===p.project&&
        rec.messageId===p.messageId&&rec.signalMessageType===p.signalMessageType&&
        rec.payloadSha256===digest)
@@ -270,18 +283,18 @@ function createPrivateSignalMailbox({
    };
    const serialized=DOMAIN+JSON.stringify(record);
    if(used.bytes+Buffer.byteLength(serialized)>maxTotalBytes)return deny('PRIVATE_MAILBOX_FULL');
-   writeExclusive(directory,msgName,serialized,0o600);
+   writeExclusive(directory,msgName,serialized,0o600,expected);
    return durableReceipt(record);
   }catch(err){
    if(err&&err.code==='EEXIST'){
     try{
      const names=listSafe(directory,expected);
      if(names.includes(p.messageId+'.ack')){
-      const digest=readAckDigest(directory,p.messageId+'.ack');
+      const digest=readAckDigest(directory,p.messageId+'.ack',expected);
       if(names.includes(p.messageId+'.msg')&&readMsg(directory,p.messageId+'.msg').payloadSha256!==digest)return DENY;
       return deny('PRIVATE_MAILBOX_DUPLICATE');
      }
-     const rec=readMsg(directory,p.messageId+'.msg');
+     const rec=readMsg(directory,p.messageId+'.msg',expected);
      if(rec.sender===p.sender&&rec.recipient===p.recipient&&rec.project===p.project&&
         rec.messageId===p.messageId&&rec.signalMessageType===p.signalMessageType&&
         rec.payloadSha256===digest)
@@ -337,7 +350,7 @@ function createPrivateSignalMailbox({
    const msgName=messageId+'.msg';
    const ackName=messageId+'.ack';
    if(names.includes(ackName)){
-    const digest=readAckDigest(directory,ackName);
+    const digest=readAckDigest(directory,ackName,expected);
     if(names.includes(msgName)&&readMsg(directory,msgName).payloadSha256!==digest)return DENY;
     return deny('PRIVATE_MAILBOX_DUPLICATE');
    }
@@ -346,9 +359,9 @@ function createPrivateSignalMailbox({
    if(rec.recipient!==recipient||rec.messageId!==messageId)return DENY;
    if(typeof rec.payloadSha256!=='string'||!SHA.test(rec.payloadSha256))
     return DENY;
-   writeExclusive(directory,ackName,'V1\n'+rec.payloadSha256+'\n',0o600);
+   writeExclusive(directory,ackName,'V1\n'+rec.payloadSha256+'\n',0o600,expected);
    try{fs.unlinkSync(path.join(directory,msgName));}catch{/* ack is the commit */}
-   fsyncDir(directory);
+   fsyncDir(directory,expected);
    return Object.freeze({
     ok:true,status:'PRIVATE_MAILBOX_ACKED',messageId,recipient,...FLAGS
    });
