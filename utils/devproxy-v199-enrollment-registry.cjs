@@ -67,6 +67,10 @@ function openEnrollmentRegistry(directory){
   }
   return {devices:parsed.devices,sha256:crypto.createHash('sha256').update(raw).digest('hex')};
  }
+ function snapshot(){
+  const current=loadSnapshot();
+  return Object.freeze({sha256:current.sha256,devices:Object.freeze(current.devices.map(record=>Object.freeze({...record})))});
+ }
  function load(){return loadSnapshot().devices;}
  function save(devices,expectedSha256){
   if(devices.some(record=>!validRecord(record)))throw Error('ENROLLMENT_IDENTITY_BINDING');
@@ -137,6 +141,6 @@ function openEnrollmentRegistry(directory){
   }catch{return false;}
   finally{if(fd!==undefined)fs.closeSync(fd);}
  }
- return Object.freeze({lookup,enroll,revoke,role,consumeNonce});
+ return Object.freeze({lookup,enroll,revoke,role,consumeNonce,snapshot});
 }
 module.exports=Object.freeze({openEnrollmentRegistry});
