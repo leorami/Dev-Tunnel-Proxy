@@ -83,17 +83,35 @@ function listSafe(directory,expected){
 function payloadDigest(bytes){
  return crypto.createHash('sha256').update(bytes).digest('hex');
 }
+// Never read a private record to EOF without a bound. A nonblocking open
+// also prevents a FIFO swapped in after listSafe from blocking the API.
+function readBoundedRecord(fd,st){
+ const buffer=Buffer.alloc(st.size+1);
+ let offset=0;
+ while(offset<buffer.length){
+  const count=fs.readSync(fd,buffer,offset,buffer.length-offset,offset);
+  if(count===0)break;
+  offset+=count;
+ }
+ const after=fs.fstatSync(fd);
+ if(offset!==st.size||after.size!==st.size||after.dev!==st.dev||
+    after.ino!==st.ino||!after.isFile()||after.nlink!==1||
+    after.mode!==st.mode||after.uid!==st.uid||after.gid!==st.gid||
+    after.mtimeMs!==st.mtimeMs||after.ctimeMs!==st.ctimeMs)
+  throw Error('UNSAFE_MAILBOX_ENTRY');
+ return buffer.subarray(0,offset);
+}
 function readMsg(directory,name){
  const target=path.join(directory,name);
  let fd;
  try{
-  fd=fs.openSync(target,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW);
+  fd=fs.openSync(target,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK);
   const st=fs.fstatSync(fd);
   if(!st.isFile()||st.nlink!==1||(st.mode&0o777)!==0o600||
      (typeof process.getuid==='function'&&st.uid!==process.getuid()))
    throw Error('UNSAFE_MAILBOX_ENTRY');
   if(st.size<1||st.size>RECORD_LIMIT)throw Error('UNSAFE_MAILBOX_ENTRY');
-  const raw=fs.readFileSync(fd);
+  const raw=readBoundedRecord(fd,st);
   if(raw.length!==st.size||!raw.toString('utf8').startsWith(DOMAIN))
    throw Error('UNSAFE_MAILBOX_ENTRY');
   const parsed=exact(JSON.parse(raw.slice(Buffer.byteLength(DOMAIN)).toString('utf8')),RECORD_FIELDS);
@@ -117,14 +135,14 @@ function readAckDigest(directory,name){
  const target=path.join(directory,name);
  let fd;
  try{
-  fd=fs.openSync(target,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW);
+  fd=fs.openSync(target,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK);
   // O_NOFOLLOW + fstat also close the listSafe -> read race.
   const st=fs.fstatSync(fd);
   if(!st.isFile()||st.nlink!==1||(st.mode&0o777)!==0o600||
      (typeof process.getuid==='function'&&st.uid!==process.getuid()))
    throw Error('UNSAFE_MAILBOX_ENTRY');
   if(st.size!==68)throw Error('UNSAFE_MAILBOX_ENTRY');
-  const raw=fs.readFileSync(fd,'utf8');
+  const raw=readBoundedRecord(fd,st).toString('utf8');
   const m=/^V1\n([a-f0-9]{64})\n$/.exec(raw);
   if(!m)throw Error('UNSAFE_MAILBOX_ENTRY');
   return m[1];
