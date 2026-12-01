@@ -286,3 +286,58 @@ test('revocation by another instance during an awaited observation prevents stal
     assert.deepEqual(readFileSync(room.calliopeStore),revokedBytes);
   }finally{release();rmSync(room.home,{recursive:true,force:true});}
 });
+
+test('peer pinning and prekey generation cannot mutate a ratchet during a held request',async()=>{
+  let release,entered;
+  const held=new Promise(resolve=>{release=resolve;});
+  const reading=new Promise(resolve=>{entered=resolve;});
+  const room=await pair(async()=>{entered();await held;return health();});
+  try{
+    const sent=await room.trajectory.sendProxyStatus(room.fields);
+    const replies=sink();
+    const work=room.calliope.receiveProxyStatus(sent.packet,replies);
+    await reading;
+    try{
+      const before=readFileSync(room.calliopeStore);
+      assert.throws(()=>room.calliope.pinPeer(room.trajectory.identityPublicHex()),/ENDPOINT_BUSY/);
+      await assert.rejects(()=>room.calliope.publicBundle(),/ENDPOINT_BUSY/);
+      assert.deepEqual(readFileSync(room.calliopeStore),before);
+    }finally{release();await work;}
+    assert.equal(replies.replies.length,1);
+    const next=await room.trajectory.sendProxyStatus(room.fields);
+    const result=await room.calliope.receiveProxyStatus(next.packet,replies);
+    assert.equal((await room.trajectory.readProxyStatus(result.reply,{...room.fields,requestNonce:next.nonce})).requestNonce,next.nonce);
+  }finally{release();rmSync(room.home,{recursive:true,force:true});}
+});
+
+test('concurrent sender requests preserve each independent ratchet message and binding across restart',async()=>{
+  const room=await pair();
+  try{
+    const fields=Array.from({length:6},(_,i)=>({...room.fields,threadId:'concurrent-'+i}));
+    const sent=await Promise.all(fields.map(value=>room.trajectory.sendProxyStatus(value)));
+    assert.equal(new Set(sent.map(x=>x.nonce)).size,fields.length);
+    assert.equal(new Set(sent.map(x=>x.packet.ciphertext)).size,fields.length);
+    const restarted=await open('trajectory',room.trajectoryStore,undefined,()=>room.clock());
+    const replies=sink();
+    const responses=await Promise.all(sent.map(x=>room.calliope.receiveProxyStatus(x.packet,replies)));
+    const rendered=await Promise.all(responses.map((x,i)=>restarted.readProxyStatus(x.reply,{...fields[i],requestNonce:sent[i].nonce})));
+    assert.deepEqual(rendered.map(x=>x.threadId),fields.map(x=>x.threadId));
+    assert.deepEqual(rendered.map(x=>x.requestNonce),sent.map(x=>x.nonce));
+    assert.equal(replies.replies.length,fields.length);
+  }finally{rmSync(room.home,{recursive:true,force:true});}
+});
+
+test('simultaneous reads of the same reply consume a pending request only once',async()=>{
+  const room=await pair();
+  try{
+    const sent=await room.trajectory.sendProxyStatus(room.fields);
+    const received=await room.calliope.receiveProxyStatus(sent.packet,sink());
+    const view={...room.fields,requestNonce:sent.nonce};
+    const results=await Promise.allSettled([room.trajectory.readProxyStatus(received.reply,view),room.trajectory.readProxyStatus(received.reply,view)]);
+    assert.equal(results.filter(x=>x.status==='fulfilled').length,1);
+    const denied=results.find(x=>x.status==='rejected');
+    assert.match(denied.reason.message,/STATUS_RESULT_UNBOUND/);
+    const reopened=await open('trajectory',room.trajectoryStore,undefined,()=>room.clock());
+    await assert.rejects(()=>reopened.readProxyStatus(received.reply,view),/STATUS_RESULT_UNBOUND/);
+  }finally{rmSync(room.home,{recursive:true,force:true});}
+});
