@@ -182,7 +182,7 @@ export async function createSignalEndpoint({
   async function identitySha256(){
     return sha256(identitySecret.getPublicKey().serialize());
   }
-  async function publicBundle(){
+  async function publicBundleOnce(){
     requireActive();
     const ec=Signal.PrivateKey.generate();
     const signedKey=Signal.PrivateKey.generate();
@@ -205,12 +205,13 @@ export async function createSignalEndpoint({
   }
   function pinPeer(identityHex){
     requireActive();
+    if(operationCount!==0)throw Error('ENDPOINT_BUSY');
     const next=Signal.PublicKey.deserialize(Buffer.from(identityHex,'hex'));
     if(pinned&&!pinned.equals(next))throw Error('IDENTITY_CHANGED');
     pinned=next;
     checkpoint();
   }
-  async function acceptPeerBundle(bundle){
+  async function acceptPeerBundleOnce(bundle){
     requireActive();
     if(!pinned||Buffer.from(pinned.serialize()).toString('hex')!==bundle.identityPublic)
       throw Error('UNTRUSTED_BUNDLE_IDENTITY');
@@ -268,7 +269,7 @@ export async function createSignalEndpoint({
     if(!view||typeof view!=='object'||Array.isArray(view)||view.origin!=='host')
       throw Error('HOST_BINDING_REQUIRED');
   }
-  async function sendProxyStatus(binding){
+  async function sendProxyStatusOnce(binding){
     if(role!=='trajectory')throw Error('SENDER_ROLE_REQUIRED');
     requireActive();
     requireHostBinding(binding);
@@ -301,16 +302,37 @@ export async function createSignalEndpoint({
   function requestFresh(sentAtMs,clock){
     return Number.isSafeInteger(clock)&&sentAtMs<=clock+5000&&clock-sentAtMs<=REQUEST_WINDOW_MS;
   }
-  // The endpoint's one ratchet must not be advanced by competing receives.
-  // A bounded queue preserves the existing retry result for exact duplicates.
-  let receiveTail=Promise.resolve();
-  let receiveQueued=0;
+  // All asynchronous operations on this endpoint's single ratchet/store
+  // share one bounded FIFO. Maintenance refuses active/queued traffic rather
+  // than generating prekeys or resetting sessions behind a pending request.
+  // Revocation is intentionally synchronous and never waits for the queue.
+  let operationTail=Promise.resolve();
+  let operationCount=0;
+  function schedule(operation,{maintenance=false}={}){
+    if(operationCount>=BINDING_CAP||(maintenance&&operationCount!==0))
+      return Promise.reject(Error('ENDPOINT_BUSY'));
+    operationCount++;
+    const work=operationTail.then(()=>{
+      requireActive();
+      return operation();
+    });
+    const finished=work.finally(()=>{operationCount--;});
+    operationTail=finished.catch(()=>{});
+    return finished;
+  }
+  function publicBundle(){return schedule(()=>publicBundleOnce(),{maintenance:true});}
+  function acceptPeerBundle(bundle){
+    const snapshot=bundle&&typeof bundle==='object'?{...bundle}:bundle;
+    return schedule(()=>acceptPeerBundleOnce(snapshot),{maintenance:true});
+  }
+  function sendProxyStatus(binding){
+    const snapshot=binding&&typeof binding==='object'?{...binding}:binding;
+    return schedule(()=>sendProxyStatusOnce(snapshot));
+  }
   function receiveProxyStatus(packet,options={}){
-    if(receiveQueued>=BINDING_CAP)return Promise.reject(Error('ENDPOINT_BUSY'));
-    receiveQueued++;
-    const work=receiveTail.then(()=>receiveProxyStatusOnce(packet,options));
-    receiveTail=work.catch(()=>{}).finally(()=>{receiveQueued--;});
-    return work;
+    const snapshot=packet&&typeof packet==='object'?{...packet}:packet;
+    const enqueueReply=options?.enqueueReply;
+    return schedule(()=>receiveProxyStatusOnce(snapshot,{enqueueReply}));
   }
   function denyAccepted(accepted,code){
     // Keep the original nonce reservation and terminal decision even when the
@@ -383,7 +405,12 @@ export async function createSignalEndpoint({
     checkpoint();
     return {ackAfterDurable:true,reply,retry};
   }
-  async function readProxyStatus(packet,view){
+  function readProxyStatus(packet,view){
+    const snapshot=packet&&typeof packet==='object'?{...packet}:packet;
+    const bound=view&&typeof view==='object'?{...view}:view;
+    return schedule(()=>readProxyStatusOnce(snapshot,bound));
+  }
+  async function readProxyStatusOnce(packet,view){
     if(role!=='trajectory')throw Error('SENDER_ROLE_REQUIRED');
     requireActive();
     requireHostBinding(view);
