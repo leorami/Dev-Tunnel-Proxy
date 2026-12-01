@@ -185,4 +185,31 @@ class PublicEntryExperienceTests(unittest.TestCase):
         self.assert_no_external()
 
 
+
+    def test_desktop_feature_actions_share_a_baseline(self):
+        page=self.open("/")
+        links=page.locator(".feature a")
+        self.assertEqual(links.count(),3)
+        ys=[links.nth(i).bounding_box()["y"] for i in range(3)]
+        self.assertLessEqual(max(ys)-min(ys),2,"feature card actions should share one visual baseline")
+        self.assert_no_external()
+
+    def test_blocked_or_unavailable_signin_is_not_mislabeled_a_bad_password(self):
+        for status,message in (
+            (403,"Sign-in request blocked"),
+            (429,"Too many attempts"),
+            (503,"Sign-in is temporarily unavailable"),
+        ):
+            with self.subTest(status=status):
+                self.reply=(status,{"ok":False,"error":"fixture internal diagnostic"})
+                page=self.open(LOGIN)
+                page.get_by_label("Admin password").fill(FIXTURE_PASSWORD)
+                page.get_by_role("button",name="Sign in",exact=True).click()
+                alert=page.get_by_role("alert")
+                expect(alert).to_contain_text(message)
+                self.assertNotIn("fixture internal diagnostic",alert.inner_text())
+                self.assertNotIn("Password not accepted",alert.inner_text())
+                expect(page.get_by_role("button",name="Sign in",exact=True)).to_be_enabled()
+                self.assert_no_external()
+
 if __name__ == '__main__': unittest.main()
