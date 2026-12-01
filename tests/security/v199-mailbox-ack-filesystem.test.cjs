@@ -230,3 +230,55 @@ test('mailbox record reads use a bounded descriptor read rather than reading to 
   }
  }finally{s.close();}
 });
+
+function withSyncFault(file,operation){
+ const original=fs.fsyncSync;
+ let attempts=0;
+ fs.fsyncSync=function(fd){
+  const current=fs.fstatSync(fd),target=fs.statSync(file,{throwIfNoEntry:false});
+  if(target&&current.dev===target.dev&&current.ino===target.ino){
+   attempts++;const err=Error('fixture fsync fault');err.code='EIO';throw err;
+  }
+  return original.call(fs,fd);
+ };
+ try{return {result:operation(),attempts};}
+ finally{fs.fsyncSync=original;}
+}
+test('retry cannot report durable enqueue while the retained record still fails fsync',()=>{
+ const s=sandbox();try{
+  const p=accepted(),m=createPrivateSignalMailbox({directory:s.dir,now:()=>NOW});
+  const msg=path.join(s.dir,p.messageId+'.msg');
+  const first=withSyncFault(msg,()=>m.enqueue(p));
+  assert.equal(first.result.ok,false);assert.equal(first.attempts,1);
+  assert.ok(fs.existsSync(msg));
+  const retry=withSyncFault(msg,()=>createPrivateSignalMailbox({directory:s.dir,now:()=>NOW}).enqueue(p));
+  assert.equal(retry.result.ok,false);assert.ok(retry.attempts>0);
+  assert.equal(m.enqueue(p).ok,true);
+  assert.equal(m.list('calliope').items.length,1);
+ }finally{s.close();}
+});
+test('retry cannot report durable enqueue while mailbox directory sync still fails',()=>{
+ const s=sandbox();try{
+  const p=accepted(),m=createPrivateSignalMailbox({directory:s.dir,now:()=>NOW});
+  const first=withSyncFault(s.dir,()=>m.enqueue(p));
+  assert.equal(first.result.ok,false);assert.equal(first.attempts,1);
+  const retry=withSyncFault(s.dir,()=>m.enqueue(p));
+  assert.equal(retry.result.ok,false);assert.ok(retry.attempts>0);
+  assert.equal(m.enqueue(p).ok,true);
+ }finally{s.close();}
+});
+test('a complete-looking ACK with failed sync cannot silently suppress a retained message',()=>{
+ const s=sandbox();try{
+  const p=accepted(),m=createPrivateSignalMailbox({directory:s.dir,now:()=>NOW});
+  assert.equal(m.enqueue(p).ok,true);
+  const ack=path.join(s.dir,p.messageId+'.ack');
+  const first=withSyncFault(ack,()=>m.ack({recipient:'calliope',messageId:p.messageId}));
+  assert.equal(first.result.ok,false);assert.equal(first.attempts,1);
+  assert.ok(fs.existsSync(path.join(s.dir,p.messageId+'.msg')));
+  const restarted=createPrivateSignalMailbox({directory:s.dir,now:()=>NOW});
+  const read=withSyncFault(ack,()=>restarted.list('calliope'));
+  assert.equal(read.result.ok,false);assert.ok(read.attempts>0);
+  const recovered=restarted.list('calliope');
+  assert.equal(recovered.ok,true);assert.equal(recovered.items.length,0);
+ }finally{s.close();}
+});
