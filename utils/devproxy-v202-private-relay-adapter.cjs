@@ -46,10 +46,14 @@ function createPrivateRelayAdapter({
   service,credentialPath,senderProof,now=Date.now
 }={}){
   if(!service||!isPrivateSignalMailbox(service.mailbox)||
+     typeof service.bindHostSender!=='function'||
      typeof service.resolveAuthenticatedSender!=='function'||
      typeof service.isRecipientEnrolled!=='function')
     throw Error('SIGNAL_PRIVATE_SERVICE_NOT_ENROLLED');
   const credential=readServiceCredential(credentialPath);
+  // Capture the locally configured identity only after credential validation.
+  // This binding must not silently adopt a different enrollment on retry.
+  const boundSenderProof=service.bindHostSender(senderProof);
   function hostOwnedBinding({threadId,recipientSignalKeySha256}={}){
     if(typeof threadId!=='string'||!THREAD.test(threadId))
       throw Error('HOST_THREAD_REQUIRED');
@@ -66,7 +70,7 @@ function createPrivateRelayAdapter({
     if(!reply||typeof reply.ciphertext!=='string'||![2,3].includes(reply.messageType))
       return Object.freeze({ok:false,status:'PRIVATE_MAILBOX_DENIED'});
     let principal;
-    try{principal=service.resolveAuthenticatedSender(senderProof);}
+    try{principal=service.resolveAuthenticatedSender(boundSenderProof);}
     catch{return Object.freeze({ok:false,status:'SIGNAL_PRIVATE_SERVICE_NOT_ENROLLED'});}
     if(!principal)return Object.freeze({ok:false,status:'SIGNAL_PRIVATE_SERVICE_NOT_ENROLLED'});
     let at;
@@ -86,7 +90,7 @@ function createPrivateRelayAdapter({
       version:1,recipient:principal.recipient,messageId,
       signalMessageType:reply.messageType,ciphertextBase64url:reply.ciphertext,
       createdAtMs:at-1,expiresAtMs:at+20000
-    },senderProof);
+    },boundSenderProof);
     if(!admitted.ok)return admitted;
     return service.mailbox.enqueue(admitted);
   }
