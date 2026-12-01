@@ -318,3 +318,27 @@ test('V232 inverse retains a newly introduced content-addressed asset for open t
   assert.equal(fs.readFileSync(old,'utf8'),'original');
   assert.deepEqual(fs.readFileSync(path.join(docroot,'status',name)),bytes);
 });
+
+for (const damage of ['corrupt', 'missing']) {
+  test(`V233 refuses ${damage} early custody before restoring any destination`, (t) => {
+    const { docroot, custodyDir, old, row } = releaseFixture(t);
+    const { installWorkspace, rollbackWorkspace } = installer();
+    const second = path.join(docroot, 'dashboard', 'index.html');
+    const added = path.join(docroot, 'status', 'login.html');
+    fs.writeFileSync(second, 'previous dashboard');
+    installWorkspace({ docroot, custodyDir, destinations: [
+      row('status', 'health.html', 'new health'),
+      row('dashboard', 'index.html', 'new dashboard'),
+      row('status', 'login.html', 'new login'),
+    ] });
+    const preimage = path.join(custodyDir, '0.preimage');
+    if (damage === 'corrupt') fs.writeFileSync(preimage, 'corrupt health');
+    else fs.unlinkSync(preimage);
+    const journal = fs.readFileSync(path.join(custodyDir, 'journal.json'));
+    assert.throws(() => rollbackWorkspace(docroot, custodyDir), /custody drift|ENOENT/);
+    assert.equal(fs.readFileSync(old, 'utf8'), 'new health');
+    assert.equal(fs.readFileSync(second, 'utf8'), 'new dashboard');
+    assert.equal(fs.readFileSync(added, 'utf8'), 'new login');
+    assert.deepEqual(fs.readFileSync(path.join(custodyDir, 'journal.json')), journal);
+  });
+}
