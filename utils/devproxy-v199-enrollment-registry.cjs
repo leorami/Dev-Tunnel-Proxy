@@ -56,7 +56,9 @@ function openEnrollmentRegistry(directory){
   let parsed;
   try{parsed=JSON.parse(raw.toString('utf8'));}
   catch{throw Error('UNSAFE_ENROLLMENT_FILE');}
-  if(!parsed||parsed.version!==1||!Array.isArray(parsed.devices)||
+  if(!parsed||parsed.version!==1||
+     (Object.hasOwn(parsed,'generation')&&(typeof parsed.generation!=='string'||!SHA.test(parsed.generation)))||
+     !Array.isArray(parsed.devices)||
      parsed.devices.length>16||parsed.devices.some(record=>!validRecord(record)))
    throw Error('UNSAFE_ENROLLMENT_FILE');
   const devices=new Set(),roles=new Set();
@@ -76,7 +78,11 @@ function openEnrollmentRegistry(directory){
   if(devices.some(record=>!validRecord(record)))throw Error('ENROLLMENT_IDENTITY_BINDING');
   // The digest is of the exact bytes used to make the authorization
   // decision. The existing writer lock and CAS refuse a stale mutation.
-  writePrivateSealedStore(file,Buffer.from(JSON.stringify({version:1,devices}),'utf8'),{expectedSha256});
+  // A successful mutation must never recreate earlier registry bytes, even
+  // when identical public identities are explicitly enrolled after revocation.
+  // Legacy version-1 records remain read-only compatible until the next write.
+  const generation=crypto.randomBytes(32).toString('hex');
+  writePrivateSealedStore(file,Buffer.from(JSON.stringify({version:1,generation,devices}),'utf8'),{expectedSha256});
  }
  function lookup(deviceId){
   if(typeof deviceId!=='string'||!SHA.test(deviceId))return null;
