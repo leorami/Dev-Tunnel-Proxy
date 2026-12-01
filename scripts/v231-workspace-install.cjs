@@ -364,6 +364,10 @@ function rollbackWorkspace(docroot, custodyDir) {
   for (const action of actions) {
     if (action.op === 'restore') {
       if (!action.row.meta) throw new Error('metadata uncopyable: missing');
+      const preimage = readFileNoFollow(path.join(custody, `${action.row.index}.preimage`));
+      if (sha256(preimage.bytes) !== action.row.previousSha) throw new Error('custody drift');
+      // Use the exact bytes validated before the first destination mutation.
+      action.preimageBytes = preimage.bytes;
       probeMetadata(custody, action.row.meta);
     }
   }
@@ -372,9 +376,7 @@ function rollbackWorkspace(docroot, custodyDir) {
     const dir = path.join(root, row.root);
     if (op === 'restore') {
       if (classify(root, row) !== 'installed') throw new Error('destination drift');
-      const preimage = readFileNoFollow(path.join(custody, `${row.index}.preimage`));
-      if (sha256(preimage.bytes) !== row.previousSha) throw new Error('custody drift');
-      commitFile(dir, row.dest, preimage.bytes, row.meta);
+      commitFile(dir, row.dest, action.preimageBytes, row.meta);
       row.state = 'restored';
     } else if (op === 'unlink') {
       if (classify(root, row) !== 'installed') throw new Error('destination drift');
