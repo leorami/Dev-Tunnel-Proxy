@@ -1,0 +1,199 @@
+"""Synthetic V231 workspace frames from the committed source. No listener and no owner data."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import struct
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+
+from playwright.sync_api import sync_playwright
+
+from tests.visuals.status_browser_harness import FIXTURE_ORIGIN, StatusBrowser
+
+
+def png_size(data: bytes) -> tuple[int, int]:
+    if data[12:16] != b"IHDR":
+        raise RuntimeError("not a png")
+    return struct.unpack(">II", data[16:24])
+
+
+def shoot(page, out: Path, source: str, served: str, width: int, height: int, theme: str, frames: list) -> None:
+    target = out / f"{frames and ''}"
+    del target
+    file = out / f"{len(frames):02d}-{served.strip('/').replace('/', '-') or 'root'}.png"
+    # The caller passes the filename through page metadata.
+    name = page.evaluate("() => document.documentElement.dataset.captureName")
+    file = out / f"{name}.png"
+    page.screenshot(path=str(file), full_page=False)
+    data = file.read_bytes()
+    image_width, image_height = png_size(data)
+    frames.append({
+        "file": file.name,
+        "source": source,
+        "served": served,
+        "viewport": [width, height],
+        "theme": theme,
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "width": image_width,
+        "height": image_height,
+    })
+
+
+def capture_settings(browser, out: Path, source: str, frames: list) -> None:
+    """Real status page, scripted settings replies. No owner endpoint."""
+    from urllib.parse import urlparse
+
+    def serve(route, mode: str) -> None:
+        parsed = urlparse(route.request.url)
+        path = parsed.path or "/"
+        if parsed.hostname != "devproxy-fixture.invalid":
+            route.abort()
+            return
+        if path == "/devproxy/api/settings/auto-scan":
+            if route.request.method == "GET":
+                route.fulfill(status=200, content_type="application/json", body=json.dumps({
+                    "ok": True, "settings": {"enabled": True, "intervalSeconds": 30},
+                }))
+                return
+            if mode == "uncertain":
+                route.fulfill(status=500, content_type="application/json", body=json.dumps({"ok": False}))
+                return
+            route.fulfill(status=200, content_type="application/json", body=json.dumps({
+                "ok": True, "settings": json.loads(route.request.post_data or "{}"),
+            }))
+            return
+        target = ROOT / "status" / path.removeprefix("/status/")
+        if path.startswith("/status/") and target.is_file() and route.request.method == "GET":
+            kind = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml"}.get(target.suffix, "application/octet-stream")
+            route.fulfill(content_type=kind, body=target.read_bytes())
+            return
+        if path == "/config":
+            route.fulfill(content_type="application/json", body=b'{"apiBasePath":"/devproxy/api","version":"1.0.0"}')
+            return
+        if path == "/routes.json":
+            route.fulfill(content_type="application/json", body=b'{"generatedAt":"2026-11-03T06:33:01.466Z","summary":{"local-proxy":{},"ngrok":{}},"metadata":{},"nginxConflicts":{"totalConflicts":0},"nginxWarnings":[]}')
+            return
+        route.fulfill(status=200, content_type="application/json", body=b'{"ok":true}')
+
+    for mode, name in (("uncertain", "settings-uncertain-compact"), ("saved", "settings-saved-compact")):
+        context = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=1)
+        def handle(route, _request=None, chosen=mode):
+            serve(route, chosen)
+        context.route("**/*", handle)
+        page = context.new_page()
+        page.goto(FIXTURE_ORIGIN + "/status/status.html", wait_until="domcontentloaded", timeout=20000)
+        page.locator("#settingsCard > summary").click()
+        page.wait_for_function(
+            "() => document.querySelector('#monitoringSettingsHost')?.shadowRoot?.querySelector('#autoScanInterval') && !document.querySelector('#monitoringSettingsHost').shadowRoot.querySelector('#autoScanInterval').disabled",
+            timeout=8000,
+        )
+        page.evaluate("""() => {
+          const root = document.querySelector('#monitoringSettingsHost').shadowRoot;
+          const input = root.querySelector('#autoScanInterval');
+          input.value = '45';
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          root.querySelector('#autoScanSave').click();
+        }""")
+        page.wait_for_timeout(800)
+        state = page.evaluate("() => document.querySelector('#monitoringSettingsHost').shadowRoot.querySelector('#autoScanState').textContent")
+        if mode == "uncertain" and "uncertain" not in state:
+            raise SystemExit(f"settings state {state}")
+        if mode == "saved" and "Saved" not in state:
+            raise SystemExit(f"settings state {state}")
+        page.locator("#monitoringSettingsHost").scroll_into_view_if_needed()
+        page.evaluate("(name) => { document.documentElement.dataset.captureName = name }", name)
+        shoot(page, out, source, "/status/status.html", 390, 844, "light", frames)
+        context.close()
+
+
+def main() -> None:
+    out = Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "devproxy-v231-pixels"
+    if not out.is_absolute():
+        raise SystemExit("capture output must be absolute")
+    out.mkdir(parents=True, exist_ok=True)
+    source = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    frames: list[dict] = []
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        session = StatusBrowser(ROOT, browser)
+        shots = [
+            ("applications-compact-closed", "/status/status.html", 390, 844, "light", False),
+            ("applications-compact-open", "/status/status.html", 390, 844, "light", True),
+            ("routes-desktop", "/dashboard/", 1365, 900, "light", False),
+            ("welcome-light", "/status/index.html", 1365, 900, "light", False),
+            ("welcome-dark", "/status/index.html", 390, 844, "dark", False),
+            ("login-light", "/status/login.html", 1365, 900, "light", False),
+            ("login-dark", "/status/login.html", 390, 844, "dark", False),
+        ]
+        for name, path, width, height, theme, open_menu in shots:
+            ready = "dom" if "index.html" in path or "login.html" in path else ("dashboard" if path.startswith("/dashboard") else "header")
+            page = session.open(path, width, height, theme, ready=ready, reports="empty")
+            if path.endswith("status.html"):
+                page.wait_for_selector(".app-card", timeout=8000)
+            if open_menu:
+                page.locator("button[aria-controls='workspace-nav']").click()
+            page.evaluate("(name) => { document.documentElement.dataset.captureName = name }", name)
+            shoot(page, out, source, path, width, height, theme, frames)
+            session.close_page()
+
+        page = session.open("/status/reports.html", 1365, 900, "light", ready="header", reports="pair")
+        page.wait_for_selector("[data-report-catalog='populated']", timeout=8000)
+        page.locator('[data-report-name="health-synthetic.json"]').click()
+        page.wait_for_selector('[data-report-selected="health-synthetic.json"]', timeout=8000)
+        page.evaluate("() => { document.documentElement.dataset.captureName = 'reports-selected-desktop' }")
+        shoot(page, out, source, "/status/reports.html", 1365, 900, "light", frames)
+        page.locator('[data-report-name="health-synthetic-older.json"]').click()
+        page.wait_for_selector('[data-report-comparison="available"]', timeout=8000)
+        page.evaluate("() => { document.documentElement.dataset.captureName = 'reports-compared-desktop' }")
+        shoot(page, out, source, "/status/reports.html", 1365, 900, "light", frames)
+        session.close_page()
+
+        page = session.open("/status/reports.html", 390, 844, "dark", ready="header", reports="bare")
+        page.wait_for_selector("[data-report-catalog='populated']", timeout=8000)
+        page.locator('[data-report-name="health-bare-a.json"]').click()
+        page.locator('[data-report-name="health-bare-b.json"]').click()
+        page.wait_for_selector('[data-report-comparison="unavailable"]', timeout=8000)
+        page.evaluate("() => { document.documentElement.dataset.captureName = 'reports-unavailable-compact' }")
+        shoot(page, out, source, "/status/reports.html", 390, 844, "dark", frames)
+        session.close_page()
+
+        page = session.open("/status/reports.html", 1365, 900, "light", ready="header", reports="partial")
+        page.wait_for_selector("[data-report-catalog='partial']", timeout=8000)
+        page.locator("#reportCleanup summary").click()
+        page.locator("#prune7").click()
+        page.wait_for_selector(".dialog-modal", timeout=4000)
+        page.evaluate("() => { document.documentElement.dataset.captureName = 'reports-retention-desktop' }")
+        shoot(page, out, source, "/status/reports.html", 1365, 900, "light", frames)
+        page.locator(".dialog-btn-cancel").click()
+        session.close_page()
+
+        page = session.open("/status/status.html", 1365, 900, "light")
+        page.wait_for_selector("#calliopeOpen", timeout=8000)
+        page.locator("#calliopeOpen").click()
+        page.wait_for_selector("#aiLocalModelConsent", timeout=8000)
+        page.evaluate("() => { document.documentElement.dataset.captureName = 'consent-desktop' }")
+        shoot(page, out, source, "/status/status.html", 1365, 900, "light", frames)
+        session.close_page()
+
+        page = session.open("/status/status.html", 390, 844, "light")
+        page.wait_for_selector("#settingsCard", timeout=8000)
+        page.locator("#settingsCard > summary").click()
+        page.locator("#monitoringSettingsHost").scroll_into_view_if_needed(timeout=8000)
+        page.evaluate("() => { document.documentElement.dataset.captureName = 'settings-unavailable-compact' }")
+        shoot(page, out, source, "/status/status.html", 390, 844, "light", frames)
+        session.close_page()
+        capture_settings(browser, out, source, frames)
+        browser.close()
+    manifest = {"source": source, "integratedWorkspace": True, "frames": frames}
+    (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    print(out)
+
+
+if __name__ == "__main__":
+    main()

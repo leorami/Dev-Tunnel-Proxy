@@ -1095,6 +1095,8 @@ async function handle(req, res){
           text: result.text,
           truncated: false,
           mtimeMs: result.mtimeMs,
+          fileModifiedMs: result.fileModifiedMs,
+          observedAt: result.observedAt,
         });
       }catch(e){
         return send(res, 500, { ok:false, error: 'report_read_failed', code: 'REPORTS_READ_EXCEPTION' });

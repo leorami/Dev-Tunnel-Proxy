@@ -141,15 +141,41 @@ function serviceIdentity() {
   });
 }
 
+const WORKSPACE_SOURCES = Object.freeze([
+  ['status/index.html', 'status', 'index.html'],
+  ['status/login.html', 'status', 'login.html'],
+  ['status/status.html', 'status', 'status.html'],
+  ['status/health.html', 'status', 'health.html'],
+  ['status/reports.html', 'status', 'reports.html'],
+  ['dashboard/public/index.html', 'dashboard', 'index.html'],
+]);
+
+function workspaceDestinations(root, commit) {
+  const listed = git(root, ['ls-files', 'status', 'dashboard/public']).split('\n').filter(Boolean);
+  const names = new Set();
+  for (const rel of listed) {
+    if (/^status\/(?:common|monitoring-settings)\.v[0-9]+-[0-9a-f]{12}\.(?:css|js)$/.test(rel) || rel === 'status/monitoring-settings.js') {
+      names.add(rel);
+    }
+  }
+  const documents = WORKSPACE_SOURCES.map(([source, rootName, dest]) => ({
+    path: source, root: rootName, dest, sha256: sha256(trackedBytes(root, commit, source)),
+  }));
+  const assets = [...names].sort().map((source) => ({
+    path: source,
+    root: 'status',
+    dest: source.slice('status/'.length),
+    sha256: sha256(trackedBytes(root, commit, source)),
+  }));
+  return [...documents, ...assets];
+}
+
 function staticAssets(root,commit) {
   const health = trackedBytes(root,commit,'status/health.html').toString('utf8');
   const cssName = health.match(/\/status\/(common\.v230-[0-9a-f]{12}\.css)/)[1];
   const jsName = health.match(/\/status\/(common\.v230-[0-9a-f]{12}\.js)/)[1];
-  const files = [cssName, jsName, ...DOCUMENTS].map((name) => {
-    const bytes = trackedBytes(root,commit,'status/'+name);
-    return { path: `status/${name}`, sha256: sha256(bytes) };
-  });
-  return { cssName, jsName, files };
+  const destinations = workspaceDestinations(root, commit);
+  return { cssName, jsName, files: destinations };
 }
 
 function buildManifest(root) {
@@ -160,6 +186,7 @@ function buildManifest(root) {
   }));
   const reviewedDocs = REVIEWED_DOCS.map(rel => ({path:rel,sha256:sha256(trackedBytes(root,commit,rel))}));
   const identity = serviceIdentity();
+  const assets = staticAssets(root,commit);
   const manifest = {
     code: 'V225_RELEASE_PACKAGE',
     running: false,
@@ -169,7 +196,8 @@ function buildManifest(root) {
     entrypoints: ENTRYPOINTS.slice(),
     closure: files,
     reviewedDocs,
-    staticAssets: staticAssets(root,commit),
+    staticAssets: assets,
+    workspace: { destinations: assets.files },
     service: identity,
     installer: 'scripts/v216-frontend-install.cjs',
     installerGuard: 'temporary-directory-and-not-a-git-checkout',
@@ -221,15 +249,23 @@ function stagePackage(root, target) {
     if (sha256(bytes) !== file.sha256) throw new Error(`drift:${file.path}`);
     fs.writeFileSync(out, bytes, { mode: 0o600, flag: 'wx' });
   }
-  for (const file of manifest.staticAssets.files) {
-    const name = path.basename(file.path);
+  for (const name of [manifest.staticAssets.cssName, manifest.staticAssets.jsName, ...DOCUMENTS]) {
+    const bytes = trackedBytes(root,manifest.sourceCommit,'status/'+name);
+    fs.writeFileSync(path.join(dest, 'static', name), bytes, { mode: 0o600, flag: 'wx' });
+  }
+  for (const file of manifest.workspace.destinations) {
     const bytes = trackedBytes(root,manifest.sourceCommit,file.path);
     if (sha256(bytes) !== file.sha256) throw new Error(`drift:${file.path}`);
-    fs.writeFileSync(path.join(dest, 'static', name), bytes, { mode: 0o600 });
+    const out = path.join(dest, 'static', file.root, file.dest);
+    fs.mkdirSync(path.dirname(out), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(out, bytes, { mode: 0o600, flag: 'wx' });
   }
   const inverse = {
     order: INVERSE.slice(),
     documents: DOCUMENTS.slice(),
+    workspace: manifest.workspace.destinations.map((file) => ({
+      source: file.path, root: file.root, dest: file.dest, sha256: file.sha256,
+    })),
     assetsRetainedForOpenTabs: [manifest.staticAssets.cssName, manifest.staticAssets.jsName],
     apiClosure: manifest.closure.map((file) => file.path),
     reviewedDocs: manifest.reviewedDocs.map(file=>file.path),

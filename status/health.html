@@ -102,6 +102,16 @@
         .quick-actions{gap:6px}
       }
     </style>
+  
+    <style data-workspace-grammar>
+      body > header nav[aria-label="Workspace"] a {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        font-size: 14px;
+        border-radius: 8px;
+        box-shadow: none;
+      }
+      body > header { box-shadow: none; }
+    </style>
   </head>
   <body data-page="health">
     <script>window.addEventListener('DOMContentLoaded', function(){ try{ window.DTP && DTP.attachHeader && DTP.attachHeader('health'); }catch{} try{ window.DTP && DTP.attachCalliope && DTP.attachCalliope(); }catch{} try{ window.DTP && DTP.initTheme && DTP.initTheme(); }catch{} try{ window.DTP && DTP.registerHeaderRefresh && DTP.registerHeaderRefresh({ label: 'Re-read health and the last scan report', run: function(status){ return refreshHealth(status); } }); }catch{} });</script>
