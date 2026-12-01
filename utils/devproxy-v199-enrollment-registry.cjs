@@ -48,11 +48,11 @@ function openEnrollmentRegistry(directory){
  // Created explicitly during owner-visible provisioning of existing 0700
  // enrollment directory. Missing directory denies; never auto-create.
  const nonceDir=path.join(directory,'proof-nonces');
- function load(){
+ function loadSnapshot(){
   let raw;
   try{raw=readPrivateSealedStore(file);}
   catch{throw Error('UNSAFE_ENROLLMENT_FILE');}
-  if(raw===null)return [];
+  if(raw===null)return {devices:[],sha256:null};
   let parsed;
   try{parsed=JSON.parse(raw.toString('utf8'));}
   catch{throw Error('UNSAFE_ENROLLMENT_FILE');}
@@ -65,11 +65,14 @@ function openEnrollmentRegistry(directory){
     throw Error('UNSAFE_ENROLLMENT_FILE');
    devices.add(record.deviceId);roles.add(record.role);
   }
-  return parsed.devices;
+  return {devices:parsed.devices,sha256:crypto.createHash('sha256').update(raw).digest('hex')};
  }
- function save(devices){
+ function load(){return loadSnapshot().devices;}
+ function save(devices,expectedSha256){
   if(devices.some(record=>!validRecord(record)))throw Error('ENROLLMENT_IDENTITY_BINDING');
-  writePrivateSealedStore(file,Buffer.from(JSON.stringify({version:1,devices}),'utf8'));
+  // The digest is of the exact bytes used to make the authorization
+  // decision. The existing writer lock and CAS refuse a stale mutation.
+  writePrivateSealedStore(file,Buffer.from(JSON.stringify({version:1,devices}),'utf8'),{expectedSha256});
  }
  function lookup(deviceId){
   if(typeof deviceId!=='string'||!SHA.test(deviceId))return null;
@@ -78,7 +81,10 @@ function openEnrollmentRegistry(directory){
  function enroll(record){
   if(!validRecord(record))throw Error('ENROLLMENT_IDENTITY_BINDING');
   if(record.revoked!==false)throw Error('INVALID_ENROLLMENT_RECORD');
-  const before=load();
+  const snapshot=loadSnapshot();
+  const before=snapshot.devices;
+  if(before.some(item=>item.deviceId===record.deviceId&&item.role!==record.role))
+   throw Error('ENROLLMENT_DEVICE_ROLE_MISMATCH');
   const active=before.find(item=>item.role===record.role&&!item.revoked);
   if(active&&(active.deviceId!==record.deviceId||
       active.transportPublicKeySpki!==record.transportPublicKeySpki||
@@ -92,13 +98,14 @@ function openEnrollmentRegistry(directory){
    signalIdentitySha256:record.signalIdentitySha256,
    peerSignalIdentitySha256:record.peerSignalIdentitySha256,revoked:false
   });
-  save(devices);
+  save(devices,snapshot.sha256);
  }
  function revoke(deviceId){
-  const devices=load();
+  const snapshot=loadSnapshot();
+  const devices=snapshot.devices;
   const found=devices.find(item=>item.deviceId===deviceId);
   if(!found)return false;
-  found.revoked=true;save(devices);return true;
+  found.revoked=true;save(devices,snapshot.sha256);return true;
  }
  function role(name){
   const matches=load().filter(item=>item.role===name&&!item.revoked);
