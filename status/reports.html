@@ -321,7 +321,7 @@
               if (parsed && validObserved(parsed.generatedAt)) observedValue = parsed.generatedAt;
             } catch { /* the report text is not JSON */ }
           }
-          const observed = observedValue ? formatUtc(observedValue) + ' · exact ' + exactUtc(observedValue) : 'Observation time unavailable';
+          const observed = observedValue ? 'Observation ' + formatUtc(observedValue) + ' · exact ' + exactUtc(observedValue) : 'Observation time unavailable';
           inspection.textContent = shown.name + ' · ' + (shown.kind || kindOf(shown.name)) + ' · File modified ' + formatUtc(Number(shown.fileModifiedMs != null ? shown.fileModifiedMs : shown.mtimeMs)) + ' · ' + observed;
           pre.hidden = false;
           pre.textContent = String(shown.text || '');
