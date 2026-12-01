@@ -230,5 +230,21 @@ class MonitoringSettingsTests(unittest.TestCase):
         self.assertEqual(self.posts(),[])
         self.clean()
 
+
+    def test_recovery_action_precedes_the_disabled_editor_on_compact_screens(self):
+        self.get_reply=(503,{"ok":False})
+        for width,height in ((320,640),(390,844)):
+            with self.subTest(width=width):
+                p=self.open(width,height,"light")
+                button=p.get_by_role("button",name="Retry read")
+                expect(button).to_be_enabled()
+                box=button.bounding_box()
+                self.assertGreaterEqual(box["height"],44)
+                self.assertLessEqual(box["y"]+box["height"],height,
+                    "the recovery action must be visible before scrolling through disabled controls")
+                self.assertLess(box["y"],p.locator("#autoScanEnabled").bounding_box()["y"])
+                self.assertEqual(self.posts(),[])
+        self.clean()
+
 if __name__=="__main__":
     unittest.main()
