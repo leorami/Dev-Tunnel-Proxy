@@ -143,7 +143,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: '52bcb7d625661fe7f696a8421fa819f3edb099e4'
+          ref: 'b1a50465fb07a1f67488b1977615274cac2f3d5d'
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -154,7 +154,7 @@ jobs:
           python -m playwright install --with-deps chromium
       - name: Verify and capture exact component originals
         env:
-          CANDIDATE_SHA: '52bcb7d625661fe7f696a8421fa819f3edb099e4'
+          CANDIDATE_SHA: 'b1a50465fb07a1f67488b1977615274cac2f3d5d'
         run: |
           test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
           python -m unittest -v tests.visuals.test_monitoring_settings_browser
