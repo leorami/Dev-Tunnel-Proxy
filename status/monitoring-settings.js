@@ -63,6 +63,7 @@ button:disabled{cursor:default;opacity:.52}
 .state{margin-top:16px;border-radius:10px;padding:12px 13px;background:var(--ms-tint);color:var(--ms-ink);overflow-wrap:anywhere}
 .state[data-tone=warning]{background:var(--ms-warn-bg);color:var(--ms-warn)}
 .state[data-tone=error]{background:var(--ms-bad-bg);color:var(--ms-bad)}
+.state #autoScanRead{margin-top:10px;border-color:var(--ms-accent);color:var(--ms-accent);background:var(--ms-paper)}
 .state strong{display:block;font-size:14px}.state p{font-size:13px;margin-top:3px}
 .restart{font-size:12px;color:var(--ms-muted);margin-top:13px;line-height:1.55}
 code{font-size:12px;overflow-wrap:anywhere;background:var(--ms-surface);padding:2px 4px;border-radius:4px}
@@ -80,7 +81,7 @@ code{font-size:12px;overflow-wrap:anywhere;background:var(--ms-surface);padding:
     <div class="fact"><small>Reported configuration</small><strong id="autoScanReported">Reading…</strong></div>
     <div class="fact"><small>Running service</small><strong>Runtime not verified</strong></div>
   </div>
-  <div class="state" id="autoScanStatus" role="status" aria-live="polite" aria-atomic="true"><strong id="autoScanState">Reading configuration</strong><p id="autoScanDetail">Waiting for the settings service.</p></div>
+  <div class="state" id="autoScanStatus" role="status" aria-live="polite" aria-atomic="true"><strong id="autoScanState">Reading configuration</strong><p id="autoScanDetail">Waiting for the settings service.</p><button id="autoScanRead" type="button" hidden>Retry read</button></div>
   <form id="autoScanForm" novalidate>
     <fieldset>
       <legend>Edit preferences</legend>
@@ -88,7 +89,7 @@ code{font-size:12px;overflow-wrap:anywhere;background:var(--ms-surface);padding:
       <div class="row"><div><label for="autoScanInterval">Scan interval (seconds)</label><small>Whole seconds, from 5 to 300. Used when scans are enabled.</small></div><input id="autoScanInterval" type="number" inputmode="numeric" min="5" max="300" step="1" aria-describedby="autoScanValidation" disabled></div>
       <p id="autoScanValidation" class="validation" hidden>Enter a whole number from 5 to 300.</p>
     </fieldset>
-    <div class="actions"><button id="autoScanSave" class="primary" type="submit" disabled>Save changes</button><button id="autoScanReset" type="button" disabled>Use defaults</button><button id="autoScanDiscard" type="button" disabled>Discard changes</button><button id="autoScanRead" type="button" hidden>Retry read</button></div>
+    <div class="actions"><button id="autoScanSave" class="primary" type="submit" disabled>Save changes</button><button id="autoScanReset" type="button" disabled>Use defaults</button><button id="autoScanDiscard" type="button" disabled>Discard changes</button></div>
   </form>
   <p class="restart" id="autoScanRestart">The settings service does not verify what the running scanner has applied. No service restart is performed here.</p>
 </section>`;
