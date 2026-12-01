@@ -353,6 +353,15 @@ class StatusBrowser:
                 }],
                 "pagination": {"total": 1},
             })
+        if mode == "bare":
+            return _json({
+                "ok": True,
+                "items": [
+                    {"name": "health-bare-a.json", "size": 2, "mtimeMs": 1762144381466},
+                    {"name": "health-bare-b.json", "size": 2, "mtimeMs": 1762057981466},
+                ],
+                "pagination": {"total": 2},
+            })
         if mode == "pair":
             return _json({
                 "ok": True,
@@ -388,6 +397,8 @@ class StatusBrowser:
             "health-synthetic.json": '{"status":"ok","generatedAt":"2026-01-02T03:04:05.000Z","target":"example-tunnel.invalid"}',
             "health-synthetic-older.json": '{"status":"error","generatedAt":"2026-01-01T03:04:05.000Z","target":"other.invalid"}',
             "scan-apps-synthetic.json": '{"generatedAt":"2026-01-03T00:00:00.000Z","routes":[]}',
+            "health-bare-a.json": "{}",
+            "health-bare-b.json": "{}",
         }.get(name)
         if body is None:
             return _json({"ok": False, "error": "report_not_found"})

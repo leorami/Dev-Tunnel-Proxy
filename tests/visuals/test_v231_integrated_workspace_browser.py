@@ -1,0 +1,160 @@
+"""Integrated V231 workspace journeys. Playwright interception only. No listener or owner data."""
+from __future__ import annotations
+
+import unittest
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+from tests.visuals.status_browser_harness import StatusBrowser
+
+ROOT = Path(__file__).resolve().parents[2]
+PAGES = (
+    "/status/status.html",
+    "/status/health.html",
+    "/status/reports.html",
+    "/dashboard/",
+)
+
+
+class IntegratedWorkspace(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.playwright = sync_playwright().start()
+        cls.browser = cls.playwright.chromium.launch(headless=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.browser.close()
+        cls.playwright.stop()
+
+    def setUp(self):
+        self.session = StatusBrowser(ROOT, self.browser)
+
+    def tearDown(self):
+        self.session.close_page()
+
+    def test_settings_mounts_once_and_does_not_read_before_the_person_opens_it(self):
+        page = self.session.open("/status/status.html", 390, 844, "light")
+        page.wait_for_selector("#settingsCard", timeout=8000)
+        self.assertEqual(page.locator("#monitoringSettingsHost").count(), 1)
+        self.assertIsNone(page.evaluate("() => document.querySelector('#autoScanEnabled')"))
+        self.assertIsNone(page.evaluate("() => document.querySelector('#autoScanInterval')"))
+        self.assertNotIn("loadAutoScanSettings", Path(ROOT, "status/status.html").read_text(encoding="utf-8"))
+        early = [item for item in self.session.traffic if "settings/auto-scan" in item["path"]]
+        self.assertEqual(early, [])
+        page.locator("#settingsCard > summary").click()
+        page.wait_for_function(
+            "() => document.querySelector('#monitoringSettingsHost')?.shadowRoot?.querySelector('#autoScanRead')",
+            timeout=8000,
+        )
+        for width, height in ((320, 640), (390, 844)):
+            page.set_viewport_size({"width": width, "height": height})
+            boxes = page.evaluate(
+                """() => {
+                  const root = document.querySelector('#monitoringSettingsHost').shadowRoot;
+                  const retry = root.querySelector('#autoScanRead').getBoundingClientRect();
+                  const field = root.querySelector('#autoScanInterval').getBoundingClientRect();
+                  return { retry: retry.bottom, field: field.top, disabled: root.querySelector('#autoScanInterval').disabled };
+                }"""
+            )
+            self.assertTrue(boxes["disabled"], width)
+            self.assertLess(boxes["retry"], boxes["field"], width)
+
+    def test_reports_selection_is_explicit_and_comparison_stays_truthful(self):
+        page = self.session.open("/status/reports.html", 1365, 900, "light", ready="header", reports="pair")
+        page.wait_for_selector("[data-report-catalog='populated']", timeout=8000)
+        self.assertIn("File modified", page.locator("#reportCatalog").inner_text())
+        self.assertNotIn(">Observed<", page.content())
+        self.assertTrue(page.locator("[data-report-text]").is_hidden())
+        button = page.locator('[data-report-name="health-synthetic.json"]')
+        box = button.bounding_box()
+        self.assertGreaterEqual(box["height"], 44)
+        self.assertEqual(button.get_attribute("aria-pressed"), "false")
+        button.click()
+        page.wait_for_selector('[data-report-selected="health-synthetic.json"]', timeout=8000)
+        self.assertEqual(button.get_attribute("aria-pressed"), "true")
+        self.assertIn("Observation", page.locator("[data-report-inspection]").inner_text())
+        self.assertIn("UTC", page.locator("[data-report-time]").first.inner_text())
+        page.locator('[data-report-name="health-synthetic-older.json"]').click()
+        compared = page.locator('[data-report-comparison="available"]')
+        compared.wait_for(timeout=8000)
+        text = compared.inner_text()
+        self.assertIn("Distinct", text)
+        self.assertIn("Left target", text)
+        self.assertIn("Right target", text)
+        self.assertNotIn("undefined", text)
+        button.click()
+        self.assertEqual(button.get_attribute("aria-pressed"), "false")
+        bare = self.session.open("/status/reports.html", 390, 844, "dark", ready="header", reports="bare")
+        bare.wait_for_selector("[data-report-catalog='populated']", timeout=8000)
+        bare.locator('[data-report-name="health-bare-a.json"]').click()
+        bare.locator('[data-report-name="health-bare-b.json"]').click()
+        bare.wait_for_selector('[data-report-comparison="unavailable"]', timeout=8000)
+        unavailable = bare.locator("[data-report-comparison-text]").inner_text()
+        self.assertNotIn("Like-for-like", unavailable)
+        self.assertNotIn("undefined", unavailable)
+        self.assertLessEqual(bare.evaluate("() => document.documentElement.scrollWidth"), 390)
+
+    def test_compact_conflicted_applications_keep_the_first_card_in_reach(self):
+        page = self.session.open("/status/status.html", 390, 844, "light", conflict_key="ambiguous")
+        page.wait_for_selector(".app-card", timeout=8000)
+        page.wait_for_function(
+            "() => document.body.innerText.includes('Reported conflict count')",
+            timeout=8000,
+        )
+        self.assertTrue(page.locator("#workspace-nav").is_hidden())
+        layout = page.evaluate(
+            """() => {
+              const card = document.querySelector('.app-card');
+              const action = card.querySelector('.app-card-actions .btn, .app-card-actions a, .app-card-actions button');
+              const conflict = document.getElementById('conflictCard');
+              return {
+                cardTop: card.getBoundingClientRect().top,
+                actionBottom: action.getBoundingClientRect().bottom,
+                overflow: document.documentElement.scrollWidth,
+                conflict: conflict.innerText,
+                detailClosed: document.querySelector('#conflictDetail') ? !document.querySelector('#conflictDetail').open : false,
+              };
+            }"""
+        )
+        self.assertLess(layout["cardTop"], 844, layout)
+        self.assertLessEqual(layout["actionBottom"], 844, layout)
+        self.assertLessEqual(layout["overflow"], 390, layout)
+        self.assertIn("Reported conflict count", layout["conflict"])
+        self.assertIn("Review conflict detail", layout["conflict"])
+        self.assertTrue(layout["detailClosed"], layout)
+        page.locator("#conflictDetail summary").click()
+        self.assertTrue(page.locator("#conflictDetail").evaluate("el => el.open"))
+        narrow = self.session.open("/status/status.html", 320, 700, "light", conflict_key="ambiguous")
+        narrow.wait_for_selector(".app-card", timeout=8000)
+        self.assertLessEqual(narrow.evaluate("() => document.documentElement.scrollWidth"), 320)
+        self.assertGreaterEqual(
+            narrow.locator("#routeFilter").bounding_box()["height"],
+            32,
+        )
+
+    def test_workspace_pages_share_nav_type_and_shadow(self):
+        samples = []
+        for path in PAGES:
+            ready = "dashboard" if path.startswith("/dashboard") else "header"
+            page = self.session.open(path, 1365, 900, "light", ready=ready)
+            samples.append(page.evaluate(
+                """() => {
+                  const link = document.querySelector('nav[aria-label="Workspace"] a');
+                  const header = document.querySelector('body > header');
+                  const style = getComputedStyle(link);
+                  const headerStyle = getComputedStyle(header);
+                  return {
+                    family: style.fontFamily,
+                    size: style.fontSize,
+                    radius: style.borderRadius,
+                    shadow: style.boxShadow,
+                    headerShadow: headerStyle.boxShadow,
+                  };
+                }"""
+            ))
+            self.session.close_page()
+        self.assertEqual(len({tuple(sorted(sample.items())) for sample in samples}), 1, samples)
+        self.assertIn("none", samples[0]["headerShadow"])
+        self.assertIn("none", samples[0]["shadow"])
