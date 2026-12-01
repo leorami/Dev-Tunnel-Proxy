@@ -34,14 +34,14 @@ function sink(failTimes=0){
   };
 }
 
-async function pair(){
+async function pair(readHealth=health){
   const home=dir();
   const trajectoryStore=join(home,'trajectory.store');
   const calliopeStore=join(home,'calliope.store');
   let clock=1_700_000_000_000;
   const now=()=>clock;
   const trajectory=await open('trajectory',trajectoryStore,undefined,now);
-  const calliope=await open('calliope',calliopeStore,health,now);
+  const calliope=await open('calliope',calliopeStore,readHealth,now);
   trajectory.pinPeer(calliope.identityPublicHex());
   calliope.pinPeer(trajectory.identityPublicHex());
   await trajectory.acceptPeerBundle(await calliope.publicBundle());
@@ -118,4 +118,80 @@ test('stale request is rejected and is not accepted after the clock moves back',
   room.setClock(sentAt);
   await assert.rejects(()=>room.calliope.receiveProxyStatus(sent.packet,sink()),/STATUS_STALE/);
   rmSync(room.home,{recursive:true,force:true});
+});
+
+
+test('transient public health read failure preserves the exact accepted ciphertext and ratchet across retry and restart',async()=>{
+  let healthReads=0;
+  const readHealth=async()=>{
+    healthReads++;
+    if(healthReads<=2)throw Error('HEALTH_TEMPORARILY_UNAVAILABLE');
+    return health();
+  };
+  const room=await pair(readHealth);
+  try{
+    const sent=await room.trajectory.sendProxyStatus(room.fields);
+    const replySink=sink();
+    await assert.rejects(()=>room.calliope.receiveProxyStatus(sent.packet,replySink),/HEALTH_TEMPORARILY_UNAVAILABLE/);
+    assert.equal(replySink.replies.length,0);
+    await assert.rejects(()=>room.calliope.receiveProxyStatus(sent.packet,replySink),/HEALTH_TEMPORARILY_UNAVAILABLE/);
+    assert.equal(replySink.replies.length,0);
+    const restarted=await open('calliope',room.calliopeStore,readHealth,()=>room.clock());
+    const result=await restarted.receiveProxyStatus(sent.packet,replySink);
+    assert.equal(result.ackAfterDurable,true);
+    assert.equal(result.retry,true);
+    assert.equal(healthReads,3);
+    assert.equal(replySink.replies.length,1);
+    const repeated=await restarted.receiveProxyStatus(sent.packet,replySink);
+    assert.equal(repeated.retry,true);
+    assert.deepEqual(repeated.reply,result.reply);
+    assert.equal(healthReads,3);
+    assert.equal(replySink.replies.length,1);
+    const rendered=await room.trajectory.readProxyStatus(result.reply,{...room.fields,requestNonce:sent.nonce});
+    assert.equal(rendered.requestNonce,sent.nonce);
+    assert.equal(rendered.summary.mode,'public');
+    assert.equal(rendered.executable,false);
+    const next=await room.trajectory.sendProxyStatus(room.fields);
+    const response=await restarted.receiveProxyStatus(next.packet,replySink);
+    assert.equal((await room.trajectory.readProxyStatus(response.reply,{...room.fields,requestNonce:next.nonce})).requestNonce,next.nonce);
+  }finally{rmSync(room.home,{recursive:true,force:true});}
+});
+
+test('an accepted but unfinished health request cannot regain freshness after restart and clock rollback',async()=>{
+  let healthReads=0;
+  const room=await pair(async()=>{healthReads++;throw Error('HEALTH_TEMPORARILY_UNAVAILABLE');});
+  try{
+    const sent=await room.trajectory.sendProxyStatus(room.fields);
+    const sentAt=room.clock();
+    const replySink=sink();
+    await assert.rejects(()=>room.calliope.receiveProxyStatus(sent.packet,replySink),/HEALTH_TEMPORARILY_UNAVAILABLE/);
+    room.setClock(sentAt+60001);
+    const reopened=await open('calliope',room.calliopeStore,health,()=>room.clock());
+    await assert.rejects(()=>reopened.receiveProxyStatus(sent.packet,replySink),/STATUS_STALE/);
+    room.setClock(sentAt);
+    const restarted=await open('calliope',room.calliopeStore,health,()=>room.clock());
+    await assert.rejects(()=>restarted.receiveProxyStatus(sent.packet,replySink),/STATUS_STALE/);
+    assert.equal(healthReads,1);
+    assert.equal(replySink.replies.length,0);
+  }finally{rmSync(room.home,{recursive:true,force:true});}
+});
+
+test('concurrent same-ciphertext delivery cannot run the public health observation or reply sink twice',async()=>{
+  let healthReads=0;
+  let release;
+  const held=new Promise(resolve=>{release=resolve;});
+  const room=await pair(async()=>{healthReads++;await held;return health();});
+  try{
+    const sent=await room.trajectory.sendProxyStatus(room.fields);
+    const replySink=sink();
+    const first=room.calliope.receiveProxyStatus(sent.packet,replySink);
+    const duplicate=room.calliope.receiveProxyStatus(sent.packet,replySink);
+    release();
+    const [a,b]=await Promise.all([first,duplicate]);
+    assert.equal(a.ackAfterDurable,true);
+    assert.equal(b.ackAfterDurable,true);
+    assert.deepEqual(a.reply,b.reply);
+    assert.equal(healthReads,1);
+    assert.equal(replySink.replies.length,1);
+  }finally{release();rmSync(room.home,{recursive:true,force:true});}
 });
