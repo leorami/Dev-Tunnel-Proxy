@@ -74,6 +74,11 @@ class IntegratedWorkspace(unittest.TestCase):
         button.click()
         page.wait_for_selector('[data-report-selected="health-synthetic.json"]', timeout=8000)
         self.assertEqual(button.get_attribute("aria-pressed"), "true")
+        # Selection must be visible after focus leaves, not only machine-readable.
+        button.evaluate("el => el.blur()")
+        selected_outline = button.evaluate("el => ({ style: getComputedStyle(el).outlineStyle, width: parseFloat(getComputedStyle(el).outlineWidth) })")
+        self.assertEqual(selected_outline["style"], "solid", selected_outline)
+        self.assertGreaterEqual(selected_outline["width"], 2, selected_outline)
         self.assertIn("Observation", page.locator("[data-report-inspection]").inner_text())
         self.assertIn("UTC", page.locator("[data-report-time]").first.inner_text())
         page.locator('[data-report-name="health-synthetic-older.json"]').click()
