@@ -282,3 +282,27 @@ test('a complete-looking ACK with failed sync cannot silently suppress a retaine
   assert.equal(recovered.ok,true);assert.equal(recovered.items.length,0);
  }finally{s.close();}
 });
+
+for (const fault of ['record','directory']) {
+ test(`recipient cannot receive a retained ciphertext while ${fault} durability fails`,()=>{
+  const s=sandbox();try{
+   const p=accepted(),m=createPrivateSignalMailbox({directory:s.dir,now:()=>NOW});
+   const msg=path.join(s.dir,p.messageId+'.msg');
+   const target=fault==='record'?msg:s.dir;
+   const first=withSyncFault(target,()=>m.enqueue(p));
+   assert.equal(first.result.ok,false);
+   assert.ok(first.attempts>0);
+   assert.ok(fs.existsSync(msg));
+   const restarted=createPrivateSignalMailbox({directory:s.dir,now:()=>NOW});
+   const read=withSyncFault(target,()=>restarted.list('calliope'));
+   assert.equal(read.result.ok,false);
+   assert.ok(read.attempts>0);
+   assert.equal(fs.existsSync(path.join(s.dir,p.messageId+'.ack')),false);
+   const recovered=restarted.list('calliope');
+   assert.equal(recovered.ok,true);
+   assert.deepEqual(recovered.items.map(x=>x.messageId),[p.messageId]);
+   assert.equal(restarted.ack({recipient:'calliope',messageId:p.messageId}).ok,true);
+   assert.deepEqual(restarted.list('calliope').items,[]);
+  }finally{s.close();}
+ });
+}
