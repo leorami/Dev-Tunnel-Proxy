@@ -107,6 +107,7 @@ test('V234 normalizes the observed proxy and drops environment values', () => {
 test('V234 prepares distinct snapshot generations and refuses drift, conflict, overlap and production execution', () => {
   const { root, owner, managed, input } = harness();
   try {
+    fs.rmSync(path.join(input.candidateDirs.status, 'assets', 'logo.svg'));
     const described = readSnapshotPlan(input);
     assert.notEqual(described.beforeGeneration, described.nextGeneration);
     assert.equal(described.productionChangeAuthorized, false);

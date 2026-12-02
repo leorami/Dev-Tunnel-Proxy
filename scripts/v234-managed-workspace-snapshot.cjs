@@ -108,18 +108,28 @@ function entryFrom(dirs, item) {
   return { root: item.root, dest: item.dest, bytes, sha256: sha256(bytes) };
 }
 
-function loadSide(dirs, hashedBytes) {
+function entryOverlay(primary, fallback, item) {
+  const primaryFile = path.join(primary[item.root], item.dest);
+  if (fs.existsSync(primaryFile)) return entryFrom(primary, item);
+  if (fallback && fs.existsSync(path.join(fallback[item.root], item.dest))) return entryFrom(fallback, item);
+  denied('referenced asset missing');
+}
+
+function loadSide(dirs, hashedBytes, fallbackDirs) {
   const documents = DOCUMENTS.map(([root, dest]) => entryFrom(dirs, { root, dest }));
   const files = new Map(documents.map((entry) => [`${entry.root}/${entry.dest}`, entry]));
   for (const doc of documents) {
     for (const ref of staticRefs(doc.bytes)) {
       const key = `${ref.root}/${ref.dest}`;
       if (files.has(key)) continue;
-      files.set(key, entryFrom(dirs, ref));
+      files.set(key, entryOverlay(dirs, fallbackDirs, ref));
     }
   }
-  const logo = path.join(dirs.dashboard, 'logo.svg');
-  if (fs.existsSync(logo) && !files.has('dashboard/logo.svg')) files.set('dashboard/logo.svg', entryFrom(dirs, { root: 'dashboard', dest: 'logo.svg' }));
+  const logoPrimary = path.join(dirs.dashboard, 'logo.svg');
+  const logoFallback = fallbackDirs ? path.join(fallbackDirs.dashboard, 'logo.svg') : null;
+  if (!files.has('dashboard/logo.svg') && (fs.existsSync(logoPrimary) || (logoFallback && fs.existsSync(logoFallback)))) {
+    files.set('dashboard/logo.svg', entryOverlay(dirs, fallbackDirs, { root: 'dashboard', dest: 'logo.svg' }));
+  }
   for (const [name, bytes] of hashedBytes) {
     const key = `status/${name}`;
     const sha = sha256(bytes);
@@ -175,7 +185,7 @@ function readSnapshotPlan({
   let candidate;
   try {
     baseline = loadSide(baselineDirs, union);
-    candidate = loadSide(candidateDirs, union);
+    candidate = loadSide(candidateDirs, union, baselineDirs);
   } catch (error) {
     if (error && error.code === 'ENOENT') denied('referenced asset missing');
     throw error;
