@@ -16,6 +16,8 @@ const THREAD=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,80}$/;
 const REQUEST_WINDOW_MS=60000;
 const RESULT_WINDOW_MS=120000;
 const BINDING_CAP=256;
+const BUNDLE_FIELDS=Object.freeze(['registrationId','deviceId','identityPublic','preId','prePublic',
+  'signedId','signedPublic','signedSig','kyberId','kyberPublic','kyberSig']);
 
 function sha256(bytes){
   return createHash('sha256').update(bytes).digest('hex');
@@ -77,12 +79,37 @@ export async function createSignalEndpoint({
   if(!state.durableReplies||typeof state.durableReplies!=='object'||Array.isArray(state.durableReplies))state.durableReplies={};
   if(!state.rejectedCipher||typeof state.rejectedCipher!=='object'||Array.isArray(state.rejectedCipher))state.rejectedCipher={};
   if(!state.readCache||typeof state.readCache!=='object'||Array.isArray(state.readCache))state.readCache={};
+  // Accepted ciphertext and its ratchet checkpoint must survive a transient
+  // read-only health failure. Older V1 stores have no accepted requests.
+  if(!state.acceptedRequests||typeof state.acceptedRequests!=='object'||Array.isArray(state.acceptedRequests))state.acceptedRequests={};
   if(!Array.isArray(state.seen))state.seen=[];
+  let storeWriteFailed=false;
+  let expectedStoreSha256=previousSealedStore===null?null:sha256(previousSealedStore);
+  function assertStoreCurrent(){
+    if(storeWriteFailed)throw Error('ENDPOINT_STORE_REOPEN_REQUIRED');
+    try{
+      const current=readPrivateSealedStore(storePath);
+      const actual=current===null?null:sha256(current);
+      if(actual!==expectedStoreSha256)throw Error('SIGNAL_STORE_GENERATION_CHANGED');
+    }catch(error){
+      storeWriteFailed=true;
+      throw error;
+    }
+  }
   function persist(){
-    const blob=seal(sealingKey,Buffer.from(JSON.stringify(state)));
-    // V200: never truncate the last durable session/prekey state in place.
-    // Exclusive writer lock + fsynced temp + atomic rename + dir fsync.
-    writePrivateSealedStore(storePath,blob);
+    if(storeWriteFailed)throw Error('ENDPOINT_STORE_REOPEN_REQUIRED');
+    try{
+      const blob=seal(sealingKey,Buffer.from(JSON.stringify(state)));
+      // V200: never truncate the last durable session/prekey state in place.
+      // Exclusive writer lock + fsynced temp + atomic rename + dir fsync.
+      writePrivateSealedStore(storePath,blob,{expectedSha256:expectedStoreSha256});
+      expectedStoreSha256=sha256(blob);
+    }catch(error){
+      // The in-memory ratchet or delivery marker may be ahead of the last
+      // durable checkpoint. Never reuse or publish it after an uncertain write.
+      storeWriteFailed=true;
+      throw error;
+    }
   }
   const identitySecret=state.identity?Signal.PrivateKey.deserialize(Buffer.from(state.identity,'base64')):Signal.PrivateKey.generate();
   if(!state.identity){state.identity=Buffer.from(identitySecret.serialize()).toString('base64');persist();}
@@ -138,7 +165,7 @@ export async function createSignalEndpoint({
   const me=Signal.ProtocolAddress.new(role,1);
   const stores={session:new Sessions(),identity:new Identities(),pre:new PreKeys(),signed:new SignedPreKeys(),kyber:new KyberPreKeys()};
   function checkpoint(){
-    if(state.revoked)throw Error('ENDPOINT_REVOKED');
+    requireActive();
     state.sessions=Object.fromEntries([...sessions].map(([k,v])=>[k,v.toString('base64')]));
     state.prekeys=Object.fromEntries([...prekeys].map(([k,v])=>[String(k),v.toString('base64')]));
     state.signed=Object.fromEntries([...signed].map(([k,v])=>[String(k),v.toString('base64')]));
@@ -147,15 +174,29 @@ export async function createSignalEndpoint({
     state.pinned=pinned?Buffer.from(pinned.serialize()).toString('hex'):null;
     persist();
   }
-  function requireActive(){if(state.revoked)throw Error('ENDPOINT_REVOKED');}
+  function requireActive(){
+    if(state.revoked)throw Error('ENDPOINT_REVOKED');
+    assertStoreCurrent();
+  }
   function identityPublicHex(){
     return Buffer.from(identitySecret.getPublicKey().serialize()).toString('hex');
   }
   async function identitySha256(){
     return sha256(identitySecret.getPublicKey().serialize());
   }
-  async function publicBundle(){
+  async function publicBundleOnce(){
     requireActive();
+    // This pilot supports one enrolled generation, not implicit rotation of
+    // the fixed prekey IDs. Lost responses may retry the exact unused bundle.
+    if(state.publishedBundle){
+      if(!prekeys.has(71)||!signed.has(72)||!kyber.has(73)||kyberUsed.size!==0||sessions.size!==0)
+        throw Error('PREKEY_GENERATION_REQUIRES_ROTATION');
+      return {...state.publishedBundle};
+    }
+    // Older sealed stores may already have issued or consumed a generation.
+    // Its original public response is not recoverable from the old contract.
+    if(prekeys.size||signed.size||kyber.size||kyberUsed.size||sessions.size)
+      throw Error('PREKEY_GENERATION_REQUIRES_ROTATION');
     const ec=Signal.PrivateKey.generate();
     const signedKey=Signal.PrivateKey.generate();
     const pq=Signal.KEMKeyPair.generate();
@@ -164,8 +205,7 @@ export async function createSignalEndpoint({
     await stores.pre.savePreKey(71,Signal.PreKeyRecord.new(71,ec.getPublicKey(),ec));
     await stores.signed.saveSignedPreKey(72,Signal.SignedPreKeyRecord.new(72,now(),signedKey.getPublicKey(),signedKey,signedSig));
     await stores.kyber.saveKyberPreKey(73,Signal.KyberPreKeyRecord.new(73,now(),pq,pqSig));
-    checkpoint();
-    return {
+    const bundle={
       registrationId:role==='trajectory'?11:23,deviceId:1,
       identityPublic:Buffer.from(identitySecret.getPublicKey().serialize()).toString('hex'),
       preId:71,prePublic:Buffer.from(ec.getPublicKey().serialize()).toString('hex'),
@@ -174,18 +214,33 @@ export async function createSignalEndpoint({
       kyberId:73,kyberPublic:Buffer.from(pq.getPublicKey().serialize()).toString('hex'),
       kyberSig:Buffer.from(pqSig).toString('hex')
     };
+    state.publishedBundle=bundle;
+    checkpoint();
+    return {...bundle};
   }
   function pinPeer(identityHex){
     requireActive();
+    if(operationCount!==0)throw Error('ENDPOINT_BUSY');
     const next=Signal.PublicKey.deserialize(Buffer.from(identityHex,'hex'));
     if(pinned&&!pinned.equals(next))throw Error('IDENTITY_CHANGED');
     pinned=next;
     checkpoint();
   }
-  async function acceptPeerBundle(bundle){
+  async function acceptPeerBundleOnce(bundle){
     requireActive();
     if(!pinned||Buffer.from(pinned.serialize()).toString('hex')!==bundle.identityPublic)
       throw Error('UNTRUSTED_BUNDLE_IDENTITY');
+    if(!exactKeys(bundle,BUNDLE_FIELDS))throw Error('INVALID_PEER_BUNDLE');
+    const fields=BUNDLE_FIELDS.map(name=>bundle[name]);
+    if(fields.some((value,i)=>['registrationId','deviceId','preId','signedId','kyberId'].includes(BUNDLE_FIELDS[i])?
+      !Number.isSafeInteger(value)||value<1||value>0xffffffff:
+      typeof value!=='string'||value.length<2||value.length>16384||value.length%2!==0||!/^[0-9a-f]+$/.test(value)))
+      throw Error('INVALID_PEER_BUNDLE');
+    const digest=sha256(Buffer.from(JSON.stringify(fields)));
+    if(state.acceptedBundleDigest||sessions.size){
+      if(state.acceptedBundleDigest===digest&&sessions.size===1&&sessions.has(peer))return;
+      throw Error('PEER_BUNDLE_ROTATION_REQUIRED');
+    }
     const built=Signal.PreKeyBundle.new(
       bundle.registrationId,bundle.deviceId,bundle.preId,
       Signal.PublicKey.deserialize(Buffer.from(bundle.prePublic,'hex')),bundle.signedId,
@@ -194,6 +249,7 @@ export async function createSignalEndpoint({
       Signal.KEMPublicKey.deserialize(Buffer.from(bundle.kyberPublic,'hex')),Buffer.from(bundle.kyberSig,'hex')
     );
     await Signal.processPreKeyBundle(built,Signal.ProtocolAddress.new(peer,1),me,stores.session,stores.identity);
+    state.acceptedBundleDigest=digest;
     checkpoint();
   }
   async function encryptJson(payload){
@@ -240,7 +296,7 @@ export async function createSignalEndpoint({
     if(!view||typeof view!=='object'||Array.isArray(view)||view.origin!=='host')
       throw Error('HOST_BINDING_REQUIRED');
   }
-  async function sendProxyStatus(binding){
+  async function sendProxyStatusOnce(binding){
     if(role!=='trajectory')throw Error('SENDER_ROLE_REQUIRED');
     requireActive();
     requireHostBinding(binding);
@@ -250,13 +306,15 @@ export async function createSignalEndpoint({
     const nonce=randomBytes(32).toString('hex');
     const sentAtMs=now();
     if(!Number.isSafeInteger(sentAtMs))throw Error('STATUS_STALE');
-    const packet=await encryptJson({version:1,intent:'proxy.status',nonce,sentAtMs,...fields});
+    // Refuse capacity before changing the sender ratchet.
     remember(state.pending,nonce);
+    const packet=await encryptJson({version:1,intent:'proxy.status',nonce,sentAtMs,...fields});
     state.pending[nonce]={...fields,sentAtMs};
     checkpoint();
     return {nonce,packet};
   }
   async function deliverReply(reply,enqueueReply){
+    requireActive();
     if(typeof enqueueReply!=='function')throw Error('REPLY_SINK_REQUIRED');
     const queued=await enqueueReply(reply);
     if(!queued||queued.ok!==true)throw Error('REPLY_NOT_DURABLE');
@@ -268,7 +326,55 @@ export async function createSignalEndpoint({
     checkpoint();
     throw Error(code);
   }
+  function requestFresh(sentAtMs,clock){
+    return Number.isSafeInteger(clock)&&sentAtMs<=clock+5000&&clock-sentAtMs<=REQUEST_WINDOW_MS;
+  }
+  // All asynchronous operations on this endpoint's single ratchet/store
+  // share one bounded FIFO. Maintenance refuses active/queued traffic rather
+  // than generating prekeys or resetting sessions behind a pending request.
+  // Revocation is intentionally synchronous and never waits for the queue.
+  let operationTail=Promise.resolve();
+  let operationCount=0;
+  function schedule(operation,{maintenance=false}={}){
+    if(operationCount>=BINDING_CAP||(maintenance&&operationCount!==0))
+      return Promise.reject(Error('ENDPOINT_BUSY'));
+    operationCount++;
+    const work=operationTail.then(()=>{
+      requireActive();
+      return operation();
+    });
+    const finished=work.finally(()=>{operationCount--;});
+    operationTail=finished.catch(()=>{});
+    return finished;
+  }
+  function snapshotRecord(value){
+    // Never convert an invalid array into an apparently valid host binding.
+    if(!value||typeof value!=='object'||Array.isArray(value))return null;
+    return {...value};
+  }
+  function publicBundle(){return schedule(()=>publicBundleOnce(),{maintenance:true});}
+  async function acceptPeerBundle(bundle){
+    const snapshot=snapshotRecord(bundle);
+    if(!snapshot)throw Error('UNTRUSTED_BUNDLE_IDENTITY');
+    return schedule(()=>acceptPeerBundleOnce(snapshot),{maintenance:true});
+  }
+  async function sendProxyStatus(binding){
+    const snapshot=snapshotRecord(binding);
+    return schedule(()=>sendProxyStatusOnce(snapshot));
+  }
   async function receiveProxyStatus(packet,options={}){
+    const snapshot=snapshotRecord(packet);
+    const enqueueReply=options?.enqueueReply;
+    return schedule(()=>receiveProxyStatusOnce(snapshot,{enqueueReply}));
+  }
+  function denyAccepted(accepted,code){
+    // Keep the original nonce reservation and terminal decision even when the
+    // separate rejected-cipher cache is full. Clock rollback cannot revive it.
+    accepted.deniedCode=code;
+    checkpoint();
+    throw Error(code);
+  }
+  async function receiveProxyStatusOnce(packet,options){
     if(role!=='calliope'||typeof readPublicHealth!=='function')throw Error('RECIPIENT_ROLE_REQUIRED');
     requireActive();
     const key=cipherKey(packet);
@@ -282,37 +388,62 @@ export async function createSignalEndpoint({
       return {ackAfterDurable:true,reply:stored.reply,retry:true};
     }
     if(state.rejectedCipher[key])throw Error(state.rejectedCipher[key]);
-    const plain=JSON.parse((await decryptRaw(packet)).toString('utf8'));
-    const fields=bindingOf(plain);
-    if(!exactKeys(plain,INTENT)||plain.version!==1||plain.intent!=='proxy.status'||
-       typeof plain.nonce!=='string'||!SHA.test(plain.nonce)||
-       !Number.isSafeInteger(plain.sentAtMs)||!fields)return rejectCipher(key,'STATUS_INTENT_DENIED');
-    if(fields.recipientSignalKeySha256!==await identitySha256())return rejectCipher(key,'RECIPIENT_MISMATCH');
-    const clock=now();
-    if(!Number.isSafeInteger(clock)||plain.sentAtMs>clock+5000||clock-plain.sentAtMs>REQUEST_WINDOW_MS)
-      return rejectCipher(key,'STATUS_STALE');
-    if(state.seen.includes(plain.nonce))return rejectCipher(key,'STATUS_REPLAY');
+    let accepted=state.acceptedRequests[key];
+    const retry=!!accepted;
+    if(accepted&&accepted.deniedCode)throw Error(accepted.deniedCode);
+    if(!accepted){
+      // The combined accepted + completed budget is still the existing cap.
+      // Do not consume a ratchet message if we cannot reserve durable custody.
+      if(state.seen.length>=BINDING_CAP||
+         Object.keys(state.durableReplies).length+Object.keys(state.acceptedRequests).length>=BINDING_CAP)
+        throw Error('ENDPOINT_BINDING_FULL');
+      const raw=await decryptRaw(packet);
+      let plain;
+      try{plain=JSON.parse(raw.toString('utf8'));}
+      catch{return rejectCipher(key,'STATUS_INTENT_DENIED');}
+      const fields=bindingOf(plain);
+      if(!exactKeys(plain,INTENT)||plain.version!==1||plain.intent!=='proxy.status'||
+         typeof plain.nonce!=='string'||!SHA.test(plain.nonce)||
+         !Number.isSafeInteger(plain.sentAtMs)||!fields)return rejectCipher(key,'STATUS_INTENT_DENIED');
+      if(fields.recipientSignalKeySha256!==await identitySha256())return rejectCipher(key,'RECIPIENT_MISMATCH');
+      if(!requestFresh(plain.sentAtMs,now()))return rejectCipher(key,'STATUS_STALE');
+      if(state.seen.includes(plain.nonce))return rejectCipher(key,'STATUS_REPLAY');
+      accepted={requestNonce:plain.nonce,sentAtMs:plain.sentAtMs,...fields};
+      state.seen.push(plain.nonce);
+      state.acceptedRequests[key]=accepted;
+      // Commit decrypted binding and advanced libsignal state together BEFORE
+      // the external read. A retry must never decrypt this packet a second time.
+      checkpoint();
+    }
+    if(!requestFresh(accepted.sentAtMs,now()))return denyAccepted(accepted,'STATUS_STALE');
     const health=await readPublicHealth();
+    requireActive();
+    const clock=now();
+    if(!requestFresh(accepted.sentAtMs,clock))return denyAccepted(accepted,'STATUS_STALE');
     const summary=boundedSummary(health);
-    if(!summary)return rejectCipher(key,'HEALTH_SUMMARY_DENIED');
+    if(!summary)return denyAccepted(accepted,'HEALTH_SUMMARY_DENIED');
+    const fields=bindingOf(accepted);
     const reply=await encryptJson({
       version:1,intent:'proxy.status.result',executable:false,
       observedAtMs:clock,source:'devproxy.api.ai.health',summary,
-      requestNonce:plain.nonce,...fields
+      requestNonce:accepted.requestNonce,...fields
     });
-    if(state.seen.length>=BINDING_CAP)return rejectCipher(key,'ENDPOINT_BINDING_FULL');
-    remember(state.durableReplies,key);
-    state.seen.push(plain.nonce);
     state.durableReplies[key]={
-      reply,requestNonce:plain.nonce,sentAtMs:plain.sentAtMs,delivered:false,...fields
+      reply,requestNonce:accepted.requestNonce,sentAtMs:accepted.sentAtMs,delivered:false,...fields
     };
+    delete state.acceptedRequests[key];
     checkpoint();
     await deliverReply(reply,options.enqueueReply);
     state.durableReplies[key].delivered=true;
     checkpoint();
-    return {ackAfterDurable:true,reply,retry:false};
+    return {ackAfterDurable:true,reply,retry};
   }
   async function readProxyStatus(packet,view){
+    const snapshot=snapshotRecord(packet);
+    const bound=snapshotRecord(view);
+    return schedule(()=>readProxyStatusOnce(snapshot,bound));
+  }
+  async function readProxyStatusOnce(packet,view){
     if(role!=='trajectory')throw Error('SENDER_ROLE_REQUIRED');
     requireActive();
     requireHostBinding(view);
@@ -360,7 +491,7 @@ export async function createSignalEndpoint({
       recipientSignalKeySha256:plain.recipientSignalKeySha256
     };
   }
-  function revoke(){state.revoked=true;persist();}
+  function revoke(){assertStoreCurrent();state.revoked=true;persist();}
   return Object.freeze({
     identityPublicHex,identitySha256,publicBundle,pinPeer,acceptPeerBundle,sendProxyStatus,
     receiveProxyStatus,readProxyStatus,revoke

@@ -32,11 +32,12 @@ function signDeviceProof({privateKeyPkcs8,method,pathname,body,time,nonce,device
 }
 function headerValue(headers,name){
   if(!headers||typeof headers!=='object')return undefined;
-  const value=headers[name];
-  return Array.isArray(value)?value[0]:value;
+  // Node's normalized proof headers must be singular strings. Never select
+  // the first value of an ambiguous array supplied to the verifier.
+  return Object.hasOwn(headers,name)?headers[name]:undefined;
 }
 function verifyDeviceProof({method,pathname,body,headers,lookup,now,consumeNonce}){
-  if(headerValue(headers,'x-devproxy-signal-peer')!==undefined)return null;
+  if(!headers||typeof headers!=='object'||Object.hasOwn(headers,'x-devproxy-signal-peer'))return null;
   const deviceId=headerValue(headers,'x-devproxy-device-id');
   const nonce=headerValue(headers,'x-devproxy-device-nonce');
   const time=headerValue(headers,'x-devproxy-device-time');
@@ -44,7 +45,9 @@ function verifyDeviceProof({method,pathname,body,headers,lookup,now,consumeNonce
   if(typeof deviceId!=='string'||!SHA.test(deviceId))return null;
   if(typeof nonce!=='string'||!SHA.test(nonce))return null;
   if(typeof time!=='string'||!/^[0-9]{13}$/.test(time))return null;
-  if(typeof sig!=='string'||!/^[A-Za-z0-9_-]{80,120}$/.test(sig))return null;
+  if(typeof sig!=='string'||!/^[A-Za-z0-9_-]{86}$/.test(sig))return null;
+  const signature=Buffer.from(sig,'base64url');
+  if(signature.length!==64||signature.toString('base64url')!==sig)return null;
   const at=Number(time);
   let current;
   try{current=now();}catch{return null;}
@@ -56,7 +59,7 @@ function verifyDeviceProof({method,pathname,body,headers,lookup,now,consumeNonce
     const key=crypto.createPublicKey({
       key:Buffer.from(record.transportPublicKeySpki,'base64'),format:'der',type:'spki'
     });
-    ok=crypto.verify(null,proofMessage({method,pathname,body,time,nonce,deviceId}),key,Buffer.from(sig,'base64url'));
+    ok=crypto.verify(null,proofMessage({method,pathname,body,time,nonce,deviceId}),key,signature);
   }catch{return null;}
   if(ok!==true)return null;
   try{
