@@ -283,25 +283,76 @@ function prepareManagedSnapshots(options = {}) {
   }
 }
 
-function verifyManagedSnapshots(managedRoot) {
+function verifyManagedSnapshots(managedRoot, expectedReadySha256) {
+  const rootStat = assertCanonical(managedRoot);
+  if (!rootStat.isDirectory() || (rootStat.mode & 0o777) !== 0o700 ||
+      rootStat.uid !== process.getuid()) denied('snapshot custody refused');
   const readyFile = path.join(managedRoot, 'READY.json');
-  const ready = JSON.parse(fs.readFileSync(readyFile, 'utf8'));
-  if (ready.productionChangeAuthorized !== false || ready.liveAttested !== false) denied('snapshot advertises authority');
-  if (ready.beforeGeneration === ready.nextGeneration) denied('generations are not distinct');
+  const bytes = readRegular(readyFile);
+  if (expectedReadySha256 !== undefined && sha256(bytes) !== expectedReadySha256) denied('snapshot receipt drift');
+  const ready = JSON.parse(bytes.toString('utf8'));
+  const digest = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+  if (!ready || ready.productionChangeAuthorized !== false || ready.liveAttested !== false ||
+      ![ready.beforeGeneration,ready.nextGeneration,ready.manifestDigest,ready.observationDigest,ready.candidateDigest].every(digest) ||
+      ready.beforeGeneration === ready.nextGeneration) denied('snapshot generation refused');
+  if (!Array.isArray(ready.hashedUnion) || new Set(ready.hashedUnion).size !== ready.hashedUnion.length ||
+      !ready.hashedUnion.every(name => typeof name === 'string' && HASHED.test(name))) denied('snapshot hashed inventory refused');
+  const inventories = [];
   for (const [generation, rows] of [[ready.beforeGeneration, ready.baseline], [ready.nextGeneration, ready.candidate]]) {
+    if (!Array.isArray(rows) || rows.length < DOCUMENTS.length || rows.length > 4096) denied('snapshot inventory refused');
+    const entries = new Map();
     for (const row of rows) {
-      const file = path.join(managedRoot, 'generations', generation, row.root, row.dest);
-      const bytes = readRegular(file);
-      if (sha256(bytes) !== row.sha256) denied('snapshot byte drift');
-      const stat = fs.lstatSync(file);
-      if ((stat.mode & 0o777) !== 0o644) denied('snapshot mode is not nginx-readable');
+      if (!row || !['status','dashboard'].includes(row.root) || typeof row.dest !== 'string' ||
+          row.dest.length > 512 || !row.dest.split('/').every(part => PART.test(part) && part !== '.' && part !== '..') ||
+          !digest(row.sha256)) denied('snapshot inventory refused');
+      const key = row.root + '/' + row.dest;
+      if (entries.has(key)) denied('snapshot duplicate inventory');
+      entries.set(key,row.sha256);
     }
-    for (const name of ready.hashedUnion) {
-      const file = path.join(managedRoot, 'generations', generation, 'status', name);
-      if (!fs.existsSync(file)) denied('hashed asset missing from generation');
+    for (const [root,dest] of DOCUMENTS) {
+      if (!entries.has(root+'/'+dest)) denied('snapshot document missing from inventory');
     }
+    if (fingerprint(rows) !== generation) denied('snapshot generation drift');
+    const generationDir = path.join(managedRoot, 'generations', generation);
+    const actual = new Set();
+    function walk(dir, prefix) {
+      if (!assertCanonical(dir).isDirectory()) denied('snapshot directory refused');
+      for (const name of fs.readdirSync(dir)) {
+        const file = path.join(dir,name);
+        const stat = assertCanonical(file);
+        const key = prefix ? prefix+'/'+name : name;
+        if (stat.isDirectory()) {
+          if (!['status','dashboard'].includes(key) && !key.startsWith('status/') && !key.startsWith('dashboard/')) denied('snapshot unlisted directory');
+          if (![...entries.keys()].some(item=>item.startsWith(key+'/'))) denied('snapshot unlisted directory');
+          walk(file,key);
+        } else {
+          if (!entries.has(key)) denied('snapshot unlisted file');
+          if (sha256(readRegular(file)) !== entries.get(key)) denied('snapshot byte drift');
+          if ((stat.mode & 0o777) !== 0o644) denied('snapshot mode is not nginx-readable');
+          actual.add(key);
+        }
+      }
+    }
+    walk(generationDir,'');
+    if (actual.size !== entries.size) denied('snapshot byte drift: inventory missing file');
+    const names = [...entries.keys()].filter(key => key.startsWith('status/') && HASHED.test(key.slice(7))).map(key=>key.slice(7)).sort();
+    if (JSON.stringify(names) !== JSON.stringify([...ready.hashedUnion].sort())) denied('snapshot hashed inventory mismatch');
+    inventories.push(entries);
+  }
+  for (const name of ready.hashedUnion) {
+    if (inventories[0].get('status/'+name) !== inventories[1].get('status/'+name)) denied('snapshot hashed asset conflict');
   }
   return ready;
+}
+
+// On the first migration the retained container still mounts the checkout.
+// Once candidate bytes may have reached a browser, it cannot serve the
+// new hashed assets without a checkout mutation. Use the verified union
+// baseline instead, even if the original container remains available.
+function selectWorkspaceInverse({retainedMountsManaged,candidateExposed,retainedAvailable,baselineVerified}={}) {
+  if (![retainedMountsManaged,candidateExposed,retainedAvailable,baselineVerified].every(value=>typeof value==='boolean')) return 'refuse';
+  if (retainedAvailable && (retainedMountsManaged || !candidateExposed)) return 'restore-retained-proxy';
+  return baselineVerified ? 'recreate-managed-baseline' : 'refuse';
 }
 
 function writeCustodyPlan(options, built) {
@@ -567,7 +618,18 @@ function rehearseDisposableCutover({ scenario = 'roundtrip', image } = {}) {
       '--mount', `type=bind,source=${path.join(managed, 'generations', generation, 'dashboard')},target=/usr/share/nginx/html/dashboard,readonly`,
     ]);
     const start = (generation, conf) => fixtureDocker(tag, live, ['run', '-d', '--name', names.proxy, '--network', network, '--ip', ip, ...mounts(generation, conf), fixtureImage]);
-    start(ready.beforeGeneration, confA);
+    const firstMigration = scenario === 'first-migration';
+    if (firstMigration) {
+      fixtureDocker(tag, live, ['run','-d','--name',names.proxy,'--network',network,'--ip',ip,
+        '--mount',`type=bind,source=${confA},target=/etc/nginx/nginx.conf,readonly`,
+        '--mount',`type=bind,source=${baselineDirs.status},target=/usr/share/nginx/html/status,readonly`,
+        '--mount',`type=bind,source=${baselineDirs.dashboard},target=/usr/share/nginx/html/dashboard,readonly`,fixtureImage]);
+      const observedMounts = JSON.parse(fixtureDocker(tag,live,['inspect','-f','{{json .Mounts}}',names.proxy]));
+      report.originalCheckoutMounts = observedMounts.some(m=>m.Source===baselineDirs.status&&m.Destination==='/usr/share/nginx/html/status') &&
+        observedMounts.some(m=>m.Source===baselineDirs.dashboard&&m.Destination==='/usr/share/nginx/html/dashboard');
+      report.originalLackedNewAsset = !fetchUrl(names.proxy,'/status/common.v230-bbbbbbbbbbbb.css').ok;
+      if (!report.originalCheckoutMounts || !report.originalLackedNewAsset) denied('first migration fixture identity mismatch');
+    } else start(ready.beforeGeneration, confA);
     const retainedId = inspectId(names.proxy);
     const expectDocs = (marker) => {
       const paths = [['/', 'index'], ['/login', 'login'], ['/status', 'status'], ['/health', 'health'], ['/reports', 'reports'], ['/dashboard/', 'dashboard']];
@@ -580,7 +642,7 @@ function rehearseDisposableCutover({ scenario = 'roundtrip', image } = {}) {
     if (runningCount(tag) !== 1) denied('more than one fixture instance');
     report.unqualifiedRemovalRefused = removalAllowed({ role: 'retained', candidateVerified: false }) === false;
     if (report.unqualifiedRemovalRefused !== true) denied('unqualified runtime was removable');
-    if (scenario === 'gap-recover' || scenario === 'health-fail' || scenario === 'roundtrip' || scenario === 'recreate-from-spec') {
+    if (scenario === 'gap-recover' || scenario === 'health-fail' || scenario === 'roundtrip' || scenario === 'recreate-from-spec' || firstMigration) {
       fixtureDocker(tag, live, ['stop', names.proxy]);
       fixtureDocker(tag, live, ['rename', names.proxy, names.retained]);
       fixtureDocker(tag, live, ['network', 'disconnect', network, names.retained]);
@@ -619,7 +681,8 @@ function rehearseDisposableCutover({ scenario = 'roundtrip', image } = {}) {
       const newAsset = fetchUrl(names.proxy, '/status/common.v230-bbbbbbbbbbbb.css');
       if (oldAsset.body !== 'asset-old' || newAsset.body !== 'asset-new') denied('open-tab assets missing on the candidate');
       if (runningCount(tag) !== 1) denied('candidate was not the only instance');
-      if (scenario === 'recreate-from-spec') {
+      if (scenario === 'recreate-from-spec' || firstMigration) {
+        if (firstMigration && selectWorkspaceInverse({retainedMountsManaged:false,candidateExposed:true,retainedAvailable:true,baselineVerified:true})!=='recreate-managed-baseline') denied('first migration inverse selection failed');
         if (!removalAllowed({ role: 'candidate-after-inverse' })) denied('verified candidate could not be replaced');
         fixtureDocker(tag, live, ['rm', '-f', names.proxy]);
         start(ready.beforeGeneration, confA);
@@ -627,6 +690,13 @@ function rehearseDisposableCutover({ scenario = 'roundtrip', image } = {}) {
         if (recreated === retainedId || recreated === candidateId) denied('spec inverse reused an old id');
         expectDocs('baseline');
         if (fetchUrl(names.proxy, '/status/common.v230-bbbbbbbbbbbb.css').body !== 'asset-new') denied('recreated inverse lost the new asset');
+        if (firstMigration) {
+          report.rollbackAssetUnionVerified = fetchUrl(names.proxy,'/status/common.v225-aaaaaaaaaaaa.css').body === 'asset-old' &&
+            fetchUrl(names.proxy,'/status/common.v230-bbbbbbbbbbbb.css').body === 'asset-new';
+          report.ownerCheckoutUnchanged = !fs.existsSync(path.join(baselineDirs.status,'common.v230-bbbbbbbbbbbb.css')) &&
+            fs.readFileSync(path.join(baselineDirs.status,'index.html'),'utf8').includes('baseline-index');
+          if (!report.rollbackAssetUnionVerified || !report.ownerCheckoutUnchanged) denied('first migration inverse failed');
+        }
         report.recreatedFromSpec = true;
         report.recreatedProxyId = recreated;
         report.retainedProxyId = retainedId;
@@ -662,5 +732,5 @@ function rehearseDisposableCutover({ scenario = 'roundtrip', image } = {}) {
 
 module.exports = Object.freeze({
   DOCUMENTS, normalizeObservedProxy, readSnapshotPlan, prepareManagedSnapshots, verifyManagedSnapshots,
-  staticSwitchDecision, removalAllowed, executeProductionCutover, rehearseDisposableCutover,
+  staticSwitchDecision, removalAllowed, executeProductionCutover, rehearseDisposableCutover, selectWorkspaceInverse,
 });

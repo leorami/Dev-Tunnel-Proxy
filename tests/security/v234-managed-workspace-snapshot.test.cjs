@@ -163,3 +163,41 @@ test('V234 refuses conflicting hashed names, symlinks and a managed root inside 
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('V235 snapshot verification rejects omitted inventory, changed generation, and unlisted files',()=>{
+  for(const damage of ['empty','omitted','generation','extra','hashed-bytes']){
+    const {root,managed,input}=harness();
+    try{
+      const described=readSnapshotPlan(input);
+      const ready=prepareManagedSnapshots({...input,expectedObservationDigest:described.observationDigest,expectedCandidateDigest:described.candidateDigest});
+      const file=path.join(managed,'READY.json');
+      const data=JSON.parse(fs.readFileSync(file,'utf8'));
+      const candidate=path.join(managed,'generations',ready.nextGeneration);
+      if(damage==='empty'){data.baseline=[];data.candidate=[];data.hashedUnion=[];}
+      if(damage==='omitted')data.candidate=data.candidate.filter(r=>r.dest!=='health.html');
+      if(damage==='generation'){
+        const altered='f'.repeat(64);
+        fs.renameSync(candidate,path.join(managed,'generations',altered));
+        data.nextGeneration=altered;
+      }
+      if(damage==='extra')fs.writeFileSync(path.join(candidate,'status','unlisted.env'),'synthetic unlisted');
+      if(damage==='hashed-bytes'){
+        const asset='common.v230-bbbbbbbbbbbb.css';
+        data.candidate=data.candidate.filter(r=>r.dest!==asset);
+        fs.writeFileSync(path.join(candidate,'status',asset),'wrong asset');
+      }
+      fs.writeFileSync(file,JSON.stringify(data));
+      assert.throws(()=>verifyManagedSnapshots(managed),/snapshot|generation|inventory|hashed/i,damage);
+    }finally{fs.rmSync(root,{recursive:true,force:true});}
+  }
+});
+
+test('V235 first migration fallback uses managed baseline once candidate assets have been exposed',()=>{
+  const {selectWorkspaceInverse}=require('../../scripts/v234-managed-workspace-snapshot.cjs');
+  const base={retainedMountsManaged:false,candidateExposed:false,retainedAvailable:true,baselineVerified:true};
+  assert.equal(selectWorkspaceInverse(base),'restore-retained-proxy');
+  assert.equal(selectWorkspaceInverse({...base,candidateExposed:true}),'recreate-managed-baseline');
+  assert.equal(selectWorkspaceInverse({...base,retainedAvailable:false}),'recreate-managed-baseline');
+  assert.equal(selectWorkspaceInverse({...base,candidateExposed:true,baselineVerified:false}),'refuse');
+  assert.equal(selectWorkspaceInverse({...base,retainedMountsManaged:true,candidateExposed:true}),'restore-retained-proxy');
+});

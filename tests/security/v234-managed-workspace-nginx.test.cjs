@@ -24,7 +24,7 @@ test('V234 disposable proxy rehearsal proves the snapshot inverse and its refusa
   assert.match(gap.retainedProxyId, /^[a-f0-9]{64}$/);
   const failed = rehearseDisposableCutover({ scenario: 'health-fail', image });
   assert.equal(failed.failedCandidateRecovered, true);
-  assert.equal(failed.retainedProxyId, gap.retainedProxyId === failed.retainedProxyId ? failed.retainedProxyId : failed.retainedProxyId);
+  assert.match(failed.retainedProxyId, /^[a-f0-9]{64}$/);
   const recreated = rehearseDisposableCutover({ scenario: 'recreate-from-spec', image });
   assert.equal(recreated.recreatedFromSpec, true);
   assert.notEqual(recreated.recreatedProxyId, recreated.retainedProxyId);
@@ -35,4 +35,14 @@ test('V234 disposable proxy rehearsal proves the snapshot inverse and its refusa
   assert.equal(round.productionChangeAuthorized, false);
   assert.ok(round.elapsedMs < 120000, `round trip ${round.elapsedMs}`);
   console.log(`V234_FIXTURE_ROUNDTRIP_MS ${round.elapsedMs}`);
+});
+
+test('V235 first migration starts with checkout mounts and restores the managed union baseline after candidate exposure', {timeout: 120000},()=>{
+  const result=rehearseDisposableCutover({scenario:'first-migration',image});
+  assert.equal(result.originalCheckoutMounts,true);
+  assert.equal(result.originalLackedNewAsset,true);
+  assert.equal(result.recreatedFromSpec,true);
+  assert.equal(result.rollbackAssetUnionVerified,true);
+  assert.notEqual(result.recreatedProxyId,result.retainedProxyId);
+  assert.equal(result.ownerCheckoutUnchanged,true);
 });
