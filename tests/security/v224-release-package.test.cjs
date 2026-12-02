@@ -334,3 +334,18 @@ test('V234 rejects ambiguous, writable, overlapping or owner-checkout mount tran
     assert.throws(()=>planManagedWorkspaceTransition(a),/WORKSPACE_TRANSITION_DENIED/);
   }
 });
+
+test('V234 package includes the exact source-bound mount planner, never advertises fixture installer as live inverse',()=>{
+  const stage=fs.mkdtempSync(path.join(os.tmpdir(),'v234-stage-'));
+  try {
+    const {manifest,inverse}=stagePackage(ROOT,stage);
+    const tool=manifest.workspace.transitionTool;
+    assert.equal(tool.path,'scripts/v234-managed-workspace-transition.cjs');
+    assert.equal(tool.sha256,sha256(fs.readFileSync(path.join(ROOT,tool.path))));
+    assert.deepEqual(fs.readFileSync(path.join(stage,'release-tools',tool.path)),fs.readFileSync(path.join(ROOT,tool.path)));
+    assert.equal(inverse.workspaceTransitionTool.sha256,tool.sha256);
+    assert.equal(manifest.workspace.liveInverseVerified,false);
+    assert.equal(manifest.installerGuard,'temporary-directory-and-not-a-git-checkout');
+    assert.equal(manifest.activationAuthorized,false);
+  } finally {fs.rmSync(stage,{recursive:true,force:true});}
+});
