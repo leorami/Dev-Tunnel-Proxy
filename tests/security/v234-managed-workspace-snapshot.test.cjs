@@ -464,6 +464,17 @@ test('V235 pinned READY SHA-256 and manifest/plan bindings fail closed on any dr
     assert.ok(planJson.packet.inverses.postExposureRollback.some((step) => step.id === 'proxy-post-exposure-create-managed-baseline' && step.shell.includes(planDesc.beforeGeneration)));
     assert.ok(planJson.packet.inverses.preExposureRecovery.some((step) => step.id === 'proxy-pre-exposure-start-retained' && step.command.includes(obsProxy.containerId)));
     assert.ok(planJson.packet.inverses.postExposureRollback.some((step) => step.id === 'api-inverse-start-retained' && step.command.includes(obsApi.containerId)));
+    // Every destructive candidate operation is bound to a separately observed
+    // candidate ID, never to a canonical name that may still hold the preimage.
+    const steps = [...planJson.packet.forward, ...planJson.packet.inverses.preExposureRecovery,
+      ...planJson.packet.inverses.postExposureRollback];
+    for (const step of steps.filter(s => /(?:candidate|unstarted)/.test(s.id) && ['rm','stop','update','start','inspect'].includes(s.command[1]))) {
+      assert.ok(step.candidateIdentity, step.id);
+      assert.ok(!step.command.includes('dev-proxy') && !step.command.includes('dev-proxy-config-api'), step.id);
+      assert.ok(!step.command.some(arg=>arg.includes('$(cat')), step.id);
+    }
+    assert.ok(planJson.packet.inverses.apiOnlyRecovery, 'API failure before proxy migration needs its own inverse');
+    assert.ok(planJson.packet.inverses.apiOnlyRecovery.every(step=>!step.id.startsWith('proxy-')));
     const postIds = planJson.packet.inverses.postExposureRollback.map((s) => s.id);
     assert.ok(postIds.indexOf('api-inverse-start-retained') < postIds.indexOf('proxy-post-exposure-start-managed-baseline'));
     const preIds = planJson.packet.inverses.preExposureRecovery.map((s) => s.id);
@@ -503,4 +514,22 @@ test('V235 pinned READY SHA-256 and manifest/plan bindings fail closed on any dr
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('V236 candidate recovery refuses preimage, foreign name, ambiguous journal and missing candidate',()=>{
+ const {resolveCandidateOperatorStep}=require('../../scripts/v234-managed-workspace-snapshot.cjs');
+ const original='a'.repeat(64), candidate='b'.repeat(64), foreign='c'.repeat(64);
+ const step={command:['docker','rm','-f','@candidate-id'],candidateIdentity:{
+   retainedId:original,canonicalName:'dev-proxy',cidfile:'/fixture/proxy.cid'}};
+ const evidence={candidateId:candidate,canonicalId:candidate,retainedId:original,
+   retainedPresent:true,journalConfirmed:true};
+ assert.deepEqual(resolveCandidateOperatorStep(step,evidence),['docker','rm','-f',candidate]);
+ for(const mismatch of [
+   {candidateId:original,canonicalId:original},
+   {canonicalId:foreign},
+   {candidateId:null,canonicalId:original},
+   {retainedPresent:false},
+   {journalConfirmed:false},
+   {retainedId:foreign},
+ ]) assert.throws(()=>resolveCandidateOperatorStep(step,{...evidence,...mismatch}),/candidate identity refused/);
 });
