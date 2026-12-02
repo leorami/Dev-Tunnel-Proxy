@@ -10,6 +10,9 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { planManagedWorkspaceTransition } = require('./v234-managed-workspace-transition.cjs');
+const { buildManifest, stagePackage, bindImmediatePreimage } = require('./v224-release-package.cjs');
+const { assessNestedBindTargets } = require('../utils/v226-readonly-bind-topology.cjs');
+const { routingDecision } = require('./v225-managed-recreate.cjs');
 
 const DOCUMENTS = Object.freeze([
   ['status', 'index.html'],
@@ -273,28 +276,64 @@ function prepareManagedSnapshots(options = {}) {
       liveAttested: false,
     };
     const readyFile = path.join(options.managedRoot, 'READY.json');
-    fs.writeFileSync(readyFile, `${JSON.stringify(ready)}\n`, { mode: 0o600, flag: 'wx' });
-    if (options.writePlan === true) writeCustodyPlan(options, first);
-    return { ...ready, bindingDigest: first.plan.bindingDigest, plan: first.plan };
+    const readyBytes = Buffer.from(`${JSON.stringify(ready)}\n`);
+    fs.writeFileSync(readyFile, readyBytes, { mode: 0o600, flag: 'wx' });
+    const readySha256 = sha256(readyBytes);
+    let planWrite = null;
+    if (options.writePlan === true) {
+      planWrite = writeCustodyPlan(options, { ...first, readySha256 });
+    }
+    return {
+      ...ready,
+      readySha256,
+      bindingDigest: first.plan.bindingDigest,
+      plan: first.plan,
+      ...(planWrite ? { planSha256: planWrite.planSha256, packetSha256: planWrite.packetSha256 || null } : {}),
+    };
   } catch (error) {
     fs.rmSync(root, { recursive: true, force: true });
     fs.rmSync(path.join(options.managedRoot, 'READY.json'), { force: true });
+    fs.rmSync(path.join(options.managedRoot, 'PLAN.json'), { force: true });
     throw error;
   }
 }
 
-function verifyManagedSnapshots(managedRoot, expectedReadySha256) {
+function verifyManagedSnapshots(managedRoot, expectedReadySha256, expectedBindings) {
   const rootStat = assertCanonical(managedRoot);
   if (!rootStat.isDirectory() || (rootStat.mode & 0o777) !== 0o700 ||
       rootStat.uid !== process.getuid()) denied('snapshot custody refused');
   const readyFile = path.join(managedRoot, 'READY.json');
   const bytes = readRegular(readyFile);
-  if (expectedReadySha256 !== undefined && sha256(bytes) !== expectedReadySha256) denied('snapshot receipt drift');
+  const actualReadySha256 = sha256(bytes);
+  if (expectedReadySha256 !== undefined && actualReadySha256 !== expectedReadySha256) denied('snapshot receipt drift');
   const ready = JSON.parse(bytes.toString('utf8'));
   const digest = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
   if (!ready || ready.productionChangeAuthorized !== false || ready.liveAttested !== false ||
       ![ready.beforeGeneration,ready.nextGeneration,ready.manifestDigest,ready.observationDigest,ready.candidateDigest].every(digest) ||
       ready.beforeGeneration === ready.nextGeneration) denied('snapshot generation refused');
+  if (expectedBindings !== undefined) {
+    if (!expectedBindings || typeof expectedBindings !== 'object' || Array.isArray(expectedBindings)) denied('snapshot binding pin refused');
+    if (!digest(expectedReadySha256)) denied('snapshot receipt pin required');
+    for (const key of ['beforeGeneration', 'nextGeneration', 'manifestDigest', 'observationDigest', 'candidateDigest']) {
+      if (expectedBindings[key] !== undefined && ready[key] !== expectedBindings[key]) denied(`snapshot ${key} pin mismatch`);
+    }
+    const planFile = path.join(managedRoot, 'PLAN.json');
+    let planBytes;
+    try {
+      planBytes = readRegular(planFile);
+    } catch {
+      denied('snapshot custody plan missing');
+    }
+    const actualPlanSha256 = sha256(planBytes);
+    if (expectedBindings.planSha256 !== undefined && actualPlanSha256 !== expectedBindings.planSha256) denied('snapshot plan drift');
+    const plan = JSON.parse(planBytes.toString('utf8'));
+    if (!plan || plan.productionChangeAuthorized !== false ||
+        plan.beforeGeneration !== ready.beforeGeneration || plan.nextGeneration !== ready.nextGeneration) denied('snapshot plan refused');
+    if (plan.readySha256 !== undefined && plan.readySha256 !== actualReadySha256) denied('snapshot plan ready binding mismatch');
+    if (plan.manifestDigest !== undefined && plan.manifestDigest !== ready.manifestDigest) denied('snapshot plan manifest binding mismatch');
+    if (expectedBindings.bindingDigest !== undefined && plan.bindingDigest !== expectedBindings.bindingDigest) denied('snapshot plan bindingDigest mismatch');
+    if (expectedBindings.packetSha256 !== undefined && plan.packetSha256 !== expectedBindings.packetSha256) denied('snapshot packet sha256 mismatch');
+  }
   if (!Array.isArray(ready.hashedUnion) || new Set(ready.hashedUnion).size !== ready.hashedUnion.length ||
       !ready.hashedUnion.every(name => typeof name === 'string' && HASHED.test(name))) denied('snapshot hashed inventory refused');
   const inventories = [];
@@ -355,19 +394,571 @@ function selectWorkspaceInverse({retainedMountsManaged,candidateExposed,retained
   return baselineVerified ? 'recreate-managed-baseline' : 'refuse';
 }
 
+function shellQuote(arg) {
+  const s = String(arg);
+  return /^[A-Za-z0-9._/:=@+-]+$/.test(s) ? s : `'${s.replace(/'/g, "'\\''")}'`;
+}
+
+function cmdEntry(id, phase, argv, extras = {}) {
+  return { id, phase, command: argv.slice(), shell: argv.map(shellQuote).join(' '), ...extras };
+}
+
+function sortPlainObject(obj) {
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return {};
+  const out = {};
+  for (const key of Object.keys(obj).sort()) out[key] = obj[key];
+  return out;
+}
+
+function assertNoEnvSecrets(row, serialized) {
+  const SAFE_NONSECRET_KEYS = new Set([
+    'PATH', 'NODE_ENV', 'NODE_VERSION', 'YARN_VERSION',
+    'NGINX_VERSION', 'PKG_RELEASE', 'NJS_VERSION', 'NJS_RELEASE',
+    'DEVPROXY_DENY_INLINE_DOCKER', 'DEVPROXY_ALLOW_INLINE_DOCKER',
+    'DEVPROXY_ACTIVATION_SPOOL_DIR', 'DEVPROXY_ACTIVATION_SECRET_FILE',
+  ]);
+  const envItems = row && row.Config && Array.isArray(row.Config.Env) ? row.Config.Env : [];
+  for (const item of envItems) {
+    const raw = String(item);
+    const eq = raw.indexOf('=');
+    const key = eq === -1 ? raw : raw.slice(0, eq);
+    const val = eq === -1 ? '' : raw.slice(eq + 1);
+    if (serialized.includes(raw)) denied('secret rendered');
+    if (val && !SAFE_NONSECRET_KEYS.has(key) && val.length >= 4 && serialized.includes(val)) denied('secret rendered');
+  }
+}
+
+function extractNetworkDetails(row) {
+  const netMap = row.NetworkSettings && row.NetworkSettings.Networks ? row.NetworkSettings.Networks : {};
+  const networks = Object.keys(netMap).sort();
+  const networkSettings = {};
+  for (const net of networks) {
+    const entry = netMap[net] || {};
+    networkSettings[net] = {
+      ipAddress: typeof entry.IPAddress === 'string' ? entry.IPAddress : '',
+      aliases: Array.isArray(entry.Aliases) ? entry.Aliases.slice() : [],
+      ipamConfig: entry.IPAMConfig || null,
+    };
+  }
+  return { networks, networkSettings };
+}
+
+function normalizeObservedProxy(inspect) {
+  const row = Array.isArray(inspect) ? inspect[0] : inspect;
+  if (!row || (row.Name !== '/dev-proxy' && row.Name !== 'dev-proxy')) denied('canonical proxy identity refused');
+  if (!/^[a-f0-9]{64}$/.test(row.Id)) denied('canonical proxy identity refused');
+  const imageName = row.Config && row.Config.Image;
+  const image = /^(?:[^\s@]+@)?sha256:[a-f0-9]{64}$/.test(imageName) ? imageName : null;
+  if (!image || !Array.isArray(row.Mounts)) denied('canonical proxy identity refused');
+  const volumes = row.Mounts.map((mount) => {
+    if (!mount || mount.Type !== 'bind' || (mount.BindOptions && mount.BindOptions.CreateHostPath === true)) denied('mount refused');
+    return {
+      type: 'bind', source: mount.Source, target: mount.Destination,
+      read_only: mount.RW === false, bind: { create_host_path: false },
+    };
+  });
+  const { networks, networkSettings } = extractNetworkDetails(row);
+  const bindings = row.HostConfig && row.HostConfig.PortBindings ? row.HostConfig.PortBindings : {};
+  const ports = Object.entries(bindings).flatMap(([containerPort, hosts]) => (hosts || []).map((host) => `${host.HostIp}:${host.HostPort}:${containerPort.replace('/tcp', '')}`)).sort();
+  const currentProxy = {
+    image,
+    container_name: 'dev-proxy',
+    entrypoint: row.Config && Array.isArray(row.Config.Entrypoint) ? row.Config.Entrypoint.slice() : [],
+    cmd: row.Config && Array.isArray(row.Config.Cmd) ? row.Config.Cmd.slice() : [],
+    workingDir: row.Config && typeof row.Config.WorkingDir === 'string' ? row.Config.WorkingDir : '',
+    exposedPorts: row.Config && row.Config.ExposedPorts && typeof row.Config.ExposedPorts === 'object' ? Object.keys(row.Config.ExposedPorts).sort() : [],
+    labels: row.Config && row.Config.Labels && typeof row.Config.Labels === 'object' ? sortPlainObject(row.Config.Labels) : {},
+    ports,
+    networks,
+    networkMode: row.HostConfig && typeof row.HostConfig.NetworkMode === 'string' ? row.HostConfig.NetworkMode : '',
+    networkSettings,
+    restart: row.HostConfig && row.HostConfig.RestartPolicy ? row.HostConfig.RestartPolicy.Name : '',
+    restartMaximumRetryCount: row.HostConfig && row.HostConfig.RestartPolicy && Number.isInteger(row.HostConfig.RestartPolicy.MaximumRetryCount) ? row.HostConfig.RestartPolicy.MaximumRetryCount : 0,
+    ipcMode: row.HostConfig && typeof row.HostConfig.IpcMode === 'string' ? row.HostConfig.IpcMode : '',
+    cgroupnsMode: row.HostConfig && typeof row.HostConfig.CgroupnsMode === 'string' ? row.HostConfig.CgroupnsMode : '',
+    logConfig: row.HostConfig && row.HostConfig.LogConfig && typeof row.HostConfig.LogConfig === 'object' ? { type: String(row.HostConfig.LogConfig.Type || ''), config: sortPlainObject(row.HostConfig.LogConfig.Config || {}) } : null,
+    extraHosts: row.HostConfig && Array.isArray(row.HostConfig.ExtraHosts) ? row.HostConfig.ExtraHosts.slice() : [],
+    dns: row.HostConfig && Array.isArray(row.HostConfig.Dns) ? row.HostConfig.Dns.slice() : [],
+    tmpfs: row.HostConfig && row.HostConfig.Tmpfs && typeof row.HostConfig.Tmpfs === 'object' ? sortPlainObject(row.HostConfig.Tmpfs) : {},
+    envKeys: (row.Config && Array.isArray(row.Config.Env) ? row.Config.Env : []).map((item) => String(item).split('=')[0]).filter(Boolean).sort(),
+    volumes,
+    security: {
+      privileged: row.HostConfig ? row.HostConfig.Privileged === true : true,
+      readonlyRootfs: row.HostConfig ? row.HostConfig.ReadonlyRootfs === true : false,
+      capAdd: row.HostConfig && Array.isArray(row.HostConfig.CapAdd) ? row.HostConfig.CapAdd.slice() : [],
+      capDrop: row.HostConfig && Array.isArray(row.HostConfig.CapDrop) ? row.HostConfig.CapDrop.slice() : [],
+      securityOpt: row.HostConfig && Array.isArray(row.HostConfig.SecurityOpt) ? row.HostConfig.SecurityOpt.slice() : [],
+      user: row.Config && row.Config.User ? row.Config.User : '',
+    },
+  };
+  if (currentProxy.security.privileged) denied('privileged proxy refused');
+  assertNoEnvSecrets(row, JSON.stringify(currentProxy));
+  return { containerId: row.Id, currentProxy, productionChangeAuthorized: false, liveAttested: false };
+}
+
+function normalizeObservedApi(inspect) {
+  const row = Array.isArray(inspect) ? inspect[0] : inspect;
+  if (!row || (row.Name !== '/dev-proxy-config-api' && row.Name !== 'dev-proxy-config-api')) denied('canonical api identity refused');
+  if (!/^[a-f0-9]{64}$/.test(row.Id)) denied('canonical api identity refused');
+  const imageName = row.Config && row.Config.Image;
+  const image = /^(?:[^\s@]+@)?sha256:[a-f0-9]{64}$/.test(imageName) ? imageName : null;
+  if (!image || !Array.isArray(row.Mounts)) denied('canonical api identity refused');
+  const user = row.Config && typeof row.Config.User === 'string' ? row.Config.User : '';
+  if (!/^[1-9][0-9]*:[1-9][0-9]*$/.test(user)) denied('api nonroot user required');
+  const hc = row.HostConfig || {};
+  if (hc.Privileged === true || hc.ReadonlyRootfs !== true) denied('api readonly rootfs required');
+  if (!Array.isArray(hc.CapDrop) || !hc.CapDrop.includes('ALL')) denied('api cap-drop ALL required');
+  if (!Array.isArray(hc.SecurityOpt) || !hc.SecurityOpt.includes('no-new-privileges:true')) denied('api no-new-privileges required');
+  const volumes = row.Mounts.map((mount) => {
+    if (!mount || mount.Type !== 'bind' || (mount.BindOptions && mount.BindOptions.CreateHostPath === true)) denied('api mount refused');
+    return {
+      type: 'bind', source: mount.Source, target: mount.Destination,
+      read_only: mount.RW === false, bind: { create_host_path: false },
+    };
+  });
+  const appMount = volumes.find((v) => v.target === '/app');
+  if (!appMount || appMount.read_only !== true) denied('api /app readonly mount required');
+  const bindings = hc.PortBindings || {};
+  const ports = Object.entries(bindings).flatMap(([containerPort, hosts]) => (hosts || []).map((host) => {
+    if (host.HostIp !== '127.0.0.1') denied('api port must bind loopback only');
+    return `${host.HostIp}:${host.HostPort}:${containerPort.replace('/tcp', '')}`;
+  })).sort();
+  if (!ports.includes('127.0.0.1:3001:3001') || !ports.includes('127.0.0.1:3002:3002')) denied('api loopback ports required');
+  const { networks, networkSettings } = extractNetworkDetails(row);
+  const currentApi = {
+    image,
+    container_name: 'dev-proxy-config-api',
+    user,
+    entrypoint: row.Config && Array.isArray(row.Config.Entrypoint) ? row.Config.Entrypoint.slice() : [],
+    cmd: row.Config && Array.isArray(row.Config.Cmd) ? row.Config.Cmd.slice() : [],
+    workingDir: row.Config && typeof row.Config.WorkingDir === 'string' ? row.Config.WorkingDir : '',
+    exposedPorts: row.Config && row.Config.ExposedPorts && typeof row.Config.ExposedPorts === 'object' ? Object.keys(row.Config.ExposedPorts).sort() : [],
+    labels: row.Config && row.Config.Labels && typeof row.Config.Labels === 'object' ? sortPlainObject(row.Config.Labels) : {},
+    ports,
+    networks,
+    networkMode: typeof hc.NetworkMode === 'string' ? hc.NetworkMode : '',
+    networkSettings,
+    restart: hc.RestartPolicy ? hc.RestartPolicy.Name : '',
+    restartMaximumRetryCount: hc.RestartPolicy && Number.isInteger(hc.RestartPolicy.MaximumRetryCount) ? hc.RestartPolicy.MaximumRetryCount : 0,
+    ipcMode: typeof hc.IpcMode === 'string' ? hc.IpcMode : '',
+    cgroupnsMode: typeof hc.CgroupnsMode === 'string' ? hc.CgroupnsMode : '',
+    logConfig: hc.LogConfig && typeof hc.LogConfig === 'object' ? { type: String(hc.LogConfig.Type || ''), config: sortPlainObject(hc.LogConfig.Config || {}) } : null,
+    tmpfs: hc.Tmpfs && typeof hc.Tmpfs === 'object' ? sortPlainObject(hc.Tmpfs) : {},
+    extraHosts: Array.isArray(hc.ExtraHosts) ? hc.ExtraHosts.slice() : [],
+    dns: Array.isArray(hc.Dns) ? hc.Dns.slice() : [],
+    envKeys: (row.Config && Array.isArray(row.Config.Env) ? row.Config.Env : []).map((item) => String(item).split('=')[0]).filter(Boolean).sort(),
+    volumes,
+    security: {
+      privileged: false,
+      readonlyRootfs: true,
+      capAdd: Array.isArray(hc.CapAdd) ? hc.CapAdd.slice() : [],
+      capDrop: hc.CapDrop.slice(),
+      securityOpt: hc.SecurityOpt.slice(),
+      user,
+    },
+  };
+  assertNoEnvSecrets(row, JSON.stringify(currentApi));
+  return { containerId: row.Id, currentApi, productionChangeAuthorized: false, liveAttested: false };
+}
+
+function compareApiClosures({ manifest, runningApiRoot } = {}) {
+  if (!manifest || !Array.isArray(manifest.closure) || !Array.isArray(manifest.reviewedDocs)) denied('manifest closure invalid');
+  assertCanonical(runningApiRoot);
+  const compareSet = (rows) => {
+    const differing = [];
+    const missing = [];
+    let matching = 0;
+    for (const entry of rows) {
+      if (!entry || typeof entry.path !== 'string' || !/^[a-f0-9]{64}$/.test(entry.sha256)) denied('manifest entry invalid');
+      const parts = entry.path.split('/');
+      if (parts.some((p) => !p || p === '.' || p === '..' || !PART.test(p))) denied('manifest path refused');
+      const candidate = path.join(runningApiRoot, ...parts);
+      if (!fs.existsSync(candidate)) {
+        missing.push({ path: entry.path, packagedSha256: entry.sha256 });
+        continue;
+      }
+      const runningSha256 = sha256(readRegular(candidate));
+      if (runningSha256 === entry.sha256) matching += 1;
+      else differing.push({ path: entry.path, runningSha256, packagedSha256: entry.sha256 });
+    }
+    return { matching, differing, missing };
+  };
+  const closureCmp = compareSet(manifest.closure);
+  const docsCmp = compareSet(manifest.reviewedDocs);
+  const replacementRequired = closureCmp.differing.length > 0 || closureCmp.missing.length > 0 || docsCmp.differing.length > 0 || docsCmp.missing.length > 0;
+  return {
+    closureTotal: manifest.closure.length,
+    matchingClosureCount: closureCmp.matching,
+    differingClosureFiles: closureCmp.differing,
+    missingClosureFiles: closureCmp.missing,
+    reviewedDocsTotal: manifest.reviewedDocs.length,
+    matchingReviewedDocsCount: docsCmp.matching,
+    differingReviewedDocs: docsCmp.differing,
+    missingReviewedDocs: docsCmp.missing,
+    replacementRequired,
+    productionChangeAuthorized: false,
+    liveAttested: false,
+  };
+}
+
+function prepareApiRuntimeRoot({ stageApiSource, targetDir, manifest } = {}) {
+  assertCanonical(stageApiSource);
+  const targetStat = assertCanonical(targetDir);
+  if (!targetStat.isDirectory() || (targetStat.mode & 0o777) !== 0o700) denied('api runtime target must be mode 0700');
+  if (fs.readdirSync(targetDir).length !== 0) denied('api runtime target must be empty');
+  if (!manifest || !Array.isArray(manifest.closure) || !Array.isArray(manifest.reviewedDocs)) denied('manifest required');
+  let fileCount = 0;
+  for (const entry of [...manifest.closure, ...manifest.reviewedDocs]) {
+    const src = path.join(stageApiSource, entry.path);
+    const bytes = readRegular(src);
+    if (sha256(bytes) !== entry.sha256) denied(`staged api drift: ${entry.path}`);
+    const dst = path.join(targetDir, entry.path);
+    fs.mkdirSync(path.dirname(dst), { recursive: true, mode: 0o755 });
+    fs.chmodSync(path.dirname(dst), 0o755);
+    const fd = fs.openSync(dst, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, 0o644);
+    try {
+      fs.writeFileSync(fd, bytes);
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    fs.chmodSync(dst, 0o644);
+    fileCount += 1;
+  }
+  for (const relDir of ['.artifacts', '.artifacts/rc2-ipc', 'apps', 'overrides', 'build', 'build/sites-enabled']) {
+    const d = path.join(targetDir, relDir);
+    fs.mkdirSync(d, { recursive: true, mode: 0o755 });
+    fs.chmodSync(d, 0o755);
+  }
+  for (const relFile of ['.env', '.artifacts/rc2-activation.secret']) {
+    const targetFile = path.join(targetDir, relFile);
+    const fFd = fs.openSync(targetFile, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, 0o600);
+    fs.closeSync(fFd);
+    fs.chmodSync(targetFile, 0o600);
+  }
+  return { targetDir, fileCount, verifiedManifestDigest: manifest.digest || null, productionChangeAuthorized: false, liveAttested: false };
+}
+
+function buildContainerCreateArgs({ name, cidfile, spec, volumeOverrides = {}, envFile = null, preserveLabels = true, includeTmpfs = true }) {
+  const args = ['create', '--name', name];
+  if (cidfile) args.push('--cidfile', cidfile);
+  const net = spec.networks && spec.networks[0];
+  if (net) {
+    args.push('--network', net);
+    const netMeta = spec.networkSettings && spec.networkSettings[net];
+    if (netMeta && Array.isArray(netMeta.aliases)) {
+      for (const alias of netMeta.aliases) {
+        if (alias && alias !== name) args.push('--network-alias', alias);
+      }
+    }
+  }
+  if (spec.security && spec.security.user) args.push('--user', spec.security.user);
+  if (spec.security && spec.security.readonlyRootfs) args.push('--read-only');
+  for (const cap of (spec.security && spec.security.capDrop) || []) args.push('--cap-drop', cap);
+  for (const cap of (spec.security && spec.security.capAdd) || []) args.push('--cap-add', cap);
+  for (const opt of (spec.security && spec.security.securityOpt) || []) args.push('--security-opt', opt);
+  if (spec.ipcMode) args.push('--ipc', spec.ipcMode);
+  if (spec.cgroupnsMode) args.push('--cgroupns', spec.cgroupnsMode);
+  if (spec.restart) args.push('--restart', spec.restartMaximumRetryCount ? `${spec.restart}:${spec.restartMaximumRetryCount}` : spec.restart);
+  if (spec.logConfig && spec.logConfig.type) args.push('--log-driver', spec.logConfig.type);
+  if (includeTmpfs && spec.tmpfs) {
+    for (const [target, opts] of Object.entries(spec.tmpfs)) args.push('--tmpfs', opts ? `${target}:${opts}` : target);
+  }
+  for (const port of spec.ports || []) args.push('-p', port);
+  if (preserveLabels && spec.labels) {
+    for (const [k, v] of Object.entries(spec.labels)) {
+      if (k !== 'maintainer') args.push('--label', `${k}=${v}`);
+    }
+  }
+  if (Array.isArray(spec.entrypoint) && spec.entrypoint.length > 0) args.push('--entrypoint', spec.entrypoint[0]);
+  if (spec.workingDir) args.push('-w', spec.workingDir);
+  if (envFile) args.push('--env-file', envFile);
+  for (const v of spec.volumes || []) {
+    const src = Object.hasOwn(volumeOverrides, v.target) ? volumeOverrides[v.target] : v.source;
+    args.push('--mount', `type=bind,source=${src},target=${v.target}${v.read_only ? ',readonly' : ''}`);
+  }
+  args.push(spec.image, ...(spec.cmd || []));
+  return args;
+}
+
+function buildPrivateOperatorPacket({
+  observedProxy,
+  observedApi = null,
+  manifestDigest,
+  sourceCommit = null,
+  ready,
+  readySha256,
+  plan,
+  managedRoot,
+  proxyCidFile,
+  proxyPreimageName,
+  apiRuntimeRoot = null,
+  apiEnvFile = null,
+  apiCidFile = null,
+  apiPreimageName = null,
+  historicalRetainedApiIds = [],
+  loadedProxyApiSha256 = null,
+  apiClosureComparison = null,
+} = {}) {
+  if (!observedProxy || !observedProxy.currentProxy || !/^[a-f0-9]{64}$/.test(observedProxy.containerId)) denied('observed proxy required');
+  if (!/^[a-f0-9]{64}$/.test(manifestDigest) || !/^[a-f0-9]{64}$/.test(readySha256)) denied('digest pin required');
+  if (!ready || !plan || !managedRoot) denied('snapshot plan required');
+  const proxySpec = observedProxy.currentProxy;
+  const proxyNet = proxySpec.networks[0] || 'devproxy';
+  const candidateStatus = path.posix.join(managedRoot, 'generations', ready.nextGeneration, 'status');
+  const candidateDashboard = path.posix.join(managedRoot, 'generations', ready.nextGeneration, 'dashboard');
+  const baselineStatus = path.posix.join(managedRoot, 'generations', ready.beforeGeneration, 'status');
+  const baselineDashboard = path.posix.join(managedRoot, 'generations', ready.beforeGeneration, 'dashboard');
+  const preimageStamp = proxyPreimageName || `dev-proxy-v235-preimage-${ready.nextGeneration.slice(0, 12)}`;
+  const apiPreimage = apiPreimageName || `dev-proxy-config-api-v235-preimage-${ready.nextGeneration.slice(0, 12)}`;
+
+  const preflight = [
+    cmdEntry('inspect-live-proxy', 'preflight', ['docker', 'inspect', observedProxy.containerId], {
+      expectedId: observedProxy.containerId,
+      expectedImage: proxySpec.image,
+      expectedNetwork: proxyNet,
+    }),
+  ];
+  const forward = [];
+  const postExposureRollback = [];
+  const preExposureRecovery = [];
+  const disclosedDifferences = [
+    {
+      field: 'networkSettings.ipAddress',
+      observed: {
+        proxyIp: proxySpec.networkSettings?.[proxyNet]?.ipAddress || '',
+        proxyIpamConfig: proxySpec.networkSettings?.[proxyNet]?.ipamConfig ?? null,
+        apiIp: observedApi?.currentApi?.networkSettings?.[proxyNet]?.ipAddress || '',
+        apiIpamConfig: observedApi?.currentApi?.networkSettings?.[proxyNet]?.ipamConfig ?? null,
+      },
+      disclosure: 'Both live containers have IPAMConfig=null (Docker dynamic bridge IP on devproxy). Replacement containers receive bridge-assigned IPs and preserve DNS aliases; dev-ngrok resolves dev-proxy by DNS, and proxy recreation after API cutover resolves the replacement API DNS name cleanly (with nginx -t && nginx -s reload if API IP changes while proxy is running).',
+    },
+    {
+      field: 'labels.compose',
+      observed: proxySpec.labels || {},
+      disclosure: 'Replacement dev-proxy is created via explicit docker create (not legacy root docker-compose), preserving non-maintainer labels while avoiding unsafe Compose mounts.',
+    },
+  ];
+
+  const apiNeeded = Boolean(apiClosureComparison && apiClosureComparison.replacementRequired);
+  if (apiNeeded) {
+    if (!observedApi || !observedApi.currentApi || !/^[a-f0-9]{64}$/.test(observedApi.containerId)) denied('observed api required');
+    if (!apiRuntimeRoot || !apiEnvFile || !apiCidFile) denied('private api stage paths required');
+    const apiSpec = observedApi.currentApi;
+    const apiNet = apiSpec.networks[0] || proxyNet;
+    const immediateCheck = bindImmediatePreimage({
+      manifestDigest,
+      observedCurrent: {
+        containerId: observedApi.containerId,
+        imageId: apiSpec.image,
+        sourceSha256: loadedProxyApiSha256 || '0'.repeat(64),
+        ipAddress: apiSpec.networkSettings?.[apiNet]?.ipAddress || '127.0.0.1',
+      },
+      rollbackTarget: {
+        containerId: observedApi.containerId,
+        imageId: apiSpec.image,
+        sourceSha256: loadedProxyApiSha256 || '0'.repeat(64),
+        ipAddress: apiSpec.networkSettings?.[apiNet]?.ipAddress || '127.0.0.1',
+      },
+      historicalRetainedIds: historicalRetainedApiIds,
+    });
+    if (!immediateCheck.ok) denied('api immediate preimage binding refused');
+    const intendedApiMounts = apiSpec.volumes.map((v) => ({
+      Type: 'bind',
+      Destination: v.target,
+      RW: !v.read_only,
+      Source: v.target === '/app' ? apiRuntimeRoot : v.source,
+    }));
+    const bindAssessment = assessNestedBindTargets(intendedApiMounts);
+    if (!bindAssessment.ok) denied(`api nested bind assessment failed: ${bindAssessment.code}`);
+    preflight.push(
+      cmdEntry('inspect-live-api', 'preflight', ['docker', 'inspect', observedApi.containerId], {
+        expectedId: observedApi.containerId,
+        expectedImage: apiSpec.image,
+        expectedIpAddress: apiSpec.networkSettings?.[apiNet]?.ipAddress || '',
+        historicalRefusedIds: historicalRetainedApiIds,
+        immediatePreimageBindingDigest: immediateCheck.bindingDigest,
+        nestedBindCode: bindAssessment.code,
+      }),
+      cmdEntry('verify-loaded-api-sha256', 'preflight', ['docker', 'exec', observedApi.containerId, 'node', '-e', 'const fs=require("fs"),c=require("crypto");process.stdout.write(c.createHash("sha256").update(fs.readFileSync("/app/utils/proxyConfigAPI.js")).digest("hex"))'], {
+        expectedSha256: loadedProxyApiSha256,
+      }),
+    );
+    const apiCreateArgs = buildContainerCreateArgs({
+      name: 'dev-proxy-config-api',
+      cidfile: apiCidFile,
+      spec: apiSpec,
+      volumeOverrides: { '/app': apiRuntimeRoot },
+      envFile: apiEnvFile,
+      preserveLabels: true,
+      includeTmpfs: true,
+    });
+    forward.push(
+      cmdEntry('api-stop-immediate', 'api-forward', ['docker', 'stop', observedApi.containerId]),
+      cmdEntry('api-rename-immediate', 'api-forward', ['docker', 'rename', observedApi.containerId, apiPreimage]),
+      cmdEntry('api-disconnect-network', 'api-forward', ['docker', 'network', 'disconnect', apiNet, apiPreimage]),
+      cmdEntry('api-create-candidate', 'api-forward', ['docker', ...apiCreateArgs], { cidfile: apiCidFile }),
+      cmdEntry('api-inspect-before-start', 'api-forward', ['docker', 'inspect', `$(cat ${shellQuote(apiCidFile)})`]),
+      cmdEntry('api-start-candidate', 'api-forward', ['docker', 'start', `$(cat ${shellQuote(apiCidFile)})`]),
+      cmdEntry('api-verify-loopback-admin-check', 'api-verify', ['curl', '-sS', '-o', '/dev/null', '-w', '%{http_code}', 'http://127.0.0.1:3001/admin/check'], { expectedStatus: 401 }),
+      cmdEntry('api-verify-loopback-notifications', 'api-verify', ['curl', '-sS', '-o', '/dev/null', '-w', '%{http_code}', 'http://127.0.0.1:3002/devproxy/api/notifications/health'], { expectedStatus: 200 }),
+      cmdEntry('api-verify-loaded-closure', 'api-verify', ['docker', 'exec', '-u', apiSpec.user, 'dev-proxy-config-api', 'node', '-e', 'const fs=require("fs"),c=require("crypto");for(const f of ["utils/proxyConfigAPI.js","utils/reports-read.cjs","utils/calliope-route-report-grounding.cjs","utils/rc2-local-calliope-evidence.cjs"])console.log(f,c.createHash("sha256").update(fs.readFileSync("/app/"+f)).digest("hex"));']),
+      cmdEntry('api-routing-reload-proxy-if-ip-changed', 'api-verify', ['docker', 'exec', observedProxy.containerId, 'nginx', '-t'], {
+        conditionalFollowup: ['docker', 'exec', observedProxy.containerId, 'nginx', '-s', 'reload'],
+        condition: 'Only if replacement dev-proxy-config-api IP differs from beforeApiIp (routingDecision).',
+      }),
+    );
+    const apiRollbackSteps = [
+      cmdEntry('api-inverse-disable-restart', 'api-inverse', ['docker', 'update', '--restart', 'no', 'dev-proxy-config-api']),
+      cmdEntry('api-inverse-stop-candidate', 'api-inverse', ['docker', 'stop', 'dev-proxy-config-api']),
+      cmdEntry('api-inverse-remove-candidate', 'api-inverse', ['docker', 'rm', 'dev-proxy-config-api']),
+      cmdEntry('api-inverse-reconnect-retained', 'api-inverse', ['docker', 'network', 'connect', apiNet, apiPreimage]),
+      cmdEntry('api-inverse-rename-retained', 'api-inverse', ['docker', 'rename', apiPreimage, 'dev-proxy-config-api']),
+      cmdEntry('api-inverse-start-retained', 'api-inverse', ['docker', 'start', observedApi.containerId]),
+    ];
+    postExposureRollback.push(...apiRollbackSteps);
+    preExposureRecovery.push(...apiRollbackSteps);
+  }
+
+  const proxyCandidateCreateArgs = buildContainerCreateArgs({
+    name: 'dev-proxy',
+    cidfile: proxyCidFile,
+    spec: proxySpec,
+    volumeOverrides: {
+      '/usr/share/nginx/html/status': candidateStatus,
+      '/usr/share/nginx/html/dashboard': candidateDashboard,
+    },
+    preserveLabels: true,
+    includeTmpfs: false,
+  });
+  const proxyBaselineCreateArgs = buildContainerCreateArgs({
+    name: 'dev-proxy',
+    cidfile: null,
+    spec: proxySpec,
+    volumeOverrides: {
+      '/usr/share/nginx/html/status': baselineStatus,
+      '/usr/share/nginx/html/dashboard': baselineDashboard,
+    },
+    preserveLabels: true,
+    includeTmpfs: false,
+  });
+
+  forward.push(
+    cmdEntry('proxy-stop-retained', 'proxy-forward', ['docker', 'stop', observedProxy.containerId], { exposureBoundary: 'pre-exposure' }),
+    cmdEntry('proxy-rename-retained', 'proxy-forward', ['docker', 'rename', observedProxy.containerId, preimageStamp], { exposureBoundary: 'pre-exposure' }),
+    cmdEntry('proxy-disconnect-network', 'proxy-forward', ['docker', 'network', 'disconnect', proxyNet, preimageStamp], { exposureBoundary: 'pre-exposure' }),
+    cmdEntry('proxy-create-candidate', 'proxy-forward', ['docker', ...proxyCandidateCreateArgs], { cidfile: proxyCidFile, exposureBoundary: 'pre-exposure' }),
+    cmdEntry('proxy-inspect-before-start', 'proxy-forward', ['docker', 'inspect', `$(cat ${shellQuote(proxyCidFile)})`], { exposureBoundary: 'pre-exposure' }),
+    cmdEntry('proxy-start-candidate', 'proxy-forward', ['docker', 'start', `$(cat ${shellQuote(proxyCidFile)})`], {
+      exposureBoundary: 'EXPOSED_FROM_FIRST_START',
+      note: 'Once candidate starts listening, treat candidate as exposed even if subsequent health/route checks fail.',
+    }),
+    cmdEntry('proxy-verify-public-and-api', 'proxy-verify', ['sh', '-ec', 'curl -fsS http://127.0.0.1:8080/health.json >/dev/null && curl -fsS http://127.0.0.1:8080/ >/dev/null && curl -fsS http://127.0.0.1:8080/devproxy/api/ai/health >/dev/null']),
+  );
+
+  // Pre-exposure recovery is ONLY valid when candidate proxy never started listening.
+  preExposureRecovery.unshift(
+    cmdEntry('proxy-pre-exposure-cleanup-unstarted', 'proxy-pre-exposure', ['docker', 'rm', '-f', 'dev-proxy']),
+    cmdEntry('proxy-pre-exposure-reconnect-retained', 'proxy-pre-exposure', ['docker', 'network', 'connect', proxyNet, preimageStamp]),
+    cmdEntry('proxy-pre-exposure-rename-retained', 'proxy-pre-exposure', ['docker', 'rename', preimageStamp, 'dev-proxy']),
+    cmdEntry('proxy-pre-exposure-start-retained', 'proxy-pre-exposure', ['docker', 'start', observedProxy.containerId]),
+  );
+
+  // Post-exposure rollback (mandatory once candidate proxy started) recreates from verified managed union baseline.
+  postExposureRollback.unshift(
+    cmdEntry('proxy-post-exposure-disable-restart', 'proxy-post-exposure', ['docker', 'update', '--restart', 'no', 'dev-proxy']),
+    cmdEntry('proxy-post-exposure-stop-candidate', 'proxy-post-exposure', ['docker', 'stop', 'dev-proxy']),
+    cmdEntry('proxy-post-exposure-remove-candidate', 'proxy-post-exposure', ['docker', 'rm', 'dev-proxy']),
+    cmdEntry('proxy-post-exposure-create-managed-baseline', 'proxy-post-exposure', ['docker', ...proxyBaselineCreateArgs]),
+    cmdEntry('proxy-post-exposure-start-managed-baseline', 'proxy-post-exposure', ['docker', 'start', 'dev-proxy']),
+  );
+  if (apiNeeded) {
+    postExposureRollback.push(
+      cmdEntry('proxy-post-exposure-reload-for-api-ip', 'proxy-post-exposure', ['docker', 'exec', 'dev-proxy', 'nginx', '-t'], {
+        conditionalFollowup: ['docker', 'exec', 'dev-proxy', 'nginx', '-s', 'reload'],
+      }),
+    );
+  }
+
+  const packetBody = {
+    version: 'v235-private-operator-packet-v1',
+    productionChangeAuthorized: false,
+    liveAttested: false,
+    sourceCommit,
+    manifestDigest,
+    readySha256,
+    planBindingDigest: plan.bindingDigest,
+    observationDigest: ready.observationDigest,
+    candidateDigest: ready.candidateDigest,
+    beforeGeneration: ready.beforeGeneration,
+    nextGeneration: ready.nextGeneration,
+    observedProxyId: observedProxy.containerId,
+    observedApiId: observedApi ? observedApi.containerId : null,
+    apiReplacementRequired: apiNeeded,
+    apiClosureComparison: apiClosureComparison || null,
+    exposurePolicy: {
+      rule: 'candidateExposed=true from first successful docker start of candidate proxy, including post-start health check failure.',
+      preExposureInverse: 'restore-retained-proxy',
+      postExposureInverse: 'recreate-managed-baseline',
+    },
+    stopConditions: [
+      'Stop if live dev-proxy or dev-proxy-config-api ID, image digest, mount topology, or loaded proxyConfigAPI.js SHA-256 differs from preflight.',
+      'Stop if verifyManagedSnapshots(managedRoot, readySha256, expectedBindings) fails.',
+      'Stop if assessNestedBindTargets fails for candidate /app mounts.',
+      'Stop and execute apiImmediateInverse if candidate API fails loopback listeners, loaded closure SHA-256, or auth boundaries before proxy cutover.',
+      'If candidate proxy never started listening, execute preExposureRecovery (restore retained checkout proxy ID + apiImmediateInverse).',
+      'Once candidate proxy starts listening, treat as exposed: on any verification failure or rollback, execute postExposureRollback (recreate dev-proxy from verified managed union baseline + apiImmediateInverse).',
+      'Stop immediately if any owner checkout file checksum changes.',
+    ],
+    disclosedDifferences,
+    preflight,
+    forward,
+    inverses: {
+      preExposureRecovery,
+      postExposureRollback,
+    },
+  };
+  const packetSha256 = sha256(Buffer.from(`${JSON.stringify(packetBody)}\n`));
+  const packet = { ...packetBody, packetSha256 };
+  assertNoEnvSecrets({ Config: { Env: [] } }, JSON.stringify(packet));
+  return packet;
+}
+
 function writeCustodyPlan(options, built) {
+  let packet = null;
+  if (options.operatorPacketInput) {
+    packet = buildPrivateOperatorPacket({
+      ...options.operatorPacketInput,
+      manifestDigest: options.manifestDigest,
+      ready: {
+        beforeGeneration: built.beforeGeneration,
+        nextGeneration: built.nextGeneration,
+        observationDigest: built.observationDigest,
+        candidateDigest: built.candidateDigest,
+      },
+      readySha256: built.readySha256,
+      plan: built.plan,
+      managedRoot: options.managedRoot,
+    });
+  }
   const plan = {
     productionChangeAuthorized: false,
     order: ['reobserve', 'verify-snapshots', 'verify-api', 'retain-proxy', 'start-candidate', 'verify-routes', 'inverse-or-restore'],
     note: 'Private custody only. Executing these commands is a separate owner decision.',
+    manifestDigest: options.manifestDigest,
+    readySha256: built.readySha256 || null,
+    bindingDigest: built.plan ? built.plan.bindingDigest : null,
     beforeGeneration: built.beforeGeneration,
     nextGeneration: built.nextGeneration,
     candidateStatus: path.posix.join(options.managedRoot, 'generations', built.nextGeneration, 'status'),
     candidateDashboard: path.posix.join(options.managedRoot, 'generations', built.nextGeneration, 'dashboard'),
     inverseStatus: path.posix.join(options.managedRoot, 'generations', built.beforeGeneration, 'status'),
     inverseDashboard: path.posix.join(options.managedRoot, 'generations', built.beforeGeneration, 'dashboard'),
+    ...(packet ? { packetSha256: packet.packetSha256, packet } : {}),
   };
-  fs.writeFileSync(path.join(options.managedRoot, 'PLAN.json'), `${JSON.stringify(plan)}\n`, { mode: 0o600, flag: 'wx' });
+  const planBytes = Buffer.from(`${JSON.stringify(plan)}\n`);
+  fs.writeFileSync(path.join(options.managedRoot, 'PLAN.json'), planBytes, { mode: 0o600, flag: 'wx' });
+  return { planSha256: sha256(planBytes), packetSha256: packet ? packet.packetSha256 : null };
 }
 
 function staticSwitchDecision({ apiVerified, snapshotsReady, observationFresh } = {}) {
@@ -390,44 +981,20 @@ function executeProductionCutover() {
   throw new Error('production change is not authorized');
 }
 
-function normalizeObservedProxy(inspect) {
-  const row = Array.isArray(inspect) ? inspect[0] : inspect;
-  if (!row || (row.Name !== '/dev-proxy' && row.Name !== 'dev-proxy')) denied('canonical proxy identity refused');
-  if (!/^[a-f0-9]{64}$/.test(row.Id)) denied('canonical proxy identity refused');
-  const imageName = row.Config && row.Config.Image;
-  const image = /^(?:[^\s@]+@)?sha256:[a-f0-9]{64}$/.test(imageName) ? imageName : null;
-  if (!image || !Array.isArray(row.Mounts)) denied('canonical proxy identity refused');
-  const volumes = row.Mounts.map((mount) => {
-    if (!mount || mount.Type !== 'bind' || (mount.BindOptions && mount.BindOptions.CreateHostPath === true)) denied('mount refused');
-    return {
-      type: 'bind', source: mount.Source, target: mount.Destination,
-      read_only: mount.RW === false, bind: { create_host_path: false },
-    };
-  });
-  const networks = row.NetworkSettings && row.NetworkSettings.Networks ? Object.keys(row.NetworkSettings.Networks).sort() : [];
-  const bindings = row.HostConfig && row.HostConfig.PortBindings ? row.HostConfig.PortBindings : {};
-  const ports = Object.entries(bindings).flatMap(([containerPort, hosts]) => (hosts || []).map((host) => `${host.HostIp}:${host.HostPort}:${containerPort.replace('/tcp', '')}`)).sort();
-  const currentProxy = {
-    image,
-    container_name: 'dev-proxy',
-    ports,
-    networks,
-    restart: row.HostConfig && row.HostConfig.RestartPolicy ? row.HostConfig.RestartPolicy.Name : '',
-    volumes,
-    security: {
-      privileged: row.HostConfig ? row.HostConfig.Privileged === true : true,
-      readonlyRootfs: row.HostConfig ? row.HostConfig.ReadonlyRootfs === true : false,
-      capDrop: row.HostConfig && Array.isArray(row.HostConfig.CapDrop) ? row.HostConfig.CapDrop.slice() : [],
-      user: row.Config && row.Config.User ? row.Config.User : '',
-    },
-  };
-  if (currentProxy.security.privileged) denied('privileged proxy refused');
-  const serialized = JSON.stringify(currentProxy);
-  if (row.Config && Array.isArray(row.Config.Env) && row.Config.Env.some((item) => serialized.includes(String(item)))) denied('secret rendered');
-  return { containerId: row.Id, currentProxy, productionChangeAuthorized: false, liveAttested: false };
-}
-
 function nginxConf(broken) {
+  if (broken === 'exposed-assets') {
+    return `events { worker_connections 64; }
+http {
+  include /etc/nginx/mime.types;
+  default_type text/plain;
+  server {
+    listen 8080;
+    location = / { return 500; }
+    location ^~ /status/ { alias /usr/share/nginx/html/status/; }
+  }
+}
+`;
+  }
   if (broken) {
     return 'events { worker_connections 64; }\nhttp { server { listen 8080; location / { return 500; } } }\n';
   }
@@ -573,17 +1140,26 @@ function rehearseDisposableCutover({ scenario = 'roundtrip', image } = {}) {
       report.dockerUsed = false;
       return report;
     }
-    prepareManagedSnapshots({
+    const prepared = prepareManagedSnapshots({
       baselineDirs, candidateDirs, managedRoot: managed, ownerCheckout: owner, apiSource: api, currentProxy,
       observedContainerId: 'a'.repeat(64), manifestDigest: 'b'.repeat(64),
       expectedObservationDigest: described.observationDigest, expectedCandidateDigest: described.candidateDigest,
+      writePlan: true,
     });
-    const ready = verifyManagedSnapshots(managed);
+    const ready = verifyManagedSnapshots(managed, prepared.readySha256, {
+      beforeGeneration: described.beforeGeneration,
+      nextGeneration: described.nextGeneration,
+      manifestDigest: 'b'.repeat(64),
+      observationDigest: described.observationDigest,
+      candidateDigest: described.candidateDigest,
+      planSha256: prepared.planSha256,
+      bindingDigest: prepared.bindingDigest,
+    });
     if (fs.existsSync(path.join(managed, 'generations', ready.beforeGeneration, 'status', 'secret.env'))) denied('unlisted file was copied');
     if (scenario === 'missing-snapshot') {
       fs.rmSync(path.join(managed, 'generations', ready.nextGeneration, 'status', 'index.html'));
       let refused = false;
-      try { verifyManagedSnapshots(managed); } catch (error) { refused = /snapshot byte drift|ENOENT|snapshot file refused/.test(error.message); }
+      try { verifyManagedSnapshots(managed, prepared.readySha256); } catch (error) { refused = /snapshot byte drift|ENOENT|snapshot file refused/.test(error.message); }
       if (!refused) denied('missing snapshot was accepted');
       report.missingRefused = true;
       report.dockerUsed = false;
@@ -593,7 +1169,7 @@ function rehearseDisposableCutover({ scenario = 'roundtrip', image } = {}) {
       const target = path.join(managed, 'generations', ready.nextGeneration, 'status', 'index.html');
       fs.writeFileSync(target, Buffer.from('corrupt'));
       let refused = false;
-      try { verifyManagedSnapshots(managed); } catch (error) { refused = /snapshot byte drift/.test(error.message); }
+      try { verifyManagedSnapshots(managed, prepared.readySha256); } catch (error) { refused = /snapshot byte drift/.test(error.message); }
       if (!refused) denied('corrupt snapshot was accepted');
       report.corruptRefused = true;
       report.dockerUsed = false;
@@ -618,7 +1194,7 @@ function rehearseDisposableCutover({ scenario = 'roundtrip', image } = {}) {
       '--mount', `type=bind,source=${path.join(managed, 'generations', generation, 'dashboard')},target=/usr/share/nginx/html/dashboard,readonly`,
     ]);
     const start = (generation, conf) => fixtureDocker(tag, live, ['run', '-d', '--name', names.proxy, '--network', network, '--ip', ip, ...mounts(generation, conf), fixtureImage]);
-    const firstMigration = scenario === 'first-migration';
+    const firstMigration = scenario === 'first-migration' || scenario === 'first-migration-pre-exposure' || scenario === 'first-migration-exposed-health-fail';
     if (firstMigration) {
       fixtureDocker(tag, live, ['run','-d','--name',names.proxy,'--network',network,'--ip',ip,
         '--mount',`type=bind,source=${confA},target=/etc/nginx/nginx.conf,readonly`,
@@ -646,23 +1222,64 @@ function rehearseDisposableCutover({ scenario = 'roundtrip', image } = {}) {
       fixtureDocker(tag, live, ['stop', names.proxy]);
       fixtureDocker(tag, live, ['rename', names.proxy, names.retained]);
       fixtureDocker(tag, live, ['network', 'disconnect', network, names.retained]);
-      if (scenario === 'gap-recover') {
+      if (scenario === 'gap-recover' || scenario === 'first-migration-pre-exposure') {
+        if (scenario === 'first-migration-pre-exposure') {
+          if (selectWorkspaceInverse({ retainedMountsManaged: false, candidateExposed: false, retainedAvailable: true, baselineVerified: true }) !== 'restore-retained-proxy') {
+            denied('pre-exposure first migration inverse selection failed');
+          }
+          report.inverseSelected = 'restore-retained-proxy';
+        }
         fixtureDocker(tag, live, ['network', 'connect', '--ip', ip, network, names.retained]);
         fixtureDocker(tag, live, ['rename', names.retained, names.proxy]);
         fixtureDocker(tag, live, ['start', names.proxy]);
         if (inspectId(names.proxy) !== retainedId) denied('gap recovery changed the proxy id');
         expectDocs('baseline');
+        if (runningCount(tag) !== 1) denied('more than one fixture instance after pre-exposure recovery');
+        if (scenario === 'first-migration-pre-exposure') {
+          report.ownerCheckoutUnchanged = !fs.existsSync(path.join(baselineDirs.status, 'common.v230-bbbbbbbbbbbb.css')) &&
+            fs.readFileSync(path.join(baselineDirs.status, 'index.html'), 'utf8').includes('baseline-index');
+          if (!report.ownerCheckoutUnchanged) denied('owner checkout changed during pre-exposure recovery');
+        }
         report.gapRecovered = true;
         report.retainedProxyId = retainedId;
+        report.restoredProxyId = inspectId(names.proxy);
         return report;
       }
-      const broken = scenario === 'health-fail';
+      const exposedHealthFail = scenario === 'first-migration-exposed-health-fail';
+      const broken = exposedHealthFail ? 'exposed-assets' : scenario === 'health-fail';
       const confB = path.join(root, 'nginx-b.conf');
       fs.writeFileSync(confB, nginxConf(broken));
       start(ready.nextGeneration, confB);
       const candidateId = inspectId(names.proxy);
       if (candidateId === retainedId) denied('candidate reused the retained id');
       const healthy = fetchUrl(names.proxy, '/').ok && fetchUrl(names.proxy, '/').body.includes('candidate-index');
+      if (exposedHealthFail) {
+        if (healthy) denied('exposed-health-fail candidate unexpectedly passed root health check');
+        const exposedAsset = fetchUrl(names.proxy, '/status/common.v230-bbbbbbbbbbbb.css');
+        if (!exposedAsset.ok || exposedAsset.body !== 'asset-new') denied('exposed-health-fail candidate was not reachable on asset endpoint');
+        report.candidateExposedOnStart = true;
+        if (selectWorkspaceInverse({ retainedMountsManaged: false, candidateExposed: true, retainedAvailable: true, baselineVerified: true }) !== 'recreate-managed-baseline') {
+          denied('exposed-health-fail first migration inverse selection failed');
+        }
+        report.inverseSelected = 'recreate-managed-baseline';
+        if (!removalAllowed({ role: 'failed-candidate' })) denied('failed candidate could not be removed');
+        fixtureDocker(tag, live, ['rm', '-f', names.proxy]);
+        start(ready.beforeGeneration, confA);
+        const recreated = inspectId(names.proxy);
+        if (recreated === retainedId || recreated === candidateId) denied('exposed-health-fail inverse reused an old id');
+        expectDocs('baseline');
+        report.rollbackAssetUnionVerified = fetchUrl(names.proxy, '/status/common.v225-aaaaaaaaaaaa.css').body === 'asset-old' &&
+          fetchUrl(names.proxy, '/status/common.v230-bbbbbbbbbbbb.css').body === 'asset-new';
+        report.ownerCheckoutUnchanged = !fs.existsSync(path.join(baselineDirs.status, 'common.v230-bbbbbbbbbbbb.css')) &&
+          fs.readFileSync(path.join(baselineDirs.status, 'index.html'), 'utf8').includes('baseline-index');
+        if (!report.rollbackAssetUnionVerified || !report.ownerCheckoutUnchanged) denied('exposed-health-fail inverse failed');
+        if (runningCount(tag) !== 1) denied('more than one fixture instance after exposed-health-fail inverse');
+        report.recreatedFromSpec = true;
+        report.recreatedProxyId = recreated;
+        report.retainedProxyId = retainedId;
+        report.candidateProxyId = candidateId;
+        return report;
+      }
       if (broken) {
         if (healthy) denied('broken candidate passed route verification');
         if (!removalAllowed({ role: 'failed-candidate' })) denied('failed candidate could not be removed');
@@ -730,7 +1347,516 @@ function rehearseDisposableCutover({ scenario = 'roundtrip', image } = {}) {
   }
 }
 
+function rehearseCandidateApiAndProxyIntegration({ image, apiImage, repoRoot } = {}) {
+  const started = Date.now();
+  const rootRepo = path.resolve(repoRoot || path.join(__dirname, '..'));
+  const tag = `v235api${process.pid}${crypto.randomBytes(3).toString('hex')}`;
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `${tag}-`)));
+  const names = {
+    proxy: `${tag}-proxy`,
+    api: `${tag}-api`,
+    apiRetained: `${tag}-api-retained`,
+    apiHistorical: `${tag}-api-historical`,
+    client: `${tag}-client`,
+  };
+  const network = `${tag}-net`;
+  const octet = 16 + (crypto.randomBytes(1)[0] % 200);
+  const subnet = `172.30.${octet}.0/24`;
+  const proxyIp = `172.30.${octet}.10`;
+  const baselineApiIp = `172.30.${octet}.20`;
+  const candidateApiIp = `172.30.${octet}.21`;
+  const historicalApiIp = `172.30.${octet}.22`;
+  const live = [inspectId('dev-proxy'), inspectId('dev-proxy-config-api')].filter(Boolean);
+  const fixtureProxyImage = image || process.env.DEVPROXY_V234_FIXTURE_IMAGE || 'nginx:1.26.3-alpine';
+  const fixtureApiImage = apiImage || process.env.DEVPROXY_V235_API_IMAGE || 'node@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5';
+  let createdNetwork = false;
+  const uid = typeof process.getuid === 'function' ? process.getuid() : 1000;
+  const gid = typeof process.getgid === 'function' ? process.getgid() : 1000;
+  const apiUser = `${uid}:${gid}`;
+
+  const clientHttp = ({ host, port, method = 'GET', urlPath, headers = {}, body = null }) => {
+    const script = `
+      const http = require('node:http');
+      const payload = ${JSON.stringify({ host, port, method, urlPath, headers, body })};
+      const req = http.request({
+        hostname: payload.host,
+        port: payload.port,
+        path: payload.urlPath,
+        method: payload.method,
+        headers: payload.headers,
+        timeout: 8000,
+      }, (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => {
+          process.stdout.write(JSON.stringify({
+            status: res.statusCode,
+            headers: res.headers,
+            body: Buffer.concat(chunks).toString('utf8'),
+          }));
+        });
+      });
+      req.on('error', (err) => {
+        process.stdout.write(JSON.stringify({ error: err.message }));
+      });
+      req.on('timeout', () => req.destroy(new Error('timeout')));
+      if (payload.body !== null) req.write(payload.body);
+      req.end();
+    `;
+    const r = spawnSync('docker', ['exec', names.client, 'node', '-e', script], { encoding: 'utf8', timeout: 15000 });
+    if (r.status !== 0) denied(`client http failed: ${(r.stderr || r.stdout || '').slice(-300)}`);
+    return JSON.parse(r.stdout);
+  };
+
+  const waitHttp = (opts, acceptFn) => {
+    let last = null;
+    for (let i = 0; i < 40; i += 1) {
+      last = clientHttp(opts);
+      if (!last.error && acceptFn(last)) return last;
+      spawnSync('sleep', ['0.25']);
+    }
+    denied(`timed out waiting for ${opts.host}:${opts.port}${opts.urlPath} (${JSON.stringify(last)})`);
+  };
+
+  try {
+    const pkgStage = path.join(root, 'pkg-stage');
+    fs.mkdirSync(pkgStage, { mode: 0o700 });
+    fs.chmodSync(pkgStage, 0o700);
+    const { manifest } = stagePackage(rootRepo, pkgStage);
+    const candidateApiRoot = path.join(root, 'candidate-api-app');
+    fs.mkdirSync(candidateApiRoot, { mode: 0o700 });
+    fs.chmodSync(candidateApiRoot, 0o700);
+    prepareApiRuntimeRoot({ stageApiSource: path.join(pkgStage, 'api-source'), targetDir: candidateApiRoot, manifest });
+
+    // Construct baseline V226-shaped API runtime lacking utils/reports-read.cjs and /api/reports/read.
+    const baselineApiRoot = path.join(root, 'baseline-api-app');
+    fs.cpSync(candidateApiRoot, baselineApiRoot, { recursive: true });
+    fs.rmSync(path.join(baselineApiRoot, 'utils', 'reports-read.cjs'));
+    const apiPathJs = path.join(baselineApiRoot, 'utils', 'proxyConfigAPI.js');
+    const apiSource = fs.readFileSync(apiPathJs, 'utf8');
+    const withoutRequire = apiSource.replace("const { readReport } = require('./reports-read.cjs');", '// V226 baseline: no reports-read');
+    const withoutRoute = withoutRequire.replace(
+      "if (req.method === 'GET' && u.pathname === apiPath('reports/read')){",
+      "if (false && req.method === 'GET' && u.pathname === apiPath('reports/read')){",
+    );
+    if (withoutRoute === apiSource) denied('could not construct baseline api fixture');
+    fs.writeFileSync(apiPathJs, withoutRoute, { mode: 0o644 });
+    fs.chmodSync(baselineApiRoot, 0o700);
+    fs.chmodSync(path.join(baselineApiRoot, '.env'), 0o600);
+
+    const baselineClosureCmp = compareApiClosures({ manifest, runningApiRoot: baselineApiRoot });
+    const candidateClosureCmp = compareApiClosures({ manifest, runningApiRoot: candidateApiRoot });
+    if (!baselineClosureCmp.replacementRequired) denied('baseline api unexpectedly matched packaged closure');
+    if (!baselineClosureCmp.missingClosureFiles.some((f) => f.path === 'utils/reports-read.cjs')) denied('baseline comparison missed reports-read.cjs');
+    if (candidateClosureCmp.replacementRequired) denied('candidate api did not match packaged closure');
+
+    // Prepare workspace static baseline (with old hashed asset) and candidate (from staged package).
+    const checkout = path.join(root, 'checkout');
+    const managed = path.join(root, 'managed');
+    fs.mkdirSync(path.join(checkout, 'status', 'assets'), { recursive: true });
+    fs.mkdirSync(path.join(checkout, 'dashboard', 'public'), { recursive: true });
+    fs.mkdirSync(managed, { mode: 0o700 });
+    fs.chmodSync(managed, 0o700);
+    writePages(path.join(root, 'base-pages'), 'baseline', '/status/common.v225-aaaaaaaaaaaa.css');
+    fs.cpSync(path.join(root, 'base-pages', 'status'), path.join(checkout, 'status'), { recursive: true });
+    fs.cpSync(path.join(root, 'base-pages', 'dashboard'), path.join(checkout, 'dashboard', 'public'), { recursive: true });
+    for (const rel of ['assets', 'vendor', 'config.js', 'global.css']) {
+      const src = path.join(rootRepo, 'status', rel);
+      if (fs.existsSync(src)) fs.cpSync(src, path.join(checkout, 'status', rel), { recursive: true });
+    }
+    if (fs.existsSync(path.join(rootRepo, 'dashboard', 'public', 'logo.svg'))) {
+      fs.copyFileSync(path.join(rootRepo, 'dashboard', 'public', 'logo.svg'), path.join(checkout, 'dashboard', 'public', 'logo.svg'));
+    }
+    fs.writeFileSync(path.join(checkout, 'status', 'common.v225-aaaaaaaaaaaa.css'), 'asset-old');
+
+    const candidateStaticDirs = {
+      status: path.join(pkgStage, 'static', 'status'),
+      dashboard: path.join(pkgStage, 'static', 'dashboard'),
+    };
+    const baselineStaticDirs = {
+      status: path.join(checkout, 'status'),
+      dashboard: path.join(checkout, 'dashboard', 'public'),
+    };
+
+    // Prepare shared data dirs & nested mounts for hardened API.
+    const artifactsDir = path.join(root, 'shared-artifacts');
+    const appsDir = path.join(root, 'shared-apps');
+    const overridesDir = path.join(root, 'shared-overrides');
+    const sitesDir = path.join(root, 'shared-sites');
+    const ipcDir = path.join(root, 'private-ipc');
+    const secretFile = path.join(root, 'activation.secret');
+    const envFile = path.join(root, 'api.env');
+    const synthPassword = crypto.randomBytes(24).toString('hex');
+    const trustedOrigin = 'https://fixture.invalid';
+    for (const d of [artifactsDir, path.join(artifactsDir, 'reports'), path.join(artifactsDir, 'rc2-ipc'), appsDir, overridesDir, sitesDir]) {
+      fs.mkdirSync(d, { recursive: true, mode: 0o755 });
+      fs.chmodSync(d, 0o755);
+    }
+    fs.writeFileSync(path.join(artifactsDir, 'rc2-activation.secret'), 'mountpoint\n', { mode: 0o600 });
+    fs.mkdirSync(ipcDir, { mode: 0o1770 });
+    fs.chmodSync(ipcDir, 0o1770);
+    fs.writeFileSync(secretFile, 'fixture-activation-secret\n', { mode: 0o600 });
+    fs.writeFileSync(path.join(artifactsDir, 'reports', 'health-latest.json'), JSON.stringify({ status: 'ok', generatedAt: '2026-12-02T00:00:00Z' }), { mode: 0o644 });
+    fs.writeFileSync(path.join(artifactsDir, 'reports', 'health-fixture.json'), JSON.stringify({ status: 'ok', generatedAt: '2026-12-02T00:00:00Z', target: 'fixture.invalid' }), { mode: 0o644 });
+    fs.writeFileSync(path.join(appsDir, 'fixture.conf'), '# fixture app\n', { mode: 0o644 });
+    fs.writeFileSync(envFile, [
+      'NODE_ENV=production',
+      'DEVPROXY_DENY_INLINE_DOCKER=1',
+      'DEVPROXY_ALLOW_INLINE_DOCKER=0',
+      'DEVPROXY_ACTIVATION_SPOOL_DIR=/app/.artifacts/rc2-ipc/spool',
+      'DEVPROXY_ACTIVATION_SECRET_FILE=/app/.artifacts/rc2-activation.secret',
+      `DEVPROXY_TRUSTED_ORIGINS=${trustedOrigin}`,
+      `ADMIN_PASSWORD=${synthPassword}`,
+    ].join('\n') + '\n', { mode: 0o600 });
+
+    const apiMountsFor = (appRoot) => ([
+      { Type: 'bind', Destination: '/app', RW: false, Source: appRoot },
+      { Type: 'bind', Destination: '/app/.env', RW: false, Source: envFile },
+      { Type: 'bind', Destination: '/app/apps', RW: true, Source: appsDir },
+      { Type: 'bind', Destination: '/app/overrides', RW: true, Source: overridesDir },
+      { Type: 'bind', Destination: '/app/build/sites-enabled', RW: true, Source: sitesDir },
+      { Type: 'bind', Destination: '/app/.artifacts', RW: true, Source: artifactsDir },
+      { Type: 'bind', Destination: '/app/.artifacts/rc2-ipc', RW: true, Source: ipcDir },
+      { Type: 'bind', Destination: '/app/.artifacts/rc2-activation.secret', RW: false, Source: secretFile },
+    ]);
+
+    const incompleteMounts = apiMountsFor(path.join(pkgStage, 'api-source'));
+    if (assessNestedBindTargets(incompleteMounts).ok) denied('incomplete api mountpoints were accepted');
+    const candidateAssess = assessNestedBindTargets(apiMountsFor(candidateApiRoot));
+    const baselineAssess = assessNestedBindTargets(apiMountsFor(baselineApiRoot));
+    if (!candidateAssess.ok || !baselineAssess.ok || candidateAssess.secretBytesRead !== false) {
+      denied(`nested bind target preflight failed: ${candidateAssess.code}/${baselineAssess.code}`);
+    }
+
+    const proxyConfFile = path.join(root, 'nginx-api-integration.conf');
+    fs.writeFileSync(proxyConfFile, `events { worker_connections 64; }
+http {
+  include /etc/nginx/mime.types;
+  default_type text/plain;
+  upstream config_api_upstream { server ${names.api}:3001; }
+  upstream notifications_api_upstream { server ${names.api}:3002; }
+  server {
+    listen 8080;
+    absolute_redirect off;
+    proxy_connect_timeout 2s;
+    proxy_read_timeout 5s;
+    location = /admin/login {
+      proxy_http_version 1.1;
+      proxy_set_header Host $host;
+      proxy_set_header Cookie $http_cookie;
+      proxy_pass http://config_api_upstream/admin/login;
+    }
+    location = /admin/check {
+      proxy_http_version 1.1;
+      proxy_set_header Host $host;
+      proxy_set_header Cookie $http_cookie;
+      proxy_pass http://config_api_upstream/admin/check;
+      proxy_pass_request_body off;
+      proxy_set_header Content-Length "";
+    }
+    location = /devproxy/api/ai/health {
+      proxy_http_version 1.1;
+      proxy_pass http://config_api_upstream/devproxy/api/ai/health;
+    }
+    location ^~ /devproxy/api/notifications {
+      auth_request /admin/check;
+      proxy_http_version 1.1;
+      proxy_pass http://notifications_api_upstream;
+    }
+    location ^~ /devproxy/api/ {
+      auth_request /admin/check;
+      proxy_http_version 1.1;
+      proxy_set_header Host $host;
+      proxy_set_header Cookie $http_cookie;
+      proxy_pass http://config_api_upstream;
+    }
+    location = /health.json {
+      default_type application/json;
+      if (!-f /usr/share/nginx/html/.artifacts/reports/health-latest.json) {
+        return 503 '{"status":"unavailable"}';
+      }
+      return 200 '{"status":"ok"}';
+    }
+    location = / { root /usr/share/nginx/html/status; try_files /index.html =404; }
+    location = /login { root /usr/share/nginx/html/status; try_files /login.html =404; }
+    location = /status { auth_request /admin/check; root /usr/share/nginx/html/status; try_files /status.html =404; }
+    location = /health { auth_request /admin/check; root /usr/share/nginx/html/status; try_files /health.html =404; }
+    location = /reports { auth_request /admin/check; root /usr/share/nginx/html/status; try_files /reports.html =404; }
+    location = /dashboard/ { auth_request /admin/check; root /usr/share/nginx/html; try_files /dashboard/index.html =404; }
+    location ^~ /status/ { alias /usr/share/nginx/html/status/; }
+    location ^~ /assets/ { alias /usr/share/nginx/html/status/assets/; }
+    location ^~ /dashboard/ { alias /usr/share/nginx/html/dashboard/; }
+  }
+}
+`);
+
+    const bind = (source, target, readOnly = true) => ({ type: 'bind', source, target, read_only: readOnly, bind: { create_host_path: false } });
+    const dummyCurrentProxy = {
+      image: 'example/proxy@sha256:' + 'e'.repeat(64),
+      container_name: 'dev-proxy',
+      ports: [`${proxyIp}:8080:80`],
+      networks: [network],
+      restart: 'unless-stopped',
+      volumes: [
+        bind(baselineStaticDirs.status, '/usr/share/nginx/html/status'),
+        bind(baselineStaticDirs.dashboard, '/usr/share/nginx/html/dashboard'),
+        bind(proxyConfFile, '/etc/nginx/nginx.conf'),
+        bind(artifactsDir, '/usr/share/nginx/html/.artifacts', false),
+      ],
+    };
+
+    const described = readSnapshotPlan({
+      baselineDirs: baselineStaticDirs,
+      candidateDirs: candidateStaticDirs,
+      managedRoot: managed,
+      ownerCheckout: checkout,
+      apiSource: candidateApiRoot,
+      currentProxy: dummyCurrentProxy,
+      observedContainerId: 'a'.repeat(64),
+      manifestDigest: manifest.digest,
+    });
+    const prepared = prepareManagedSnapshots({
+      baselineDirs: baselineStaticDirs,
+      candidateDirs: candidateStaticDirs,
+      managedRoot: managed,
+      ownerCheckout: checkout,
+      apiSource: candidateApiRoot,
+      currentProxy: dummyCurrentProxy,
+      observedContainerId: 'a'.repeat(64),
+      manifestDigest: manifest.digest,
+      expectedObservationDigest: described.observationDigest,
+      expectedCandidateDigest: described.candidateDigest,
+      writePlan: true,
+    });
+    const ready = verifyManagedSnapshots(managed, prepared.readySha256, {
+      beforeGeneration: described.beforeGeneration,
+      nextGeneration: described.nextGeneration,
+      manifestDigest: manifest.digest,
+      observationDigest: described.observationDigest,
+      candidateDigest: described.candidateDigest,
+      planSha256: prepared.planSha256,
+      bindingDigest: prepared.bindingDigest,
+    });
+
+    fixtureDocker(tag, live, ['network', 'create', '--subnet', subnet, network]);
+    createdNetwork = true;
+    fixtureDocker(tag, live, ['run', '-d', '--name', names.client, '--network', network, '--entrypoint', 'sleep', fixtureApiImage, '180']);
+
+    const createHardenedApi = (name, ipAddr, appRoot) => {
+      const args = [
+        'create', '--name', name, '--network', network, '--ip', ipAddr,
+        '--user', apiUser,
+        '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true',
+        '--ipc', 'private', '--cgroupns', 'private',
+        '--tmpfs', '/tmp:rw,nosuid,nodev,size=64m',
+        '--entrypoint', 'docker-entrypoint.sh', '-w', '/app',
+        '--env-file', envFile,
+      ];
+      for (const m of apiMountsFor(appRoot)) {
+        args.push('--mount', `type=bind,source=${m.Source},target=${m.Destination}${m.RW ? '' : ',readonly'}`);
+      }
+      args.push(fixtureApiImage, 'sh', '-ec', 'node scripts/rc2-create-api-spool.cjs; node utils/notificationsAPI.js & exec node utils/proxyConfigAPI.js');
+      const createdId = fixtureDocker(tag, live, args);
+      if (!/^[a-f0-9]{64}$/.test(createdId)) denied('created api id invalid');
+      return createdId;
+    };
+
+    const startProxy = (statusDir, dashboardDir) => {
+      return fixtureDocker(tag, live, [
+        'run', '-d', '--name', names.proxy, '--network', network, '--ip', proxyIp,
+        '--mount', `type=bind,source=${proxyConfFile},target=/etc/nginx/nginx.conf,readonly`,
+        '--mount', `type=bind,source=${statusDir},target=/usr/share/nginx/html/status,readonly`,
+        '--mount', `type=bind,source=${dashboardDir},target=/usr/share/nginx/html/dashboard,readonly`,
+        '--mount', `type=bind,source=${artifactsDir},target=/usr/share/nginx/html/.artifacts`,
+        fixtureProxyImage,
+      ]);
+    };
+
+    // Start historical stopped container (must be refused as immediate inverse) + baseline API + baseline proxy.
+    const historicalApiId = createHardenedApi(names.apiHistorical, historicalApiIp, baselineApiRoot);
+    const immediateApiId = createHardenedApi(names.api, baselineApiIp, baselineApiRoot);
+    fixtureDocker(tag, live, ['start', immediateApiId]);
+    waitHttp({ host: baselineApiIp, port: 3001, urlPath: '/admin/check' }, (r) => r.status === 401);
+    waitHttp({ host: baselineApiIp, port: 3002, urlPath: '/devproxy/api/notifications/health' }, (r) => r.status === 200);
+
+    startProxy(baselineStaticDirs.status, baselineStaticDirs.dashboard);
+    const initialProxyId = inspectId(names.proxy);
+
+    const loginRes = waitHttp({
+      host: proxyIp,
+      port: 8080,
+      method: 'POST',
+      urlPath: '/admin/login',
+      headers: { Origin: trustedOrigin, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: synthPassword }),
+    }, (r) => r.status === 200);
+    const cookie = String((loginRes.headers['set-cookie'] || [])[0] || '').split(';')[0];
+    if (!cookie.startsWith('admin_session=')) denied('login cookie missing');
+
+    // 1. Prove baseline API lacks /devproxy/api/reports/read (404).
+    const baselineReport = clientHttp({
+      host: proxyIp,
+      port: 8080,
+      urlPath: '/devproxy/api/reports/read?name=health-fixture.json',
+      headers: { Cookie: cookie },
+    });
+    if (baselineReport.status !== 404) denied(`baseline API unexpectedly answered reports/read with ${baselineReport.status}`);
+
+    // 2. Retain baseline API by ID and create/start hardened candidate API on a new IP.
+    fixtureDocker(tag, live, ['stop', names.api]);
+    fixtureDocker(tag, live, ['rename', names.api, names.apiRetained]);
+    fixtureDocker(tag, live, ['network', 'disconnect', network, names.apiRetained]);
+
+    const candidateApiId = createHardenedApi(names.api, candidateApiIp, candidateApiRoot);
+    const beforeStartInspect = JSON.parse(fixtureDocker(tag, live, ['inspect', candidateApiId]))[0];
+    if (beforeStartInspect.State.Running !== false || beforeStartInspect.HostConfig.ReadonlyRootfs !== true) {
+      denied('candidate api pre-start inspection failed');
+    }
+    fixtureDocker(tag, live, ['start', candidateApiId]);
+    waitHttp({ host: candidateApiIp, port: 3001, urlPath: '/admin/check' }, (r) => r.status === 401);
+    waitHttp({ host: candidateApiIp, port: 3002, urlPath: '/devproxy/api/notifications/health' }, (r) => r.status === 200);
+
+    // Verify readonly rootfs /app enforcement and private spool ownership inside running hardened container.
+    const roProbe = spawnSync('docker', ['exec', names.api, 'sh', '-c', 'touch /app/forbidden 2>/dev/null'], { encoding: 'utf8', timeout: 10000 });
+    if (roProbe.status === 0 || fs.existsSync(path.join(candidateApiRoot, 'forbidden'))) denied('hardened /app was writable');
+    const spoolStat = fs.lstatSync(path.join(ipcDir, 'spool'));
+    if (!spoolStat.isDirectory() || (spoolStat.mode & 0o777) !== 0o700) denied('spool directory mode was not 0700');
+
+    // 3. Stale DNS on proxy due to API IP change -> single nginx reload reaches candidate API.
+    const routeDecision = routingDecision(baselineApiIp, candidateApiIp);
+    if (!routeDecision.ok || !routeDecision.reload) denied('address change was not classified as reload');
+    const staleResp = clientHttp({ host: proxyIp, port: 8080, urlPath: '/devproxy/api/ai/health' });
+    if (staleResp.status === 200) denied('proxy did not see stale upstream before reload');
+    fixtureDocker(tag, live, ['exec', names.proxy, 'nginx', '-t']);
+    fixtureDocker(tag, live, ['exec', names.proxy, 'nginx', '-s', 'reload']);
+    if (inspectId(names.proxy) !== initialProxyId) denied('nginx reload replaced proxy id');
+
+    // 4. Switch proxy to candidate managed generation and test full integrated candidate workspace + API.
+    fixtureDocker(tag, live, ['rm', '-f', names.proxy]);
+    startProxy(
+      path.join(managed, 'generations', ready.nextGeneration, 'status'),
+      path.join(managed, 'generations', ready.nextGeneration, 'dashboard'),
+    );
+    const candidateProxyId = inspectId(names.proxy);
+    const healthJson = waitHttp({ host: proxyIp, port: 8080, urlPath: '/health.json' }, (r) => r.status === 200);
+    if (!healthJson.body.includes('"ok"')) denied('health.json unexpected');
+    const aiHealth = clientHttp({ host: proxyIp, port: 8080, urlPath: '/devproxy/api/ai/health' });
+    if (aiHealth.status !== 200) denied('ai/health failed after candidate cutover');
+    const crossOrigin = clientHttp({
+      host: proxyIp,
+      port: 8080,
+      method: 'POST',
+      urlPath: '/devproxy/api/ai/ask',
+      headers: { Origin: 'https://untrusted.invalid', Cookie: cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query: 'architecture' }),
+    });
+    if (crossOrigin.status !== 403) denied(`cross-origin ask was ${crossOrigin.status}`);
+
+    const reportsHtml = clientHttp({ host: proxyIp, port: 8080, urlPath: '/reports', headers: { Cookie: cookie } });
+    if (reportsHtml.status !== 200 || !reportsHtml.body.includes("reports/read")) denied('candidate reports.html missing reports/read integration');
+    const reportsRead = clientHttp({
+      host: proxyIp,
+      port: 8080,
+      urlPath: '/devproxy/api/reports/read?name=health-fixture.json',
+      headers: { Cookie: cookie },
+    });
+    const parsedReportRead = reportsRead.status === 200 ? JSON.parse(reportsRead.body) : null;
+    if (!parsedReportRead || parsedReportRead.ok !== true || !parsedReportRead.text.includes('fixture.invalid') || reportsRead.body.includes(root)) {
+      denied(`candidate reports/read failed: ${reportsRead.status} ${reportsRead.body}`);
+    }
+    const askResp = clientHttp({
+      host: proxyIp,
+      port: 8080,
+      method: 'POST',
+      urlPath: '/devproxy/api/ai/ask',
+      headers: { Origin: trustedOrigin, Cookie: cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query: 'Architecture and proxy routes' }),
+    });
+    const parsedAsk = askResp.status === 200 ? JSON.parse(askResp.body) : null;
+    if (!parsedAsk || parsedAsk.usedAI !== false || parsedAsk.healingPerformed !== false || parsedAsk.mode !== 'local_documentation') {
+      denied(`candidate ask failed: ${askResp.status} ${askResp.body}`);
+    }
+    const notifResp = clientHttp({ host: proxyIp, port: 8080, urlPath: '/devproxy/api/notifications', headers: { Cookie: cookie } });
+    if (notifResp.status !== 200) denied(`notifications failed: ${notifResp.status}`);
+
+    // Verify both hashed assets (baseline old + candidate new) are served from candidate generation.
+    const oldAsset = clientHttp({ host: proxyIp, port: 8080, urlPath: '/status/common.v225-aaaaaaaaaaaa.css' });
+    const newAsset = clientHttp({ host: proxyIp, port: 8080, urlPath: `/status/${manifest.staticAssets.cssName}` });
+    if (oldAsset.status !== 200 || newAsset.status !== 200) denied('candidate generation missing old or new hashed asset');
+
+    // 5. Immediate API inverse (refusing historical stopped container) + managed-union baseline proxy inverse.
+    const historicalDenied = bindImmediatePreimage({
+      manifestDigest: manifest.digest,
+      observedCurrent: { containerId: immediateApiId, imageId: `sha256:${'a'.repeat(64)}`, sourceSha256: 'b'.repeat(64), ipAddress: baselineApiIp },
+      rollbackTarget: { containerId: historicalApiId, imageId: `sha256:${'a'.repeat(64)}`, sourceSha256: 'b'.repeat(64), ipAddress: baselineApiIp },
+      historicalRetainedIds: [historicalApiId],
+    });
+    if (historicalDenied.ok) denied('historical api was accepted as immediate inverse');
+
+    fixtureDocker(tag, live, ['rm', '-f', candidateApiId]);
+    fixtureDocker(tag, live, ['network', 'connect', '--ip', baselineApiIp, network, names.apiRetained]);
+    fixtureDocker(tag, live, ['rename', names.apiRetained, names.api]);
+    fixtureDocker(tag, live, ['start', immediateApiId]);
+    if (inspectId(names.api) !== immediateApiId) denied('api inverse did not restore immediate retained id');
+    waitHttp({ host: baselineApiIp, port: 3001, urlPath: '/admin/check' }, (r) => r.status === 401);
+    if (fixtureDocker(tag, live, ['inspect', '-f', '{{.State.Status}}', historicalApiId]) !== 'created') {
+      denied('historical api container state changed');
+    }
+
+    fixtureDocker(tag, live, ['rm', '-f', names.proxy]);
+    startProxy(
+      path.join(managed, 'generations', ready.beforeGeneration, 'status'),
+      path.join(managed, 'generations', ready.beforeGeneration, 'dashboard'),
+    );
+    const restoredProxyId = inspectId(names.proxy);
+    const rollbackReport = waitHttp({
+      host: proxyIp,
+      port: 8080,
+      urlPath: '/devproxy/api/reports/read?name=health-fixture.json',
+      headers: { Cookie: cookie },
+    }, (r) => r.status === 404);
+    const rollbackOldAsset = clientHttp({ host: proxyIp, port: 8080, urlPath: '/status/common.v225-aaaaaaaaaaaa.css' });
+    const rollbackNewAsset = clientHttp({ host: proxyIp, port: 8080, urlPath: `/status/${manifest.staticAssets.cssName}` });
+    if (rollbackReport.status !== 404 || rollbackOldAsset.status !== 200 || rollbackNewAsset.status !== 200) {
+      denied('inverse rollback state verification failed');
+    }
+
+    return {
+      ok: true,
+      productionChangeAuthorized: false,
+      liveAttested: false,
+      apiReplacementNecessary: true,
+      baselineReportsReadStatus: baselineReport.status,
+      candidateReportsReadStatus: reportsRead.status,
+      candidateAskMode: parsedAsk.mode,
+      candidateNotificationsStatus: notifResp.status,
+      crossOriginStatus: crossOrigin.status,
+      staleUpstreamDetected: staleResp.status !== 200,
+      nestedBindAssessment: candidateAssess.code,
+      readonlyAppEnforced: roProbe.status !== 0,
+      immediateApiId,
+      candidateApiId,
+      historicalApiId,
+      candidateProxyId,
+      restoredProxyId,
+      rollbackReportsReadStatus: rollbackReport.status,
+      rollbackAssetUnionVerified: true,
+      elapsedMs: Date.now() - started,
+    };
+  } finally {
+    for (const name of Object.values(names)) {
+      if (name.startsWith(tag)) spawnSync('docker', ['rm', '-f', name], { encoding: 'utf8', timeout: 20000 });
+    }
+    if (createdNetwork) spawnSync('docker', ['network', 'rm', network], { encoding: 'utf8', timeout: 20000 });
+    const after = [inspectId('dev-proxy'), inspectId('dev-proxy-config-api')].filter(Boolean);
+    fs.rmSync(root, { recursive: true, force: true });
+    if (live.join() !== after.join()) denied('live runtime identity changed');
+  }
+}
+
 module.exports = Object.freeze({
-  DOCUMENTS, normalizeObservedProxy, readSnapshotPlan, prepareManagedSnapshots, verifyManagedSnapshots,
-  staticSwitchDecision, removalAllowed, executeProductionCutover, rehearseDisposableCutover, selectWorkspaceInverse,
+  DOCUMENTS, normalizeObservedProxy, normalizeObservedApi, compareApiClosures, prepareApiRuntimeRoot,
+  buildPrivateOperatorPacket, readSnapshotPlan, prepareManagedSnapshots, verifyManagedSnapshots,
+  staticSwitchDecision, removalAllowed, executeProductionCutover, rehearseDisposableCutover,
+  rehearseCandidateApiAndProxyIntegration, selectWorkspaceInverse,
 });

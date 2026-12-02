@@ -46,3 +46,47 @@ test('V235 first migration starts with checkout mounts and restores the managed 
   assert.notEqual(result.recreatedProxyId,result.retainedProxyId);
   assert.equal(result.ownerCheckoutUnchanged,true);
 });
+
+test('V235 first migration pre-exposure recovery restores the exact retained checkout proxy ID', { timeout: 120000 }, () => {
+  const result = rehearseDisposableCutover({ scenario: 'first-migration-pre-exposure', image });
+  assert.equal(result.originalCheckoutMounts, true);
+  assert.equal(result.originalLackedNewAsset, true);
+  assert.equal(result.inverseSelected, 'restore-retained-proxy');
+  assert.equal(result.gapRecovered, true);
+  assert.equal(result.restoredProxyId, result.retainedProxyId);
+  assert.equal(result.ownerCheckoutUnchanged, true);
+});
+
+test('V235 first migration treats candidate as exposed from first start even on health-check failure', { timeout: 120000 }, () => {
+  const result = rehearseDisposableCutover({ scenario: 'first-migration-exposed-health-fail', image });
+  assert.equal(result.originalCheckoutMounts, true);
+  assert.equal(result.candidateExposedOnStart, true);
+  assert.equal(result.inverseSelected, 'recreate-managed-baseline');
+  assert.equal(result.recreatedFromSpec, true);
+  assert.equal(result.rollbackAssetUnionVerified, true);
+  assert.notEqual(result.recreatedProxyId, result.retainedProxyId);
+  assert.notEqual(result.recreatedProxyId, result.candidateProxyId);
+  assert.equal(result.ownerCheckoutUnchanged, true);
+});
+
+test('V235 disposable isolated hardened API and candidate workspace integration proves necessity, cutover, reload, and immediate inverse', { timeout: 180000 }, () => {
+  const { rehearseCandidateApiAndProxyIntegration } = require('../../scripts/v234-managed-workspace-snapshot.cjs');
+  const result = rehearseCandidateApiAndProxyIntegration({ image });
+  assert.equal(result.ok, true);
+  assert.equal(result.productionChangeAuthorized, false);
+  assert.equal(result.liveAttested, false);
+  assert.equal(result.apiReplacementNecessary, true);
+  assert.equal(result.baselineReportsReadStatus, 404);
+  assert.equal(result.candidateReportsReadStatus, 200);
+  assert.equal(result.candidateAskMode, 'local_documentation');
+  assert.equal(result.candidateNotificationsStatus, 200);
+  assert.equal(result.crossOriginStatus, 403);
+  assert.equal(result.staleUpstreamDetected, true);
+  assert.equal(result.nestedBindAssessment, 'NESTED_BIND_TARGETS_READY');
+  assert.equal(result.readonlyAppEnforced, true);
+  assert.notEqual(result.immediateApiId, result.historicalApiId);
+  assert.notEqual(result.candidateApiId, result.immediateApiId);
+  assert.equal(result.rollbackReportsReadStatus, 404);
+  assert.equal(result.rollbackAssetUnionVerified, true);
+  console.log(`V235_API_INTEGRATION_MS ${result.elapsedMs}`);
+});
