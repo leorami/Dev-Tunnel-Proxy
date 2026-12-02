@@ -58,6 +58,7 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y acl attr
           docker pull nginx:1.26.3-alpine
+          docker pull node@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5
       - name: Isolated nginx fixture lane
         run: node scripts/v216-release-lane.cjs --lane nginx-fixture
   libsignal-native:
