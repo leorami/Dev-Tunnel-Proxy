@@ -101,7 +101,7 @@ function readBoundedRecord(fd,st){
   throw Error('UNSAFE_MAILBOX_ENTRY');
  return buffer.subarray(0,offset);
 }
-function readMsg(directory,name,durableDirectoryIdentity){
+function readMsg(directory,name,durableDirectoryIdentity,requiresDurability=()=>true){
  const target=path.join(directory,name);
  let fd;
  try{
@@ -131,7 +131,9 @@ function readMsg(directory,name,durableDirectoryIdentity){
   // A complete record may survive an unsuccessful prior fsync. Do not
   // return a retry custody receipt until the same checked descriptor and
   // its containing directory have been synchronized successfully.
-  if(durableDirectoryIdentity){fs.fsyncSync(fd);fsyncDir(directory,durableDirectoryIdentity);}
+  if(durableDirectoryIdentity&&requiresDurability(parsed)){
+   fs.fsyncSync(fd);fsyncDir(directory,durableDirectoryIdentity);
+  }
   return parsed;
  }finally{if(fd!==undefined)fs.closeSync(fd);}
 }
@@ -317,7 +319,12 @@ function createPrivateSignalMailbox({
    for(const name of names){
     if(!MSG.test(name))continue;
     const id=name.slice(0,64);
-    const rec=readMsg(directory,name);
+    // A failed enqueue can leave complete but not yet durable ciphertext.
+    // Only expose eligible recipient records after synchronizing that same
+    // checked descriptor and its directory; never reread or renew the lease.
+    const rec=readMsg(directory,name,expected,record=>
+     !acked.has(id)&&record.recipient===recipient&&
+     at>=record.storedAtMs&&at<record.expiresAtMs);
     if(acked.has(id)){
      if(acked.get(id)!==rec.payloadSha256)return DENY;
      continue;
