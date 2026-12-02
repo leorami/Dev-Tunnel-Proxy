@@ -271,3 +271,81 @@ test('V229: the stopped older generation is not an acceptable immediate rollback
   assert.equal(accepted.productionChangeAuthorized, false);
   assert.equal(accepted.liveAttested, false);
 });
+
+function mountTransitionFixture() {
+  const bind=(source,target)=>({type:'bind',source,target,read_only:true,bind:{create_host_path:false}});
+  return {
+    observedContainerId:'a'.repeat(64),
+    manifestDigest:'b'.repeat(64),
+    ownerCheckout:'/fixture/owner-checkout',
+    managedRoot:'/fixture/managed-workspace',
+    beforeGeneration:'c'.repeat(64),
+    nextGeneration:'d'.repeat(64),
+    currentProxy:{
+      image:'example/proxy@sha256:'+'e'.repeat(64),
+      container_name:'dev-proxy',ports:['8080:80','443:443'],
+      networks:['devproxy'],restart:'unless-stopped',
+      volumes:[
+        bind('/fixture/owner-checkout/status','/usr/share/nginx/html/status'),
+        bind('/fixture/owner-checkout/dashboard/public','/usr/share/nginx/html/dashboard'),
+        bind('/fixture/config/nginx.conf','/etc/nginx/nginx.conf'),
+        {type:'bind',source:'/fixture/artifacts',target:'/usr/share/nginx/html/.artifacts',read_only:false,bind:{create_host_path:false}}
+      ]
+    }
+  };
+}
+
+test('V234 derives paired candidate and inverse mounts from one observed proxy spec without altering owner checkout',()=>{
+  const {planManagedWorkspaceTransition}=require('../../scripts/v234-managed-workspace-transition.cjs');
+  const args=mountTransitionFixture(),original=JSON.stringify(args);
+  const result=planManagedWorkspaceTransition(args);
+  assert.equal(result.productionChangeAuthorized,false);
+  assert.equal(result.liveAttested,false);
+  assert.equal(result.observedContainerId,args.observedContainerId);
+  assert.equal(result.manifestDigest,args.manifestDigest);
+  for(const [spec,generation] of [[result.candidate,args.nextGeneration],[result.inverse,args.beforeGeneration]]){
+    const expected=structuredClone(args.currentProxy);
+    expected.volumes[0].source=path.join(args.managedRoot,'generations',generation,'status');
+    expected.volumes[1].source=path.join(args.managedRoot,'generations',generation,'dashboard');
+    assert.deepEqual(spec,expected);
+  }
+  assert.equal(JSON.stringify(args),original);
+  assert.notDeepEqual(result.candidate.volumes,result.inverse.volumes);
+});
+
+test('V234 rejects ambiguous, writable, overlapping or owner-checkout mount transitions',()=>{
+  const {planManagedWorkspaceTransition}=require('../../scripts/v234-managed-workspace-transition.cjs');
+  const mutations=[
+    a=>{a.managedRoot=a.ownerCheckout+'/managed';},
+    a=>{a.managedRoot='/fixture';},
+    a=>{a.managedRoot='/fixture/artifacts/managed';},
+    a=>{a.managedRoot='/fixture/managed/../escape';},
+    a=>{a.beforeGeneration=a.nextGeneration;},
+    a=>{a.currentProxy.volumes[0].read_only=false;},
+    a=>{a.currentProxy.volumes[0].bind.create_host_path=true;},
+    a=>{a.currentProxy.volumes.splice(1,1);},
+    a=>{a.currentProxy.volumes.push({...a.currentProxy.volumes[0]});},
+    a=>{a.currentProxy.volumes.push({type:'bind',source:'/fixture/other',target:'/usr/share/nginx/html/status/assets',read_only:true});},
+    a=>{a.currentProxy.image='example/proxy:latest';},
+    a=>{a.currentProxy.container_name='other-proxy';}
+  ];
+  for(const mutate of mutations){
+    const a=mountTransitionFixture();mutate(a);
+    assert.throws(()=>planManagedWorkspaceTransition(a),/WORKSPACE_TRANSITION_DENIED/);
+  }
+});
+
+test('V234 package includes the exact source-bound mount planner, never advertises fixture installer as live inverse',()=>{
+  const stage=fs.mkdtempSync(path.join(os.tmpdir(),'v234-stage-'));
+  try {
+    const {manifest,inverse}=stagePackage(ROOT,stage);
+    const tool=manifest.workspace.transitionTool;
+    assert.equal(tool.path,'scripts/v234-managed-workspace-transition.cjs');
+    assert.equal(tool.sha256,sha256(fs.readFileSync(path.join(ROOT,tool.path))));
+    assert.deepEqual(fs.readFileSync(path.join(stage,'release-tools',tool.path)),fs.readFileSync(path.join(ROOT,tool.path)));
+    assert.equal(inverse.workspaceTransitionTool.sha256,tool.sha256);
+    assert.equal(manifest.workspace.liveInverseVerified,false);
+    assert.equal(manifest.installerGuard,'temporary-directory-and-not-a-git-checkout');
+    assert.equal(manifest.activationAuthorized,false);
+  } finally {fs.rmSync(stage,{recursive:true,force:true});}
+});

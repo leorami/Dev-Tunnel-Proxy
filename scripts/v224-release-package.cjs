@@ -228,6 +228,8 @@ function buildManifest(root) {
   const reviewedDocs = REVIEWED_DOCS.map(rel => ({path:rel,sha256:sha256(trackedBytes(root,commit,rel))}));
   const identity = serviceIdentity();
   const assets = staticAssets(root,commit);
+  const transitionPath = 'scripts/v234-managed-workspace-transition.cjs';
+  const transitionTool = {path: transitionPath, sha256: sha256(trackedBytes(root,commit,transitionPath))};
   const manifest = {
     code: 'V225_RELEASE_PACKAGE',
     running: false,
@@ -244,6 +246,8 @@ function buildManifest(root) {
       roots: ['status', 'dashboard'],
       generation: sha256(Buffer.from(JSON.stringify(assets.files.map((file) => [file.path, file.sha256])))),
       sourceCommit: commit,
+      transitionTool,
+      liveInverseVerified: false,
     },
     service: identity,
     installer: 'scripts/v231-workspace-install.cjs',
@@ -290,6 +294,12 @@ function stagePackage(root, target) {
   const manifest = buildManifest(root);
   fs.mkdirSync(path.join(dest, 'api-source'), { mode: 0o700 });
   fs.mkdirSync(path.join(dest, 'static'), { mode: 0o700 });
+  const tool = manifest.workspace.transitionTool;
+  const toolOut = path.join(dest, 'release-tools', tool.path);
+  fs.mkdirSync(path.dirname(toolOut), { recursive: true, mode: 0o700 });
+  const toolBytes = trackedBytes(root,manifest.sourceCommit,tool.path);
+  if (sha256(toolBytes) !== tool.sha256) throw new Error('drift:'+tool.path);
+  fs.writeFileSync(toolOut, toolBytes, { mode: 0o600, flag: 'wx' });
   for (const file of [...manifest.closure,...manifest.reviewedDocs]) {
     const out = path.join(dest, 'api-source', file.path);
     fs.mkdirSync(path.dirname(out), { recursive: true, mode: 0o700 });
@@ -315,6 +325,7 @@ function stagePackage(root, target) {
     })),
     assetsRetainedForOpenTabs: manifest.workspace.destinations.filter((file) => file.immutable).map((file) => file.dest),
     retainPreviousOpenTabAssets: true,
+    workspaceTransitionTool: manifest.workspace.transitionTool,
     apiClosure: manifest.closure.map((file) => file.path),
     reviewedDocs: manifest.reviewedDocs.map(file=>file.path),
     preimageObserved:false,
