@@ -468,7 +468,7 @@ test('V235 pinned READY SHA-256 and manifest/plan bindings fail closed on any dr
     // candidate ID, never to a canonical name that may still hold the preimage.
     const steps = [...planJson.packet.forward, ...planJson.packet.inverses.preExposureRecovery,
       ...planJson.packet.inverses.postExposureRollback];
-    for (const step of steps.filter(s => /(?:candidate|unstarted)/.test(s.id) && ['rm','stop','update','start','inspect'].includes(s.command[1]))) {
+    for (const step of steps.filter(s => /(?:candidate|unstarted|inspect-before-start|disable-restart)/.test(s.id) && ['rm','stop','update','start','inspect'].includes(s.command[1]))) {
       assert.ok(step.candidateIdentity, step.id);
       assert.ok(!step.command.includes('dev-proxy') && !step.command.includes('dev-proxy-config-api'), step.id);
       assert.ok(!step.command.some(arg=>arg.includes('$(cat')), step.id);
@@ -524,6 +524,8 @@ test('V236 candidate recovery refuses preimage, foreign name, ambiguous journal 
  const evidence={candidateId:candidate,canonicalId:candidate,retainedId:original,
    retainedPresent:true,journalConfirmed:true};
  assert.deepEqual(resolveCandidateOperatorStep(step,evidence),['docker','rm','-f',candidate]);
+ assert.throws(()=>resolveCandidateOperatorStep({...step,requiresUnstarted:true},evidence),/candidate identity refused/);
+ assert.deepEqual(resolveCandidateOperatorStep({...step,requiresUnstarted:true},{...evidence,candidateNeverStarted:true}),['docker','rm','-f',candidate]);
  for(const mismatch of [
    {candidateId:original,canonicalId:original},
    {canonicalId:foreign},
