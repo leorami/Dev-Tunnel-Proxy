@@ -344,6 +344,11 @@ test('V234 package includes the exact source-bound mount planner, never advertis
     assert.equal(tool.sha256,sha256(fs.readFileSync(path.join(ROOT,tool.path))));
     assert.deepEqual(fs.readFileSync(path.join(stage,'release-tools',tool.path)),fs.readFileSync(path.join(ROOT,tool.path)));
     assert.equal(inverse.workspaceTransitionTool.sha256,tool.sha256);
+    const snapshotTool=manifest.workspace.snapshotTool;
+    assert.equal(snapshotTool.path,'scripts/v234-managed-workspace-snapshot.cjs');
+    assert.equal(snapshotTool.sha256,sha256(fs.readFileSync(path.join(ROOT,snapshotTool.path))));
+    assert.deepEqual(fs.readFileSync(path.join(stage,'release-tools',snapshotTool.path)),fs.readFileSync(path.join(ROOT,snapshotTool.path)));
+    assert.equal(inverse.workspaceSnapshotTool.sha256,snapshotTool.sha256);
     assert.equal(manifest.workspace.liveInverseVerified,false);
     assert.equal(manifest.installerGuard,'temporary-directory-and-not-a-git-checkout');
     assert.equal(manifest.activationAuthorized,false);
