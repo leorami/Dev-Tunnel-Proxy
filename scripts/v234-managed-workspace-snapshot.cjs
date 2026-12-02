@@ -334,7 +334,7 @@ function verifyManagedSnapshots(managedRoot, expectedReadySha256) {
       }
     }
     walk(generationDir,'');
-    if (actual.size !== entries.size) denied('snapshot inventory missing file');
+    if (actual.size !== entries.size) denied('snapshot byte drift: inventory missing file');
     const names = [...entries.keys()].filter(key => key.startsWith('status/') && HASHED.test(key.slice(7))).map(key=>key.slice(7)).sort();
     if (JSON.stringify(names) !== JSON.stringify([...ready.hashedUnion].sort())) denied('snapshot hashed inventory mismatch');
     inventories.push(entries);
@@ -618,7 +618,18 @@ function rehearseDisposableCutover({ scenario = 'roundtrip', image } = {}) {
       '--mount', `type=bind,source=${path.join(managed, 'generations', generation, 'dashboard')},target=/usr/share/nginx/html/dashboard,readonly`,
     ]);
     const start = (generation, conf) => fixtureDocker(tag, live, ['run', '-d', '--name', names.proxy, '--network', network, '--ip', ip, ...mounts(generation, conf), fixtureImage]);
-    start(ready.beforeGeneration, confA);
+    const firstMigration = scenario === 'first-migration';
+    if (firstMigration) {
+      fixtureDocker(tag, live, ['run','-d','--name',names.proxy,'--network',network,'--ip',ip,
+        '--mount',`type=bind,source=${confA},target=/etc/nginx/nginx.conf,readonly`,
+        '--mount',`type=bind,source=${baselineDirs.status},target=/usr/share/nginx/html/status,readonly`,
+        '--mount',`type=bind,source=${baselineDirs.dashboard},target=/usr/share/nginx/html/dashboard,readonly`,fixtureImage]);
+      const observedMounts = JSON.parse(fixtureDocker(tag,live,['inspect','-f','{{json .Mounts}}',names.proxy]));
+      report.originalCheckoutMounts = observedMounts.some(m=>m.Source===baselineDirs.status&&m.Destination==='/usr/share/nginx/html/status') &&
+        observedMounts.some(m=>m.Source===baselineDirs.dashboard&&m.Destination==='/usr/share/nginx/html/dashboard');
+      report.originalLackedNewAsset = !fetchUrl(names.proxy,'/status/common.v230-bbbbbbbbbbbb.css').ok;
+      if (!report.originalCheckoutMounts || !report.originalLackedNewAsset) denied('first migration fixture identity mismatch');
+    } else start(ready.beforeGeneration, confA);
     const retainedId = inspectId(names.proxy);
     const expectDocs = (marker) => {
       const paths = [['/', 'index'], ['/login', 'login'], ['/status', 'status'], ['/health', 'health'], ['/reports', 'reports'], ['/dashboard/', 'dashboard']];
@@ -631,7 +642,7 @@ function rehearseDisposableCutover({ scenario = 'roundtrip', image } = {}) {
     if (runningCount(tag) !== 1) denied('more than one fixture instance');
     report.unqualifiedRemovalRefused = removalAllowed({ role: 'retained', candidateVerified: false }) === false;
     if (report.unqualifiedRemovalRefused !== true) denied('unqualified runtime was removable');
-    if (scenario === 'gap-recover' || scenario === 'health-fail' || scenario === 'roundtrip' || scenario === 'recreate-from-spec') {
+    if (scenario === 'gap-recover' || scenario === 'health-fail' || scenario === 'roundtrip' || scenario === 'recreate-from-spec' || firstMigration) {
       fixtureDocker(tag, live, ['stop', names.proxy]);
       fixtureDocker(tag, live, ['rename', names.proxy, names.retained]);
       fixtureDocker(tag, live, ['network', 'disconnect', network, names.retained]);
@@ -670,7 +681,8 @@ function rehearseDisposableCutover({ scenario = 'roundtrip', image } = {}) {
       const newAsset = fetchUrl(names.proxy, '/status/common.v230-bbbbbbbbbbbb.css');
       if (oldAsset.body !== 'asset-old' || newAsset.body !== 'asset-new') denied('open-tab assets missing on the candidate');
       if (runningCount(tag) !== 1) denied('candidate was not the only instance');
-      if (scenario === 'recreate-from-spec') {
+      if (scenario === 'recreate-from-spec' || firstMigration) {
+        if (firstMigration && selectWorkspaceInverse({retainedMountsManaged:false,candidateExposed:true,retainedAvailable:true,baselineVerified:true})!=='recreate-managed-baseline') denied('first migration inverse selection failed');
         if (!removalAllowed({ role: 'candidate-after-inverse' })) denied('verified candidate could not be replaced');
         fixtureDocker(tag, live, ['rm', '-f', names.proxy]);
         start(ready.beforeGeneration, confA);
@@ -678,6 +690,13 @@ function rehearseDisposableCutover({ scenario = 'roundtrip', image } = {}) {
         if (recreated === retainedId || recreated === candidateId) denied('spec inverse reused an old id');
         expectDocs('baseline');
         if (fetchUrl(names.proxy, '/status/common.v230-bbbbbbbbbbbb.css').body !== 'asset-new') denied('recreated inverse lost the new asset');
+        if (firstMigration) {
+          report.rollbackAssetUnionVerified = fetchUrl(names.proxy,'/status/common.v225-aaaaaaaaaaaa.css').body === 'asset-old' &&
+            fetchUrl(names.proxy,'/status/common.v230-bbbbbbbbbbbb.css').body === 'asset-new';
+          report.ownerCheckoutUnchanged = !fs.existsSync(path.join(baselineDirs.status,'common.v230-bbbbbbbbbbbb.css')) &&
+            fs.readFileSync(path.join(baselineDirs.status,'index.html'),'utf8').includes('baseline-index');
+          if (!report.rollbackAssetUnionVerified || !report.ownerCheckoutUnchanged) denied('first migration inverse failed');
+        }
         report.recreatedFromSpec = true;
         report.recreatedProxyId = recreated;
         report.retainedProxyId = retainedId;
