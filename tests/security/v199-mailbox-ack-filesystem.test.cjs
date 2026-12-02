@@ -306,3 +306,47 @@ for (const fault of ['record','directory']) {
   }finally{s.close();}
  });
 }
+
+test('draining a small mailbox does not exhaust its active-message limit; bounded replay custody remains independent',()=>{
+ const s=sandbox();try{
+  const open=()=>createPrivateSignalMailbox({directory:s.dir,now:()=>NOW,maxMessages:1,maxRetainedMessages:4});
+  const first=accepted(),second=accepted(),third=accepted(),fourth=accepted(),fifth=accepted();
+  let m=open();
+  assert.equal(m.enqueue(first).ok,true);
+  assert.equal(m.enqueue(second).status,'PRIVATE_MAILBOX_FULL','one outstanding ciphertext only');
+  assert.equal(m.ack({recipient:'calliope',messageId:first.messageId}).ok,true);
+  for(const p of [second,third,fourth]){
+   m=open();
+   assert.equal(m.enqueue(p).ok,true,'durably drained queue must retain independent replay capacity');
+   assert.equal(m.list('calliope').items.length,1);
+   assert.equal(m.ack({recipient:'calliope',messageId:p.messageId}).ok,true);
+  }
+  m=open();
+  assert.equal(m.enqueue(first).status,'PRIVATE_MAILBOX_DUPLICATE');
+  assert.equal(m.enqueue({...fifth,ciphertextBase64url:first.ciphertextBase64url}).status,'PRIVATE_MAILBOX_DUPLICATE');
+  assert.equal(m.enqueue(fifth).status,'PRIVATE_MAILBOX_FULL','explicit retained identity ceiling');
+  assert.deepEqual(m.list('calliope').items,[]);
+  assert.equal(fs.readdirSync(s.dir).filter(x=>x.endsWith('.ack')).length,4);
+ }finally{s.close();}
+});
+
+test('retained identity budget reserves acknowledgement capacity for every admitted message',()=>{
+ const s=sandbox();try{
+  const open=()=>createPrivateSignalMailbox({directory:s.dir,now:()=>NOW,maxMessages:2,maxRetainedMessages:3});
+  const [a,b,c,d]=Array.from({length:4},accepted);
+  let m=open();
+  assert.equal(m.enqueue(a).ok,true);
+  assert.equal(m.ack({recipient:'calliope',messageId:a.messageId}).ok,true);
+  assert.equal(m.enqueue(b).ok,true);
+  assert.equal(m.enqueue(c).ok,true);
+  assert.equal(m.enqueue(d).status,'PRIVATE_MAILBOX_FULL');
+  m=open();
+  assert.equal(m.ack({recipient:'calliope',messageId:b.messageId}).ok,true);
+  assert.equal(m.ack({recipient:'calliope',messageId:c.messageId}).ok,true);
+  assert.equal(m.enqueue(d).status,'PRIVATE_MAILBOX_FULL');
+  assert.equal(fs.readdirSync(s.dir).length,3);
+  for(const invalid of [0,1,4097,1.5])assert.throws(()=>createPrivateSignalMailbox({
+   directory:s.dir,maxMessages:2,maxRetainedMessages:invalid
+  }),/INVALID_MAILBOX_CAPACITY/);
+ }finally{s.close();}
+});

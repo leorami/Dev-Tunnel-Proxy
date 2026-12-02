@@ -184,10 +184,11 @@ function writeExclusive(directory,filename,body,mode,expected){
 }
 function createPrivateSignalMailbox({
  directory,now=Date.now,maxMessages=64,maxMessageBytes=32768,
- maxTotalBytes=262144
+ maxTotalBytes=262144,maxRetainedMessages=1024
 }={}){
  if(typeof now!=='function'||
     !Number.isSafeInteger(maxMessages)||maxMessages<1||maxMessages>256||
+    !Number.isSafeInteger(maxRetainedMessages)||maxRetainedMessages<maxMessages||maxRetainedMessages>4096||
     !Number.isSafeInteger(maxMessageBytes)||maxMessageBytes<256||
     maxMessageBytes>65536||
     !Number.isSafeInteger(maxTotalBytes)||maxTotalBytes<maxMessageBytes||
@@ -200,6 +201,7 @@ function createPrivateSignalMailbox({
   let bytes=0,messages=0;
   const payloads=new Set();
   const acks=acknowledgments(names);
+  const identities=new Set(acks.keys());
   for(const name of names){
    if(MSG.test(name)){
     messages+=1;
@@ -207,6 +209,7 @@ function createPrivateSignalMailbox({
     if(st.isSymbolicLink()||!st.isFile())throw Error('UNSAFE_MAILBOX_ENTRY');
     bytes+=st.size;
     const rec=readMsg(directory,name);
+    identities.add(rec.messageId);
     if(acks.has(rec.messageId)&&acks.get(rec.messageId)!==rec.payloadSha256)
      throw Error('UNSAFE_MAILBOX_ENTRY');
     payloads.add(rec.payloadSha256);
@@ -214,7 +217,7 @@ function createPrivateSignalMailbox({
     payloads.add(acks.get(name.slice(0,64)));
    }
   }
-  return {bytes,messages,payloads,files:names.length};
+  return {bytes,messages,payloads,retainedMessages:identities.size};
  }
  function enqueue(input){
   const p=exact(input,CANDIDATE);
@@ -274,9 +277,14 @@ function createPrivateSignalMailbox({
     return deny('PRIVATE_MAILBOX_DUPLICATE_MISMATCH');
    }
    const used=occupied(names);
-   if(used.files>=maxMessages*2||used.messages>=maxMessages)return deny('PRIVATE_MAILBOX_FULL');
    if(used.payloads.has(digest))
     return deny('PRIVATE_MAILBOX_DUPLICATE');
+   // Reserve one retained identity at admission, not at acknowledgment.
+   // The active ciphertext quota and lifetime replay custody quota are
+   // independent; no automatic expiry or deletion of replay evidence.
+   // This is a per-operation bound, not cross-process serialization.
+   if(used.retainedMessages>=maxRetainedMessages||used.messages>=maxMessages)
+    return deny('PRIVATE_MAILBOX_FULL');
    const record={
     sender:p.sender,recipient:p.recipient,project:p.project,
     messageId:p.messageId,signalMessageType:p.signalMessageType,
