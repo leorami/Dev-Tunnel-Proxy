@@ -857,28 +857,28 @@ function buildPrivateOperatorPacket({
   );
 
   // Pre-exposure recovery is ONLY valid when candidate proxy never started listening.
+  // Restore retained API first so nginx resolves config_api_upstream cleanly at startup.
   preExposureRecovery.unshift(
     cmdEntry('proxy-pre-exposure-cleanup-unstarted', 'proxy-pre-exposure', ['docker', 'rm', '-f', 'dev-proxy']),
+  );
+  preExposureRecovery.push(
     cmdEntry('proxy-pre-exposure-reconnect-retained', 'proxy-pre-exposure', ['docker', 'network', 'connect', proxyNet, preimageStamp]),
     cmdEntry('proxy-pre-exposure-rename-retained', 'proxy-pre-exposure', ['docker', 'rename', preimageStamp, 'dev-proxy']),
     cmdEntry('proxy-pre-exposure-start-retained', 'proxy-pre-exposure', ['docker', 'start', observedProxy.containerId]),
   );
 
-  // Post-exposure rollback (mandatory once candidate proxy started) recreates from verified managed union baseline.
+  // Post-exposure rollback (mandatory once candidate proxy started): stop candidate proxy,
+  // restore immediate API first so nginx resolves config_api_upstream cleanly on baseline startup,
+  // then recreate and start dev-proxy from the verified managed union baseline.
   postExposureRollback.unshift(
     cmdEntry('proxy-post-exposure-disable-restart', 'proxy-post-exposure', ['docker', 'update', '--restart', 'no', 'dev-proxy']),
     cmdEntry('proxy-post-exposure-stop-candidate', 'proxy-post-exposure', ['docker', 'stop', 'dev-proxy']),
     cmdEntry('proxy-post-exposure-remove-candidate', 'proxy-post-exposure', ['docker', 'rm', 'dev-proxy']),
+  );
+  postExposureRollback.push(
     cmdEntry('proxy-post-exposure-create-managed-baseline', 'proxy-post-exposure', ['docker', ...proxyBaselineCreateArgs]),
     cmdEntry('proxy-post-exposure-start-managed-baseline', 'proxy-post-exposure', ['docker', 'start', 'dev-proxy']),
   );
-  if (apiNeeded) {
-    postExposureRollback.push(
-      cmdEntry('proxy-post-exposure-reload-for-api-ip', 'proxy-post-exposure', ['docker', 'exec', 'dev-proxy', 'nginx', '-t'], {
-        conditionalFollowup: ['docker', 'exec', 'dev-proxy', 'nginx', '-s', 'reload'],
-      }),
-    );
-  }
 
   const packetBody = {
     version: 'v235-private-operator-packet-v1',

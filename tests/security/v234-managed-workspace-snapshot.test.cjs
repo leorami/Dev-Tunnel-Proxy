@@ -464,6 +464,10 @@ test('V235 pinned READY SHA-256 and manifest/plan bindings fail closed on any dr
     assert.ok(planJson.packet.inverses.postExposureRollback.some((step) => step.id === 'proxy-post-exposure-create-managed-baseline' && step.shell.includes(planDesc.beforeGeneration)));
     assert.ok(planJson.packet.inverses.preExposureRecovery.some((step) => step.id === 'proxy-pre-exposure-start-retained' && step.command.includes(obsProxy.containerId)));
     assert.ok(planJson.packet.inverses.postExposureRollback.some((step) => step.id === 'api-inverse-start-retained' && step.command.includes(obsApi.containerId)));
+    const postIds = planJson.packet.inverses.postExposureRollback.map((s) => s.id);
+    assert.ok(postIds.indexOf('api-inverse-start-retained') < postIds.indexOf('proxy-post-exposure-start-managed-baseline'));
+    const preIds = planJson.packet.inverses.preExposureRecovery.map((s) => s.id);
+    assert.ok(preIds.indexOf('api-inverse-start-retained') < preIds.indexOf('proxy-pre-exposure-start-retained'));
     assert.equal(JSON.stringify(planJson).includes('fixture-hidden'), false);
     assert.throws(() => executeProductionCutover(), /production change is not authorized/);
 
