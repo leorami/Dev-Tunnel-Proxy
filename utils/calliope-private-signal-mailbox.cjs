@@ -16,6 +16,8 @@ const SHA=/^[a-f0-9]{64}$/;
 const B64=/^[A-Za-z0-9_-]+$/;
 const MSG=/^[a-f0-9]{64}\.msg$/;
 const ACK=/^[a-f0-9]{64}\.ack$/;
+const LOCK='.mailbox-operation.lock';
+const LOCK_WAIT_MS=500;
 const DOMAIN='DEVPROXY-PRIVATE-SIGNAL-MAILBOX-V1\n';
 const RECORD_LIMIT=96*1024; // 64 KiB ciphertext, base64url expansion and metadata.
 const RECORD_FIELDS=['sender','recipient','project','messageId','signalMessageType',
@@ -62,12 +64,18 @@ function validateDirectory(directory){
   return {dev:stat.dev,ino:stat.ino};
  }catch{throw Error('INVALID_MAILBOX_DIRECTORY');}
 }
-function listSafe(directory,expected){
+function listSafe(directory,expected,ownedLock){
  const current=validateDirectory(directory);
  if(current.dev!==expected.dev||current.ino!==expected.ino)
   throw Error('INVALID_MAILBOX_DIRECTORY');
  const names=fs.readdirSync(directory);
- for(const name of names){
+ if(!ownedLock||!names.includes(LOCK))throw Error('MAILBOX_LOCK_LOST');
+ const lockStat=fs.lstatSync(path.join(directory,LOCK));
+ if(!lockStat.isFile()||lockStat.nlink!==1||(lockStat.mode&0o777)!==0o600||
+    lockStat.dev!==ownedLock.dev||lockStat.ino!==ownedLock.ino||lockStat.uid!==ownedLock.uid)
+  throw Error('MAILBOX_LOCK_LOST');
+ const records=names.filter(name=>name!==LOCK);
+ for(const name of records){
   if(!MSG.test(name)&&!ACK.test(name))
    throw Error('UNSAFE_MAILBOX_ENTRY');
   // ACKs are security records: symlinks and group-readable files are
@@ -78,7 +86,7 @@ function listSafe(directory,expected){
      (typeof process.getuid==='function'&&st.uid!==process.getuid()))
    throw Error('UNSAFE_MAILBOX_ENTRY');
  }
- return names;
+ return records;
 }
 function payloadDigest(bytes){
  return crypto.createHash('sha256').update(bytes).digest('hex');
@@ -194,6 +202,51 @@ function createPrivateSignalMailbox({
     !Number.isSafeInteger(maxTotalBytes)||maxTotalBytes<maxMessageBytes||
     maxTotalBytes>1048576)throw Error('INVALID_MAILBOX_CAPACITY');
  const expected=validateDirectory(directory);
+ // Serialize cooperating readers and writers across processes. The lock is
+ // transient coordination, not a durable delivery or replay record. A process
+ // crash can leave it behind; never auto-delete a lock by age or PID.
+ let ownedLock=null;
+ function withOperation(operation){
+  if(ownedLock)return DENY;
+  const lockPath=path.join(directory,LOCK);
+  const deadline=process.hrtime.bigint()+BigInt(LOCK_WAIT_MS)*1000000n;
+  let fd,identity;
+  try{
+   while(true){
+    const current=validateDirectory(directory);
+    if(current.dev!==expected.dev||current.ino!==expected.ino)return DENY;
+    try{
+     fd=fs.openSync(lockPath,fs.constants.O_CREAT|fs.constants.O_EXCL|
+      fs.constants.O_WRONLY|fs.constants.O_NOFOLLOW,0o600);
+     break;
+    }catch(err){
+     if(err.code!=='EEXIST')return DENY;
+     const existing=fs.lstatSync(lockPath,{throwIfNoEntry:false});
+     if(existing&&(!existing.isFile()||existing.nlink!==1||(existing.mode&0o777)!==0o600||
+        (typeof process.getuid==='function'&&existing.uid!==process.getuid())))return DENY;
+     if(process.hrtime.bigint()>=deadline)return deny('PRIVATE_MAILBOX_BUSY');
+     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,5);
+    }
+   }
+   identity=fs.fstatSync(fd);
+   if(!identity.isFile()||identity.nlink!==1||(identity.mode&0o777)!==0o600||
+      (typeof process.getuid==='function'&&identity.uid!==process.getuid()))return DENY;
+   ownedLock=identity;
+   const result=operation();
+   // Never release a lock that is no longer the same private inode.
+   const current=validateDirectory(directory);
+   const st=fs.lstatSync(lockPath);
+   if(current.dev!==expected.dev||current.ino!==expected.ino||
+      !st.isFile()||st.dev!==identity.dev||st.ino!==identity.ino||
+      st.nlink!==1||st.uid!==identity.uid||(st.mode&0o777)!==0o600)return DENY;
+   fs.unlinkSync(lockPath);
+   return result;
+  }catch{return DENY;}
+  finally{
+   ownedLock=null;
+   if(fd!==undefined)fs.closeSync(fd);
+  }
+ }
  function acknowledgments(names){
   return new Map(names.filter(name=>ACK.test(name)).map(name=>[name.slice(0,64),readAckDigest(directory,name,expected)]));
  }
@@ -258,7 +311,7 @@ function createPrivateSignalMailbox({
    });
   }
   try{
-   const names=listSafe(directory,expected);
+   const names=listSafe(directory,expected,ownedLock);
    const msgName=p.messageId+'.msg';
    const ackName=p.messageId+'.ack';
    // The durable acknowledgment wins over retained ciphertext after interrupted
@@ -282,7 +335,7 @@ function createPrivateSignalMailbox({
    // Reserve one retained identity at admission, not at acknowledgment.
    // The active ciphertext quota and lifetime replay custody quota are
    // independent; no automatic expiry or deletion of replay evidence.
-   // This is a per-operation bound, not cross-process serialization.
+   // The enclosing operation lock serializes inventory and record creation.
    if(used.retainedMessages>=maxRetainedMessages||used.messages>=maxMessages)
     return deny('PRIVATE_MAILBOX_FULL');
    const record={
@@ -298,7 +351,7 @@ function createPrivateSignalMailbox({
   }catch(err){
    if(err&&err.code==='EEXIST'){
     try{
-     const names=listSafe(directory,expected);
+     const names=listSafe(directory,expected,ownedLock);
      if(names.includes(p.messageId+'.ack')){
       const digest=readAckDigest(directory,p.messageId+'.ack',expected);
       if(names.includes(p.messageId+'.msg')&&readMsg(directory,p.messageId+'.msg').payloadSha256!==digest)return DENY;
@@ -321,7 +374,7 @@ function createPrivateSignalMailbox({
   try{at=now();}catch{return DENY;}
   if(!Number.isSafeInteger(at)||at<=0)return DENY;
   try{
-   const names=listSafe(directory,expected);
+   const names=listSafe(directory,expected,ownedLock);
    const acked=acknowledgments(names);
    const items=[];
    for(const name of names){
@@ -361,7 +414,7 @@ function createPrivateSignalMailbox({
   if(typeof recipient!=='string'||!NAME.test(recipient)||
      typeof messageId!=='string'||!SHA.test(messageId))return DENY;
   try{
-   const names=listSafe(directory,expected);
+   const names=listSafe(directory,expected,ownedLock);
    const msgName=messageId+'.msg';
    const ackName=messageId+'.ack';
    if(names.includes(ackName)){
@@ -385,7 +438,11 @@ function createPrivateSignalMailbox({
    return DENY;
   }
  }
- const instance=Object.freeze({enqueue,list,ack});
+ const instance=Object.freeze({
+  enqueue:input=>withOperation(()=>enqueue(input)),
+  list:recipient=>withOperation(()=>list(recipient)),
+  ack:input=>withOperation(()=>ack(input))
+ });
  BRAND.add(instance);
  return instance;
 }
