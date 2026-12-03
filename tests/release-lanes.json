@@ -192,7 +192,9 @@
       "tests/security/v224-release-package.test.cjs",
       "tests/security/v225-managed-recreate.test.cjs",
       "tests/security/v234-managed-workspace-snapshot.test.cjs",
-      "tests/security/v236-operator-packet-executor.test.cjs"
+      "tests/security/v236-operator-packet-executor.test.cjs",
+      "tests/security/v236-owner-fixture-gap.test.cjs",
+      "tests/security/v236-readiness-allowlist.test.cjs"
     ],
     "nginx-fixture": [
       "tests/security/v171-four-auth-prefix-nginx.test.cjs",

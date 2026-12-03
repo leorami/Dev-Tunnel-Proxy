@@ -159,33 +159,44 @@ function probeClass(result) {
 // passing the expected status for that one check.
 function pollReadiness({
   probe, pin, expectedStatus, deadlineMs = 10000, intervalMs = 250, probeTimeoutMs = 1000,
-  now = () => Date.now(), sleep = () => {},
+  now = () => require('node:perf_hooks').performance.now(),
+  sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms),
 } = {}) {
   if (typeof probe !== 'function' || typeof pin !== 'function' || !Number.isInteger(expectedStatus)) throw refused('readiness probe is not pinned');
-  if (!(deadlineMs > 0) || !(intervalMs > 0) || !(probeTimeoutMs > 0)) throw refused('readiness bounds must be positive');
+  if (![deadlineMs, intervalMs, probeTimeoutMs].every(n => Number.isFinite(n) && n > 0)) throw refused('readiness bounds must be finite and positive');
   const started = now();
   const deadline = started + deadlineMs;
   const initial = pin();
   if (!initial || !FULL_ID.test(initial.id || '') || initial.running !== true) {
     return { ok: false, klass: 'not-running', attempts: 0, elapsedMs: 0, state: initial || null };
   }
+  const sameState = state => state && state.id === initial.id && state.running === true &&
+    state.restartCount === initial.restartCount && state.health === initial.health &&
+    state.startedAt === initial.startedAt;
   let attempts = 0;
-  while (now() <= deadline) {
-    const state = pin();
-    if (!state || state.id !== initial.id || state.running !== true || state.restartCount !== initial.restartCount || state.health !== initial.health) {
-      return { ok: false, klass: 'state-drift', attempts, elapsedMs: now() - started, state: state || null };
-    }
+  let lastState = initial;
+  const report = (ok, klass, state = lastState) => ({ ok, klass, attempts, elapsedMs: now() - started, state: state || null });
+  // The attempt cap also bounds a broken injected clock/sleep pair.
+  const maxAttempts = Math.ceil(deadlineMs / intervalMs);
+  while (now() < deadline && attempts < maxAttempts) {
+    lastState = pin();
+    if (!sameState(lastState)) return report(false, 'state-drift');
+    const remaining = deadline - now();
+    if (remaining <= 0) break;
     attempts += 1;
     let result;
-    try { result = probe({ timeoutMs: probeTimeoutMs, attempt: attempts }); }
+    try { result = probe({ timeoutMs: Math.min(probeTimeoutMs, remaining), attempt: attempts }); }
     catch (error) { result = { code: error && error.code ? error.code : 'unexpected' }; }
+    lastState = pin();
+    if (!sameState(lastState)) return report(false, 'state-drift');
+    if (now() > deadline) return report(false, 'deadline');
     const classified = probeClass(result);
-    if (result && result.status === expectedStatus) return { ok: true, klass: classified.klass, attempts, elapsedMs: now() - started, state };
-    if (!classified.retry) return { ok: false, klass: classified.klass, attempts, elapsedMs: now() - started, state };
-    if (now() + intervalMs > deadline) break;
+    if (result && result.status === expectedStatus) return report(true, classified.klass);
+    if (!classified.retry) return report(false, classified.klass);
+    if (now() + intervalMs >= deadline) break;
     sleep(intervalMs);
   }
-  return { ok: false, klass: 'deadline', attempts, elapsedMs: now() - started, state: pin() };
+  return report(false, 'deadline');
 }
 
 function redactDiagnostic(input) {
