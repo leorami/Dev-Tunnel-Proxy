@@ -205,3 +205,44 @@ test('pre-removal diagnostics are redacted and cannot block recovery', () => {
     disposeContext(ctx);
   }
 });
+
+test('readiness cannot accept a response after its monotonic deadline', () => {
+  const time = clock();
+  const result = pollReadiness({
+    expectedStatus: 401, deadlineMs: 100, probeTimeoutMs: 800,
+    now: time.now, sleep: time.sleep, pin: () => pinOf(FULL),
+    probe: ({ timeoutMs }) => {
+      time.advance(101);
+      return { status: 401 };
+    },
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.klass, 'deadline');
+});
+
+test('readiness cannot accept success when identity changes during the probe', () => {
+  const time = clock();
+  let drifted = false;
+  const result = pollReadiness({
+    expectedStatus: 401, now: time.now, sleep: time.sleep,
+    pin: () => pinOf(drifted ? OTHER : FULL),
+    probe: () => { drifted = true; return { status: 401 }; },
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.klass, 'state-drift');
+});
+
+test('readiness bounds each individual probe by remaining monotonic time', () => {
+  const time = clock();
+  const seen = [];
+  const result = pollReadiness({
+    expectedStatus: 401, deadlineMs: 400, intervalMs: 250, probeTimeoutMs: 800,
+    now: time.now, sleep: time.sleep, pin: () => pinOf(FULL),
+    probe: ({ timeoutMs }) => {
+      seen.push(timeoutMs);
+      return { code: 'ECONNREFUSED' };
+    },
+  });
+  assert.equal(result.ok, false);
+  assert.deepEqual(seen, [400, 150]);
+});
