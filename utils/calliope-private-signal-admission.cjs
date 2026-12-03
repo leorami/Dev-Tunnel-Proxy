@@ -92,7 +92,7 @@ function createPrivateSignalCiphertextAdmission({
    project:principal.project,messageId:p.messageId,
    signalMessageType:p.signalMessageType,
    ciphertextBase64url:p.ciphertextBase64url,
-   byteLength:bytes.length,...FLAGS
+   byteLength:bytes.length,createdAtMs:p.createdAtMs,expiresAtMs:p.expiresAtMs,...FLAGS
   });
  }
  return Object.freeze({admit});
