@@ -420,6 +420,10 @@ function candidateStep(id,phase,argv,identity,extras={}) {
   return cmdEntry(id,phase,argv,{...extras,candidateIdentity:identity,shell:null,
     requires:'Resolve verified CID, canonical and retained identity and journal; never operate on canonical name. Skip only a proven uncreated candidate.'});
 }
+function mountExpectations(spec,overrides={}) {
+  return (spec.volumes||[]).map(v=>({target:v.target,
+    source:Object.hasOwn(overrides,v.target)?overrides[v.target]:v.source,readOnly:v.read_only===true}));
+}
 function sortPlainObject(obj) {
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return {};
   const out = {};
@@ -460,9 +464,9 @@ function extractNetworkDetails(row) {
   return { networks, networkSettings };
 }
 
-function normalizeObservedProxy(inspect) {
+function normalizeObservedProxy(inspect, { canonicalName = 'dev-proxy' } = {}) {
   const row = Array.isArray(inspect) ? inspect[0] : inspect;
-  if (!row || (row.Name !== '/dev-proxy' && row.Name !== 'dev-proxy')) denied('canonical proxy identity refused');
+  if (!row || (row.Name !== `/${canonicalName}` && row.Name !== canonicalName)) denied('canonical proxy identity refused');
   if (!/^[a-f0-9]{64}$/.test(row.Id)) denied('canonical proxy identity refused');
   const imageName = row.Config && row.Config.Image;
   const image = /^(?:[^\s@]+@)?sha256:[a-f0-9]{64}$/.test(imageName) ? imageName : null;
@@ -479,7 +483,7 @@ function normalizeObservedProxy(inspect) {
   const ports = Object.entries(bindings).flatMap(([containerPort, hosts]) => (hosts || []).map((host) => `${host.HostIp}:${host.HostPort}:${containerPort.replace('/tcp', '')}`)).sort();
   const currentProxy = {
     image,
-    container_name: 'dev-proxy',
+    container_name: canonicalName,
     entrypoint: row.Config && Array.isArray(row.Config.Entrypoint) ? row.Config.Entrypoint.slice() : [],
     cmd: row.Config && Array.isArray(row.Config.Cmd) ? row.Config.Cmd.slice() : [],
     workingDir: row.Config && typeof row.Config.WorkingDir === 'string' ? row.Config.WorkingDir : '',
@@ -513,9 +517,9 @@ function normalizeObservedProxy(inspect) {
   return { containerId: row.Id, currentProxy, productionChangeAuthorized: false, liveAttested: false };
 }
 
-function normalizeObservedApi(inspect) {
+function normalizeObservedApi(inspect, { canonicalName = 'dev-proxy-config-api' } = {}) {
   const row = Array.isArray(inspect) ? inspect[0] : inspect;
-  if (!row || (row.Name !== '/dev-proxy-config-api' && row.Name !== 'dev-proxy-config-api')) denied('canonical api identity refused');
+  if (!row || (row.Name !== `/${canonicalName}` && row.Name !== canonicalName)) denied('canonical api identity refused');
   if (!/^[a-f0-9]{64}$/.test(row.Id)) denied('canonical api identity refused');
   const imageName = row.Config && row.Config.Image;
   const image = /^(?:[^\s@]+@)?sha256:[a-f0-9]{64}$/.test(imageName) ? imageName : null;
@@ -544,7 +548,7 @@ function normalizeObservedApi(inspect) {
   const { networks, networkSettings } = extractNetworkDetails(row);
   const currentApi = {
     image,
-    container_name: 'dev-proxy-config-api',
+    container_name: canonicalName,
     user,
     entrypoint: row.Config && Array.isArray(row.Config.Entrypoint) ? row.Config.Entrypoint.slice() : [],
     cmd: row.Config && Array.isArray(row.Config.Cmd) ? row.Config.Cmd.slice() : [],
@@ -694,8 +698,13 @@ function buildContainerCreateArgs({ name, cidfile, spec, volumeOverrides = {}, e
     const src = Object.hasOwn(volumeOverrides, v.target) ? volumeOverrides[v.target] : v.source;
     args.push('--mount', `type=bind,source=${src},target=${v.target}${v.read_only ? ',readonly' : ''}`);
   }
-  args.push(spec.image, ...(spec.cmd || []));
+  args.push(spec.image, ...(Array.isArray(spec.entrypoint) ? spec.entrypoint.slice(1) : []), ...(spec.cmd || []));
   return args;
+}
+
+function executorIdentity() {
+  const rel = 'scripts/v236-operator-packet-executor.cjs';
+  return { path: rel, sha256: sha256(fs.readFileSync(path.join(__dirname, 'v236-operator-packet-executor.cjs'))) };
 }
 
 function buildPrivateOperatorPacket({
@@ -713,6 +722,9 @@ function buildPrivateOperatorPacket({
   apiEnvFile = null,
   apiCidFile = null,
   apiPreimageName = null,
+  proxyBaselineCidFile = null,
+  canonicalProxyName = 'dev-proxy',
+  canonicalApiName = 'dev-proxy-config-api',
   historicalRetainedApiIds = [],
   loadedProxyApiSha256 = null,
   apiClosureComparison = null,
@@ -729,7 +741,26 @@ function buildPrivateOperatorPacket({
   const preimageStamp = proxyPreimageName || `dev-proxy-v235-preimage-${ready.nextGeneration.slice(0, 12)}`;
   const apiPreimage = apiPreimageName || `dev-proxy-config-api-v235-preimage-${ready.nextGeneration.slice(0, 12)}`;
 
-  const proxyIdentity={retainedId:observedProxy.containerId,canonicalName:'dev-proxy',cidfile:proxyCidFile};
+  if (typeof proxyCidFile !== 'string' || !path.posix.isAbsolute(proxyCidFile)) denied('private proxy CID file required');
+  const baselineCidFile = proxyBaselineCidFile || path.posix.join(path.posix.dirname(proxyCidFile), 'proxy-baseline.cid');
+  if (!path.posix.isAbsolute(baselineCidFile) || baselineCidFile === proxyCidFile) denied('private baseline CID file required');
+  const candidateMounts = mountExpectations(proxySpec, {
+    '/usr/share/nginx/html/status': candidateStatus,
+    '/usr/share/nginx/html/dashboard': candidateDashboard,
+  });
+  const baselineMounts = mountExpectations(proxySpec, {
+    '/usr/share/nginx/html/status': baselineStatus,
+    '/usr/share/nginx/html/dashboard': baselineDashboard,
+  });
+  const proxyIdentity = {
+    role: 'candidate', kind: 'proxy', retainedId: observedProxy.containerId, retainedName: preimageStamp,
+    canonicalName: canonicalProxyName, cidfile: proxyCidFile, createStepId: 'proxy-create-candidate',
+    expectedImage: proxySpec.image, expectedMounts: candidateMounts, network: proxyNet,
+  };
+  const baselineIdentity = {
+    ...proxyIdentity, role: 'baseline', cidfile: baselineCidFile,
+    createStepId: 'proxy-post-exposure-create-managed-baseline', expectedMounts: baselineMounts,
+  };
   const preflight = [
     cmdEntry('inspect-live-proxy', 'preflight', ['docker', 'inspect', observedProxy.containerId], {
       expectedId: observedProxy.containerId,
@@ -764,8 +795,13 @@ function buildPrivateOperatorPacket({
     if (!observedApi || !observedApi.currentApi || !/^[a-f0-9]{64}$/.test(observedApi.containerId)) denied('observed api required');
     if (!apiRuntimeRoot || !apiEnvFile || !apiCidFile) denied('private api stage paths required');
     const apiSpec = observedApi.currentApi;
-    const apiIdentity={retainedId:observedApi.containerId,canonicalName:'dev-proxy-config-api',cidfile:apiCidFile};
     const apiNet = apiSpec.networks[0] || proxyNet;
+    const apiIdentity = {
+      role: 'candidate', kind: 'api', retainedId: observedApi.containerId, retainedName: apiPreimage,
+      canonicalName: canonicalApiName, cidfile: apiCidFile, createStepId: 'api-create-candidate',
+      expectedImage: apiSpec.image, expectedMounts: mountExpectations(apiSpec, { '/app': apiRuntimeRoot }), network: apiNet,
+    };
+    const beforeApiIp = apiSpec.networkSettings?.[apiNet]?.ipAddress || '';
     const immediateCheck = bindImmediatePreimage({
       manifestDigest,
       observedCurrent: {
@@ -805,7 +841,7 @@ function buildPrivateOperatorPacket({
       }),
     );
     const apiCreateArgs = buildContainerCreateArgs({
-      name: 'dev-proxy-config-api',
+      name: canonicalApiName,
       cidfile: apiCidFile,
       spec: apiSpec,
       volumeOverrides: { '/app': apiRuntimeRoot },
@@ -814,35 +850,46 @@ function buildPrivateOperatorPacket({
       includeTmpfs: true,
     });
     forward.push(
-      cmdEntry('api-stop-immediate', 'api-forward', ['docker', 'stop', observedApi.containerId]),
-      cmdEntry('api-rename-immediate', 'api-forward', ['docker', 'rename', observedApi.containerId, apiPreimage]),
-      cmdEntry('api-disconnect-network', 'api-forward', ['docker', 'network', 'disconnect', apiNet, apiPreimage]),
-      cmdEntry('api-create-candidate', 'api-forward', ['docker', ...apiCreateArgs], { cidfile: apiCidFile }),
+      cmdEntry('api-stop-immediate', 'api-forward', ['docker', 'stop', observedApi.containerId], { retainedIdentity: apiIdentity }),
+      cmdEntry('api-rename-immediate', 'api-forward', ['docker', 'rename', observedApi.containerId, apiPreimage], { retainedIdentity: apiIdentity }),
+      cmdEntry('api-disconnect-network', 'api-forward', ['docker', 'network', 'disconnect', apiNet, observedApi.containerId], { retainedIdentity: apiIdentity }),
+      cmdEntry('api-create-candidate', 'api-forward', ['docker', ...apiCreateArgs], { cidfile: apiCidFile, candidateIdentity: apiIdentity }),
       candidateStep('api-inspect-before-start', 'api-forward', ['docker', 'inspect', '@candidate-id'], apiIdentity),
       candidateStep('api-start-candidate', 'api-forward', ['docker', 'start', '@candidate-id'], apiIdentity),
       cmdEntry('api-verify-loopback-admin-check', 'api-verify', ['curl', '-sS', '-o', '/dev/null', '-w', '%{http_code}', 'http://127.0.0.1:3001/admin/check'], { expectedStatus: 401 }),
       cmdEntry('api-verify-loopback-notifications', 'api-verify', ['curl', '-sS', '-o', '/dev/null', '-w', '%{http_code}', 'http://127.0.0.1:3002/devproxy/api/notifications/health'], { expectedStatus: 200 }),
-      cmdEntry('api-verify-loaded-closure', 'api-verify', ['docker', 'exec', '-u', apiSpec.user, 'dev-proxy-config-api', 'node', '-e', 'const fs=require("fs"),c=require("crypto");for(const f of ["utils/proxyConfigAPI.js","utils/reports-read.cjs","utils/calliope-route-report-grounding.cjs","utils/rc2-local-calliope-evidence.cjs"])console.log(f,c.createHash("sha256").update(fs.readFileSync("/app/"+f)).digest("hex"));']),
+      candidateStep('api-verify-loaded-closure', 'api-verify', ['docker', 'exec', '-u', apiSpec.user, '@candidate-id', 'node', '-e', 'const fs=require("fs"),c=require("crypto");for(const f of ["utils/proxyConfigAPI.js","utils/reports-read.cjs","utils/calliope-route-report-grounding.cjs","utils/rc2-local-calliope-evidence.cjs"])console.log(f,c.createHash("sha256").update(fs.readFileSync("/app/"+f)).digest("hex"));'], apiIdentity),
       cmdEntry('api-routing-reload-proxy-if-ip-changed', 'api-verify', ['docker', 'exec', observedProxy.containerId, 'nginx', '-t'], {
         conditionalFollowup: ['docker', 'exec', observedProxy.containerId, 'nginx', '-s', 'reload'],
-        condition: 'Only if replacement dev-proxy-config-api IP differs from beforeApiIp (routingDecision).',
+        condition: 'Only if replacement API IP differs from beforeApiIp (routingDecision).',
+        beforeApiIp, ipSubject: 'candidate', candidateIdentity: apiIdentity,
       }),
     );
+    const apiAliases = (apiSpec.networkSettings?.[apiNet]?.aliases || []).flatMap((alias) => ['--alias', alias]);
     const apiRollbackSteps = [
       candidateStep('api-inverse-disable-restart', 'api-inverse', ['docker', 'update', '--restart', 'no', '@candidate-id'], apiIdentity),
       candidateStep('api-inverse-stop-candidate', 'api-inverse', ['docker', 'stop', '@candidate-id'], apiIdentity),
       candidateStep('api-inverse-remove-candidate', 'api-inverse', ['docker', 'rm', '@candidate-id'], apiIdentity),
-      cmdEntry('api-inverse-reconnect-retained', 'api-inverse', ['docker', 'network', 'connect', ...(apiSpec.networkSettings?.[apiNet]?.aliases || []).flatMap(alias=>['--alias',alias]), apiNet, observedApi.containerId], { requires: 'Verify retained ID stopped and disconnected; skip if exact connection already restored' }),
-      cmdEntry('api-inverse-rename-retained', 'api-inverse', ['docker', 'rename', observedApi.containerId, 'dev-proxy-config-api'], { requires: 'Canonical name free; skip only if already exact retained ID' }),
-      cmdEntry('api-inverse-start-retained', 'api-inverse', ['docker', 'start', observedApi.containerId]),
+      cmdEntry('api-inverse-reconnect-retained', 'api-inverse', ['docker', 'network', 'connect', ...apiAliases, apiNet, observedApi.containerId], { retainedIdentity: apiIdentity, requires: 'Observe retained ID: skip if the exact connection is already restored; refuse if it is running but disconnected' }),
+      cmdEntry('api-inverse-rename-retained', 'api-inverse', ['docker', 'rename', observedApi.containerId, canonicalApiName], { retainedIdentity: apiIdentity, requires: 'Observe retained ID name; canonical name must be free; skip only if already the exact retained ID' }),
+      cmdEntry('api-inverse-start-retained', 'api-inverse', ['docker', 'start', observedApi.containerId], { retainedIdentity: apiIdentity }),
+      cmdEntry('api-inverse-verify-loopback-admin-check', 'api-verify', ['curl', '-sS', '-o', '/dev/null', '-w', '%{http_code}', 'http://127.0.0.1:3001/admin/check'], { expectedStatus: 401 }),
     ];
-    apiOnlyRecovery.push(...apiRollbackSteps);
+    apiOnlyRecovery.push(
+      ...apiRollbackSteps,
+      cmdEntry('api-inverse-routing-reload-proxy-if-ip-changed', 'api-verify', ['docker', 'exec', observedProxy.containerId, 'nginx', '-t'], {
+        conditionalFollowup: ['docker', 'exec', observedProxy.containerId, 'nginx', '-s', 'reload'],
+        condition: 'Only if the restored retained API IP differs from beforeApiIp (routingDecision).',
+        beforeApiIp, ipSubject: 'retained', retainedIdentity: apiIdentity,
+      }),
+      cmdEntry('api-inverse-verify-public-and-api', 'api-verify', ['sh', '-ec', 'curl -fsS http://127.0.0.1:8080/health.json >/dev/null && curl -fsS http://127.0.0.1:8080/ >/dev/null && curl -fsS http://127.0.0.1:8080/devproxy/api/ai/health >/dev/null']),
+    );
     postExposureRollback.push(...apiRollbackSteps);
     preExposureRecovery.push(...apiRollbackSteps);
   }
 
   const proxyCandidateCreateArgs = buildContainerCreateArgs({
-    name: 'dev-proxy',
+    name: canonicalProxyName,
     cidfile: proxyCidFile,
     spec: proxySpec,
     volumeOverrides: {
@@ -853,8 +900,8 @@ function buildPrivateOperatorPacket({
     includeTmpfs: false,
   });
   const proxyBaselineCreateArgs = buildContainerCreateArgs({
-    name: 'dev-proxy',
-    cidfile: null,
+    name: canonicalProxyName,
+    cidfile: baselineCidFile,
     spec: proxySpec,
     volumeOverrides: {
       '/usr/share/nginx/html/status': baselineStatus,
@@ -863,46 +910,51 @@ function buildPrivateOperatorPacket({
     preserveLabels: true,
     includeTmpfs: false,
   });
+  const proxyAliases = (proxySpec.networkSettings?.[proxyNet]?.aliases || []).flatMap((alias) => ['--alias', alias]);
+  const publicRouteCheck = ['sh', '-ec', 'curl -fsS http://127.0.0.1:8080/health.json >/dev/null && curl -fsS http://127.0.0.1:8080/ >/dev/null && curl -fsS http://127.0.0.1:8080/devproxy/api/ai/health >/dev/null'];
 
   forward.push(
-    cmdEntry('proxy-stop-retained', 'proxy-forward', ['docker', 'stop', observedProxy.containerId], { exposureBoundary: 'pre-exposure' }),
-    cmdEntry('proxy-rename-retained', 'proxy-forward', ['docker', 'rename', observedProxy.containerId, preimageStamp], { exposureBoundary: 'pre-exposure' }),
-    cmdEntry('proxy-disconnect-network', 'proxy-forward', ['docker', 'network', 'disconnect', proxyNet, preimageStamp], { exposureBoundary: 'pre-exposure' }),
-    cmdEntry('proxy-create-candidate', 'proxy-forward', ['docker', ...proxyCandidateCreateArgs], { cidfile: proxyCidFile, exposureBoundary: 'pre-exposure' }),
+    cmdEntry('proxy-stop-retained', 'proxy-forward', ['docker', 'stop', observedProxy.containerId], { exposureBoundary: 'pre-exposure', retainedIdentity: proxyIdentity }),
+    cmdEntry('proxy-rename-retained', 'proxy-forward', ['docker', 'rename', observedProxy.containerId, preimageStamp], { exposureBoundary: 'pre-exposure', retainedIdentity: proxyIdentity }),
+    cmdEntry('proxy-disconnect-network', 'proxy-forward', ['docker', 'network', 'disconnect', proxyNet, observedProxy.containerId], { exposureBoundary: 'pre-exposure', retainedIdentity: proxyIdentity }),
+    cmdEntry('proxy-create-candidate', 'proxy-forward', ['docker', ...proxyCandidateCreateArgs], { cidfile: proxyCidFile, exposureBoundary: 'pre-exposure', candidateIdentity: proxyIdentity }),
     candidateStep('proxy-inspect-before-start', 'proxy-forward', ['docker', 'inspect', '@candidate-id'], proxyIdentity, { exposureBoundary: 'pre-exposure' }),
     candidateStep('proxy-start-candidate', 'proxy-forward', ['docker', 'start', '@candidate-id'], proxyIdentity, {
       exposureBoundary: 'EXPOSED_FROM_FIRST_START',
       note: 'Once candidate starts listening, treat candidate as exposed even if subsequent health/route checks fail.',
     }),
-    cmdEntry('proxy-verify-public-and-api', 'proxy-verify', ['sh', '-ec', 'curl -fsS http://127.0.0.1:8080/health.json >/dev/null && curl -fsS http://127.0.0.1:8080/ >/dev/null && curl -fsS http://127.0.0.1:8080/devproxy/api/ai/health >/dev/null']),
+    cmdEntry('proxy-verify-public-and-api', 'proxy-verify', publicRouteCheck),
   );
 
-  // Pre-exposure recovery is ONLY valid when candidate proxy never started listening.
+  // Pre-exposure recovery is ONLY valid when the candidate proxy is proven never started.
   // Restore retained API first so nginx resolves config_api_upstream cleanly at startup.
   preExposureRecovery.unshift(
     candidateStep('proxy-pre-exposure-cleanup-unstarted', 'proxy-pre-exposure', ['docker', 'rm', '@candidate-id'], proxyIdentity, { requiresUnstarted: true }),
   );
   preExposureRecovery.push(
-    cmdEntry('proxy-pre-exposure-reconnect-retained', 'proxy-pre-exposure', ['docker', 'network', 'connect', ...(proxySpec.networkSettings?.[proxyNet]?.aliases || []).flatMap(alias=>['--alias',alias]), proxyNet, observedProxy.containerId], { requires: 'Verify retained ID stopped and disconnected; skip if exact connection already restored' }),
-    cmdEntry('proxy-pre-exposure-rename-retained', 'proxy-pre-exposure', ['docker', 'rename', observedProxy.containerId, 'dev-proxy'], { requires: 'Canonical name free; skip only if already exact retained ID' }),
-    cmdEntry('proxy-pre-exposure-start-retained', 'proxy-pre-exposure', ['docker', 'start', observedProxy.containerId]),
+    cmdEntry('proxy-pre-exposure-reconnect-retained', 'proxy-pre-exposure', ['docker', 'network', 'connect', ...proxyAliases, proxyNet, observedProxy.containerId], { retainedIdentity: proxyIdentity, requires: 'Observe retained ID: skip if the exact connection is already restored; refuse if it is running but disconnected' }),
+    cmdEntry('proxy-pre-exposure-rename-retained', 'proxy-pre-exposure', ['docker', 'rename', observedProxy.containerId, canonicalProxyName], { retainedIdentity: proxyIdentity, requires: 'Observe retained ID name; canonical name must be free; skip only if already the exact retained ID' }),
+    cmdEntry('proxy-pre-exposure-start-retained', 'proxy-pre-exposure', ['docker', 'start', observedProxy.containerId], { retainedIdentity: proxyIdentity }),
+    cmdEntry('proxy-pre-exposure-verify-public-and-api', 'proxy-verify', publicRouteCheck),
   );
 
-  // Post-exposure rollback (mandatory once candidate proxy started): stop candidate proxy,
-  // restore immediate API first so nginx resolves config_api_upstream cleanly on baseline startup,
-  // then recreate and start dev-proxy from the verified managed union baseline.
+  // Post-exposure rollback (mandatory once candidate proxy started): disable restart, stop and remove
+  // the candidate by verified ID, restore the retained API first so nginx resolves
+  // config_api_upstream at startup, then create, identity-verify and start the managed baseline.
   postExposureRollback.unshift(
     candidateStep('proxy-post-exposure-disable-restart', 'proxy-post-exposure', ['docker', 'update', '--restart', 'no', '@candidate-id'], proxyIdentity),
     candidateStep('proxy-post-exposure-stop-candidate', 'proxy-post-exposure', ['docker', 'stop', '@candidate-id'], proxyIdentity),
     candidateStep('proxy-post-exposure-remove-candidate', 'proxy-post-exposure', ['docker', 'rm', '@candidate-id'], proxyIdentity),
   );
   postExposureRollback.push(
-    cmdEntry('proxy-post-exposure-create-managed-baseline', 'proxy-post-exposure', ['docker', ...proxyBaselineCreateArgs]),
-    cmdEntry('proxy-post-exposure-start-managed-baseline', 'proxy-post-exposure', ['docker', 'start', 'dev-proxy']),
+    cmdEntry('proxy-post-exposure-create-managed-baseline', 'proxy-post-exposure', ['docker', ...proxyBaselineCreateArgs], { cidfile: baselineCidFile, candidateIdentity: baselineIdentity }),
+    candidateStep('proxy-post-exposure-inspect-managed-baseline', 'proxy-post-exposure', ['docker', 'inspect', '@candidate-id'], baselineIdentity),
+    candidateStep('proxy-post-exposure-start-managed-baseline', 'proxy-post-exposure', ['docker', 'start', '@candidate-id'], baselineIdentity),
+    cmdEntry('proxy-post-exposure-verify-public-and-api', 'proxy-verify', publicRouteCheck),
   );
 
   const packetBody = {
-    version: 'v235-private-operator-packet-v1',
+    version: 'v236-private-operator-packet-v1',
     productionChangeAuthorized: false,
     liveAttested: false,
     sourceCommit,
@@ -917,6 +969,14 @@ function buildPrivateOperatorPacket({
     observedApiId: observedApi ? observedApi.containerId : null,
     apiReplacementRequired: apiNeeded,
     apiClosureComparison: apiClosureComparison || null,
+    executionModel: {
+      executor: executorIdentity(),
+      candidatePlaceholder: '@candidate-id',
+      rule: 'No step is executable as printed unless it has no placeholder and no candidateIdentity. A candidateIdentity step is resolved only by the V236 identity-bound executor from fresh Docker inspect, a securely read private CID file, immutable full retained ID and the durable stage journal. The canonical name is never a destructive target.',
+      canonicalProxyName,
+      canonicalApiName,
+      proxyBaselineCidFile: baselineCidFile,
+    },
     exposurePolicy: {
       rule: 'candidateExposed=true from first successful docker start of candidate proxy, including post-start health check failure.',
       preExposureInverse: 'restore-retained-proxy',
@@ -929,6 +989,8 @@ function buildPrivateOperatorPacket({
       'Before proxy mutation, execute only apiOnlyRecovery on API failure. Never target the unchanged proxy for cleanup. Restore API routing and verify both services.',
       'If proxy mutation began and candidate proxy demonstrably never started, execute preExposureRecovery (restore retained checkout proxy ID + apiImmediateInverse).',
       'Once candidate proxy starts listening, treat as exposed: on any verification failure or rollback, execute postExposureRollback (recreate dev-proxy from verified managed union baseline + apiImmediateInverse).',
+      'After the candidate proxy may have started, never restore the retained checkout proxy: restore the verified managed baseline and the retained API only.',
+      'Refuse (do nothing destructive) on a foreign canonical name, an ambiguous or empty create/start CID record, a missing retained ID, or unknown exposure.',
       'Stop immediately if any owner checkout file checksum changes.',
     ],
     disclosedDifferences,
