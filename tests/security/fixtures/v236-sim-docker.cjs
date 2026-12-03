@@ -76,7 +76,7 @@ function createSimDocker({ apiAlias = 'proxy-config-api' } = {}) {
     probe() {
       const proxy = [...containers.values()].find((c) => c.kind === 'proxy' && c.name === model.names.proxy && c.running);
       const api = [...containers.values()].find((c) => c.kind === 'api' && c.name === model.names.api && c.running);
-      const out = { apiLoopback: api ? 401 : null, proxy: null };
+      const out = { apiLoopback: api ? 401 : null, notifications: api ? 200 : null, proxy: null };
       if (proxy) {
         const net = Object.keys(proxy.networks)[0];
         const live = api && api.networks[net] ? api.networks[net].ip : null;
