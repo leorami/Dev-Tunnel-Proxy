@@ -51,6 +51,8 @@ const SERVER_JS = [
   "http.createServer((q,r)=>{if(q.url==='/admin/check'){r.statusCode=401;return r.end('no');}",
   "r.setHeader('content-type','application/json');r.end(JSON.stringify({version}));}).listen(3001,'0.0.0.0');",
   "http.createServer((q,r)=>r.end('ok')).listen(3002,'0.0.0.0');",
+  // PID 1 ignores SIGTERM without a handler; docker stop would wait out its 10s grace period.
+  "process.on('SIGTERM',()=>process.exit(0));",
 ].join('');
 
 function nginxConf(apiAlias) {
