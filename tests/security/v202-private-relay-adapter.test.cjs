@@ -140,3 +140,64 @@ test('revoked or cross-recipient sender cannot enqueue a reply',async()=>{
     fs.rmSync(root,{recursive:true,force:true});
   }
 });
+
+test('private relay credential uses nonblocking no-follow open and a bounded descriptor read',()=>{
+ const root=privateDir('devproxy-v202-credential-read-');
+ try{
+  const bytes=crypto.randomBytes(32),file=writeCredential(root,bytes);
+  const {readServiceCredential}=require('../../utils/devproxy-v202-private-relay-adapter.cjs');
+  const open=fs.openSync,readFile=fs.readFileSync,read=fs.readSync;
+  let fd,flags,unbounded=0,max=0;
+  fs.openSync=function(name,mode,...args){
+   const result=open.call(fs,name,mode,...args);
+   if(name===file){fd=result;flags=mode;}
+   return result;
+  };
+  fs.readFileSync=function(target,...args){
+   if(target===fd)unbounded++;
+   return readFile.call(fs,target,...args);
+  };
+  fs.readSync=function(target,buffer,offset,length,...args){
+   if(target===fd)max=Math.max(max,length);
+   return read.call(fs,target,buffer,offset,length,...args);
+  };
+  try{assert.deepEqual(readServiceCredential(file),bytes);}
+  finally{fs.openSync=open;fs.readFileSync=readFile;fs.readSync=read;}
+  assert.ok((flags&fs.constants.O_NONBLOCK)!==0,'unexpected FIFO must not block');
+  assert.ok((flags&fs.constants.O_NOFOLLOW)!==0);
+  assert.equal(unbounded,0,'do not read arbitrary credential-file length');
+  assert.ok(max>0&&max<=33,'credential read bounded to expected length plus sentinel');
+ }finally{fs.rmSync(root,{recursive:true,force:true});}
+});
+test('a same-length credential modified during its descriptor read is denied',()=>{
+ const root=privateDir('devproxy-v202-credential-change-');
+ try{
+  const file=writeCredential(root,Buffer.alloc(32,1));
+  const {readServiceCredential}=require('../../utils/devproxy-v202-private-relay-adapter.cjs');
+  const open=fs.openSync,read=fs.readSync,readFile=fs.readFileSync;
+  let fd,fired=false;
+  function mutate(){
+   if(fired)return;fired=true;
+   fs.writeFileSync(file,Buffer.alloc(32,2),{flag:'r+'});
+   fs.utimesSync(file,1000000000,1000000000);
+  }
+  fs.openSync=function(target,...args){
+   const result=open.call(fs,target,...args);
+   if(target===file&&!fired)fd=result;
+   return result;
+  };
+  fs.readSync=function(target,...args){
+   const n=read.call(fs,target,...args);
+   if(target===fd&&n>0)mutate();
+   return n;
+  };
+  fs.readFileSync=function(target,...args){
+   const result=readFile.call(fs,target,...args);
+   if(target===fd)mutate();
+   return result;
+  };
+  try{assert.throws(()=>readServiceCredential(file),/SERVICE_CREDENTIAL_DENIED/);}
+  finally{fs.openSync=open;fs.readSync=read;fs.readFileSync=readFile;}
+  assert.equal(fired,true);
+ }finally{fs.rmSync(root,{recursive:true,force:true});}
+});

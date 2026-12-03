@@ -209,3 +209,118 @@ test('RED: mailbox helper never imports process/network spawn and does not use t
  assert.match(source,/O_EXCL/);
  assert.match(source,/fsyncSync/);
 });
+
+test('admission expiry survives the mailbox boundary without extending the sender lifetime',()=>{
+ const s=sandbox();
+ try{
+  const c=candidate({dir:s.dir},{});
+  let clock=NOW+500;
+  const m=createPrivateSignalMailbox({directory:s.dir,now:()=>clock});
+  assert.equal(m.enqueue(c.admitted).ok,true);
+  clock=c.packet.expiresAtMs-1;
+  assert.equal(m.list('calliope').items.length,1);
+  clock=c.packet.expiresAtMs;
+  assert.equal(m.list('calliope').items.length,0);
+  assert.equal(fs.existsSync(path.join(s.dir,c.admitted.messageId+'.msg')),true);
+ }finally{s.close();}
+});
+test('expired admission cannot gain a fresh lease merely by waiting before enqueue',()=>{
+ const s=sandbox();
+ try{
+  const c=candidate({dir:s.dir},{});
+  const m=createPrivateSignalMailbox({directory:s.dir,now:()=>c.packet.expiresAtMs});
+  assert.equal(m.enqueue(c.admitted).ok,false);
+  assert.deepEqual(fs.readdirSync(s.dir),[]);
+ }finally{s.close();}
+});
+test('clock before observed storage cannot expose a future mailbox record',()=>{
+ const s=sandbox();
+ try{
+  const c=candidate({dir:s.dir},{});
+  const m=createPrivateSignalMailbox({directory:s.dir,now:()=>NOW+500});
+  assert.equal(m.enqueue(c.admitted).ok,true);
+  const earlier=createPrivateSignalMailbox({directory:s.dir,now:()=>NOW});
+  const result=earlier.list('calliope');
+  assert.equal(result.ok,true);
+  assert.equal(result.items.length,0);
+  assert.equal(fs.existsSync(path.join(s.dir,c.admitted.messageId+'.msg')),true);
+ }finally{s.close();}
+});
+test('a fresh admission of expired retained ciphertext cannot produce a new positive enqueue receipt',()=>{
+ const s=sandbox();
+ try{
+  const c=candidate({dir:s.dir},{});
+  let clock=NOW;
+  const m=createPrivateSignalMailbox({directory:s.dir,now:()=>clock});
+  assert.equal(m.enqueue(c.admitted).ok,true);
+  clock=c.packet.expiresAtMs+1;
+  const gate=createPrivateSignalCiphertextAdmission({
+   now:()=>clock,resolveAuthenticatedSender:()=>principal(),isRecipientEnrolled:()=>true
+  });
+  const renewed=gate.admit({...c.packet,createdAtMs:clock-1,expiresAtMs:clock+9000},{});
+  assert.equal(renewed.ok,true);
+  const result=m.enqueue(renewed);
+  assert.equal(result.ok,false);
+  assert.equal(result.status,'PRIVATE_MAILBOX_EXPIRED');
+  assert.equal(m.list('calliope').items.length,0);
+ }finally{s.close();}
+});
+
+test('distinct cross-process enqueues cannot both consume the last mailbox slot',()=>{
+ const s=sandbox();try{
+  const first=candidate({dir:s.dir,maxMessages:1},{});
+  const second=candidate({dir:s.dir,maxMessages:1},{});
+  const original=fs.openSync;
+  const {spawnSync}=require('node:child_process');
+  let childResult;
+  fs.openSync=function(file,flags,...args){
+   if(file===path.join(s.dir,first.admitted.messageId+'.msg') &&
+      (flags&fs.constants.O_EXCL)!==0 && !childResult){
+    // First process has already read quota and replay inventory. Run a
+    // genuinely independent process before the first record is created.
+    const source=`const m=require(process.argv[1]);const box=m.createPrivateSignalMailbox({directory:process.argv[2],now:()=>1800000000000,maxMessages:1});process.stdout.write(JSON.stringify(box.enqueue(JSON.parse(process.argv[3]))));`;
+    const result=spawnSync(process.execPath,['-e',source,
+     require.resolve('../../utils/calliope-private-signal-mailbox.cjs'),s.dir,JSON.stringify(second.admitted)],
+     {encoding:'utf8',timeout:10000});
+    assert.equal(result.status,0,result.stderr);
+    childResult=JSON.parse(result.stdout);
+   }
+   return original.call(fs,file,flags,...args);
+  };
+  let firstResult;
+  try{firstResult=first.mailbox.enqueue(first.admitted);}finally{fs.openSync=original;}
+  assert.ok(childResult,'fixture must reach the interprocess admission boundary');
+  assert.equal(firstResult.ok,true);
+  assert.equal(childResult.ok,false,'distinct writer must not overbook the same last slot');
+  assert.deepEqual(first.mailbox.list('calliope').items.map(x=>x.messageId),[first.admitted.messageId]);
+  assert.equal(first.mailbox.ack({recipient:'calliope',messageId:first.admitted.messageId}).ok,true);
+  assert.equal(second.mailbox.enqueue(second.admitted).ok,true,'retry after release must recover');
+ }finally{s.close();}
+});
+
+test('an existing private operation lock denies competing custody without deleting the lock or record',()=>{
+ const s=sandbox();try{
+  const c=candidate({dir:s.dir},{});
+  assert.equal(c.mailbox.enqueue(c.admitted).ok,true);
+  const lock=path.join(s.dir,'.mailbox-operation.lock');
+  fs.writeFileSync(lock,'retained-owner-lock',{mode:0o600});
+  assert.equal(c.mailbox.list('calliope').status,'PRIVATE_MAILBOX_BUSY');
+  assert.equal(c.mailbox.ack({recipient:'calliope',messageId:c.admitted.messageId}).status,'PRIVATE_MAILBOX_BUSY');
+  assert.equal(fs.readFileSync(lock,'utf8'),'retained-owner-lock');
+  assert.ok(fs.existsSync(path.join(s.dir,c.admitted.messageId+'.msg')));
+  fs.unlinkSync(lock); // fixture operator explicitly removes the known lock
+  assert.equal(c.mailbox.list('calliope').items.length,1);
+  assert.equal(c.mailbox.ack({recipient:'calliope',messageId:c.admitted.messageId}).ok,true);
+ }finally{s.close();}
+});
+
+test('invalid acknowledgement does not poison subsequent mailbox custody',()=>{
+ const s=sandbox();try{
+  const c=candidate({dir:s.dir},{});
+  assert.equal(c.mailbox.ack(null).ok,false);
+  assert.equal(c.mailbox.enqueue(c.admitted).ok,true);
+  assert.equal(c.mailbox.list('calliope').items.length,1);
+  assert.equal(c.mailbox.ack({recipient:'calliope',messageId:c.admitted.messageId}).ok,true);
+  assert.equal(fs.existsSync(path.join(s.dir,'.mailbox-operation.lock')),false);
+ }finally{s.close();}
+});
