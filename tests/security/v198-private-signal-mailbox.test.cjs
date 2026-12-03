@@ -297,3 +297,30 @@ test('distinct cross-process enqueues cannot both consume the last mailbox slot'
   assert.equal(second.mailbox.enqueue(second.admitted).ok,true,'retry after release must recover');
  }finally{s.close();}
 });
+
+test('an existing private operation lock denies competing custody without deleting the lock or record',()=>{
+ const s=sandbox();try{
+  const c=candidate({dir:s.dir},{});
+  assert.equal(c.mailbox.enqueue(c.admitted).ok,true);
+  const lock=path.join(s.dir,'.mailbox-operation.lock');
+  fs.writeFileSync(lock,'retained-owner-lock',{mode:0o600});
+  assert.equal(c.mailbox.list('calliope').status,'PRIVATE_MAILBOX_BUSY');
+  assert.equal(c.mailbox.ack({recipient:'calliope',messageId:c.admitted.messageId}).status,'PRIVATE_MAILBOX_BUSY');
+  assert.equal(fs.readFileSync(lock,'utf8'),'retained-owner-lock');
+  assert.ok(fs.existsSync(path.join(s.dir,c.admitted.messageId+'.msg')));
+  fs.unlinkSync(lock); // fixture operator explicitly removes the known lock
+  assert.equal(c.mailbox.list('calliope').items.length,1);
+  assert.equal(c.mailbox.ack({recipient:'calliope',messageId:c.admitted.messageId}).ok,true);
+ }finally{s.close();}
+});
+
+test('invalid acknowledgement does not poison subsequent mailbox custody',()=>{
+ const s=sandbox();try{
+  const c=candidate({dir:s.dir},{});
+  assert.equal(c.mailbox.ack(null).ok,false);
+  assert.equal(c.mailbox.enqueue(c.admitted).ok,true);
+  assert.equal(c.mailbox.list('calliope').items.length,1);
+  assert.equal(c.mailbox.ack({recipient:'calliope',messageId:c.admitted.messageId}).ok,true);
+  assert.equal(fs.existsSync(path.join(s.dir,'.mailbox-operation.lock')),false);
+ }finally{s.close();}
+});
