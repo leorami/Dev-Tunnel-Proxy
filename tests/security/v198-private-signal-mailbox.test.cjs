@@ -265,3 +265,35 @@ test('a fresh admission of expired retained ciphertext cannot produce a new posi
   assert.equal(m.list('calliope').items.length,0);
  }finally{s.close();}
 });
+
+test('distinct cross-process enqueues cannot both consume the last mailbox slot',()=>{
+ const s=sandbox();try{
+  const first=candidate({dir:s.dir,maxMessages:1},{});
+  const second=candidate({dir:s.dir,maxMessages:1},{});
+  const original=fs.openSync;
+  const {spawnSync}=require('node:child_process');
+  let childResult;
+  fs.openSync=function(file,flags,...args){
+   if(file===path.join(s.dir,first.admitted.messageId+'.msg') &&
+      (flags&fs.constants.O_EXCL)!==0 && !childResult){
+    // First process has already read quota and replay inventory. Run a
+    // genuinely independent process before the first record is created.
+    const source=`const m=require(process.argv[1]);const box=m.createPrivateSignalMailbox({directory:process.argv[2],now:()=>1800000000000,maxMessages:1});process.stdout.write(JSON.stringify(box.enqueue(JSON.parse(process.argv[3]))));`;
+    const result=spawnSync(process.execPath,['-e',source,
+     require.resolve('../../utils/calliope-private-signal-mailbox.cjs'),s.dir,JSON.stringify(second.admitted)],
+     {encoding:'utf8',timeout:10000});
+    assert.equal(result.status,0,result.stderr);
+    childResult=JSON.parse(result.stdout);
+   }
+   return original.call(fs,file,flags,...args);
+  };
+  let firstResult;
+  try{firstResult=first.mailbox.enqueue(first.admitted);}finally{fs.openSync=original;}
+  assert.ok(childResult,'fixture must reach the interprocess admission boundary');
+  assert.equal(firstResult.ok,true);
+  assert.equal(childResult.ok,false,'distinct writer must not overbook the same last slot');
+  assert.deepEqual(first.mailbox.list('calliope').items.map(x=>x.messageId),[first.admitted.messageId]);
+  assert.equal(first.mailbox.ack({recipient:'calliope',messageId:first.admitted.messageId}).ok,true);
+  assert.equal(second.mailbox.enqueue(second.admitted).ok,true,'retry after release must recover');
+ }finally{s.close();}
+});
