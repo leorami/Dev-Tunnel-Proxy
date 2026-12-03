@@ -218,7 +218,13 @@ function destructiveOnly(log) {
   return log.filter((argv) => DESTRUCTIVE.has(argv[0]));
 }
 
-function createContext(backend, scenario) {
+function loopbackVerdict(step, probe) {
+  if (/notifications/.test(step.id)) return { ok: probe.notifications === 200, detail: 'notifications' };
+  if (/admin-check/.test(step.id)) return { ok: probe.apiLoopback === 401, detail: 'admin' };
+  return null;
+}
+
+function createContext(backend, scenario, options = {}) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'v236fx-')));
   const tag = `v236fx${process.pid}${crypto.randomBytes(3).toString('hex')}`;
   const names = { tag, proxy: `${tag}-dev-proxy`, api: `${tag}-dev-proxy-config-api`, net: `${tag}-net` };
@@ -240,12 +246,13 @@ function createContext(backend, scenario) {
     if (faults.failVerify.has(step.id)) { faults.failVerify.delete(step.id); return { ok: false, detail: 'injected verification failure' }; }
     return waitFor(() => {
       const probe = backend.probe();
-      if (/loopback/.test(step.id)) return { ok: probe.apiLoopback === 401, detail: JSON.stringify(probe) };
+      const loopback = loopbackVerdict(step, probe);
+      if (loopback) return { ok: loopback.ok, detail: loopback.detail };
       if (/public-and-api/.test(step.id)) return { ok: Boolean(probe.proxy && probe.proxy.health && probe.proxy.apiVersion), detail: JSON.stringify(probe) };
       return { ok: false, detail: `no verifier for ${step.id}` };
     });
   };
-  const executor = createOperatorExecutor({ packet, docker: runner, journalFile: path.join(layout.private, 'stage.journal'), verify, expectedPacketSha256: packet.packetSha256 });
+  const executor = createOperatorExecutor({ packet, docker: runner, journalFile: path.join(layout.private, 'stage.journal'), verify, expectedPacketSha256: packet.packetSha256, hooks: options.hooks });
   const ids = { proxy: observed.observedProxy.containerId, api: observed.observedApi.containerId };
   const snapshot = { proxy: executor.inspect(ids.proxy), api: executor.inspect(ids.api) };
   const ctx = { scenario, root, names, layout, observed, packet, executor, runner, log, faults, backend, ids, snapshot };

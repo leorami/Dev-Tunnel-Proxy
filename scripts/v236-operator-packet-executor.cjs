@@ -17,7 +17,8 @@ const { routingDecision } = require('./v225-managed-recreate.cjs');
 
 const FULL_ID = /^[a-f0-9]{64}$/;
 const ZERO_TIME = '0001-01-01T00:00:00Z';
-const MUTATING = new Set(['stop', 'rm', 'update', 'start', 'exec', 'inspect']);
+const MUTATING = new Set(['stop', 'rm', 'update', 'start', 'exec', 'inspect', 'rename', 'network']);
+const RETRYABLE_PROBE = new Set(['ECONNREFUSED', 'ETIMEDOUT', 'TIMEOUT', 'ECONNRESET']);
 
 function refused(message) {
   const error = new Error(`OPERATOR_REFUSED: ${message}`);
@@ -131,7 +132,78 @@ function neverStarted(container) {
   return container.status === 'created' && !container.running && container.startedAt === ZERO_TIME && container.finishedAt === ZERO_TIME;
 }
 
-function createOperatorExecutor({ packet, docker, journalFile, verify = null, expectedPacketSha256 } = {}) {
+const ADMIN_PROBE = 'http://127.0.0.1:3001/admin/check';
+const NOTES_PROBE = 'http://127.0.0.1:3002/devproxy/api/notifications/health';
+const PUBLIC_PROBE = 'curl -fsS http://127.0.0.1:8080/health.json >/dev/null && curl -fsS http://127.0.0.1:8080/ >/dev/null && curl -fsS http://127.0.0.1:8080/devproxy/api/ai/health >/dev/null';
+
+function approvedVerifyCommand(step) {
+  const cmd = step.command;
+  if (cmd[0] === 'curl' && cmd.includes(ADMIN_PROBE) && step.expectedStatus === 401) return true;
+  if (cmd[0] === 'curl' && cmd.includes(NOTES_PROBE) && step.expectedStatus === 200) return true;
+  if (cmd[0] === 'sh' && cmd[1] === '-ec' && cmd[2] === PUBLIC_PROBE && /public-and-api/.test(step.id)) return true;
+  if (cmd[0] === 'docker' && cmd.includes('@candidate-id')) return true;
+  return false;
+}
+
+function probeClass(result) {
+  if (!result || typeof result !== 'object') return { retry: false, klass: 'unexpected' };
+  if (Number.isInteger(result.status)) return { retry: false, klass: `http-${result.status}` };
+  const code = String(result.code || result.errorCode || '');
+  if (RETRYABLE_PROBE.has(code)) return { retry: true, klass: code };
+  return { retry: false, klass: code || 'unexpected' };
+}
+
+// Bounded monotonic polling. Connection refusal and timeout are the only
+// retryable results. An unexpected status, a drifted container, or the
+// deadline stops the probe. Callers keep admin and notifications apart by
+// passing the expected status for that one check.
+function pollReadiness({
+  probe, pin, expectedStatus, deadlineMs = 10000, intervalMs = 250, probeTimeoutMs = 1000,
+  now = () => Date.now(), sleep = () => {},
+} = {}) {
+  if (typeof probe !== 'function' || typeof pin !== 'function' || !Number.isInteger(expectedStatus)) throw refused('readiness probe is not pinned');
+  if (!(deadlineMs > 0) || !(intervalMs > 0) || !(probeTimeoutMs > 0)) throw refused('readiness bounds must be positive');
+  const started = now();
+  const deadline = started + deadlineMs;
+  const initial = pin();
+  if (!initial || !FULL_ID.test(initial.id || '') || initial.running !== true) {
+    return { ok: false, klass: 'not-running', attempts: 0, elapsedMs: 0, state: initial || null };
+  }
+  let attempts = 0;
+  while (now() <= deadline) {
+    const state = pin();
+    if (!state || state.id !== initial.id || state.running !== true || state.restartCount !== initial.restartCount || state.health !== initial.health) {
+      return { ok: false, klass: 'state-drift', attempts, elapsedMs: now() - started, state: state || null };
+    }
+    attempts += 1;
+    let result;
+    try { result = probe({ timeoutMs: probeTimeoutMs, attempt: attempts }); }
+    catch (error) { result = { code: error && error.code ? error.code : 'unexpected' }; }
+    const classified = probeClass(result);
+    if (result && result.status === expectedStatus) return { ok: true, klass: classified.klass, attempts, elapsedMs: now() - started, state };
+    if (!classified.retry) return { ok: false, klass: classified.klass, attempts, elapsedMs: now() - started, state };
+    if (now() + intervalMs > deadline) break;
+    sleep(intervalMs);
+  }
+  return { ok: false, klass: 'deadline', attempts, elapsedMs: now() - started, state: pin() };
+}
+
+function redactDiagnostic(input) {
+  const out = {};
+  if (!input || typeof input !== 'object') return { klass: 'unexpected' };
+  for (const key of ['klass', 'elapsedMs', 'running', 'status', 'restartCount', 'exitCode', 'id']) {
+    if (Object.prototype.hasOwnProperty.call(input, key)) out[key] = input[key];
+  }
+  if (typeof input.logExcerpt === 'string') {
+    out.logExcerpt = input.logExcerpt
+      .replace(/([A-Za-z0-9_]*(?:SECRET|TOKEN|PASSWORD|KEY)[A-Za-z0-9_]*)=[^\s]+/gi, '$1=<redacted>')
+      .slice(0, 500);
+  }
+  if (!out.klass) out.klass = 'inspect-only';
+  return out;
+}
+
+function createOperatorExecutor({ packet, docker, journalFile, verify = null, expectedPacketSha256, hooks = {} } = {}) {
   if (typeof docker !== 'function') throw refused('production execution is not authorized: no runner injected');
   const packetSha256 = verifyPacketDigest(packet, expectedPacketSha256);
   const pinned = packet.executionModel && packet.executionModel.executor;
@@ -221,6 +293,22 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
     if (!MUTATING.has(argv[0])) return;
     const names = new Set([identity.canonicalName, identity.retainedName].filter(Boolean));
     if (argv[0] === 'rm' && argv.some((arg) => arg === '-f' || arg === '--force')) throw refused('forced removal refused');
+    if (argv[0] === 'rename') {
+      const object = argv[1];
+      const destination = argv[2];
+      if (!FULL_ID.test(object || '')) throw refused(`${step.id}: canonical or preimage name is not an operable target`);
+      if (identity.retainedId && object !== identity.retainedId) throw refused(`${step.id}: foreign container id`);
+      const pinned = new Set([identity.canonicalName, identity.retainedName].filter(Boolean));
+      if (!pinned.has(destination)) throw refused(`${step.id}: rename destination is not the pinned name`);
+      return;
+    }
+    if (argv[0] === 'network') {
+      for (let i = 1; i < argv.length; i += 1) {
+        if (argv[i] === '--alias') { i += 1; continue; }
+        if (names.has(argv[i])) throw refused(`${step.id}: canonical or preimage name is not an operable target`);
+      }
+      return;
+    }
     for (const arg of argv.slice(1)) {
       if (names.has(arg)) throw refused(`${step.id}: canonical or preimage name is not an operable target`);
     }
@@ -273,6 +361,15 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
     }
     if (verb === 'rm') {
       if (candidate.running) throw refused(`${step.id}: candidate is still running; stop it first`);
+      let diagnostic;
+      try {
+        diagnostic = redactDiagnostic(typeof hooks.diagnose === 'function'
+          ? (hooks.diagnose(candidate) || {})
+          : { klass: 'inspect-only', running: candidate.running, status: candidate.status, id: candidate.id });
+      } catch {
+        diagnostic = { klass: 'diagnostic-failed' };
+      }
+      journal.append({ kind: 'pre-removal-diagnostic', stepId: step.id, target: candidate.id, diagnostic });
       exec(step, argv, identity);
       journal.append({ kind: 'removed', stepId: step.id, target: candidate.id, neverStarted: evidence.candidateNeverStarted });
       return { outcome: 'ran', candidateId: candidate.id };
@@ -306,25 +403,27 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
 
   function retainedStepRun(step) {
     const identity = step.retainedIdentity;
-    const retained = requireRetained(identity);
     const verb = step.command[1];
     const argv = dockerArgs(step);
+    assertNoNameTargets(step, argv, identity);
+    const retained = requireRetained(identity);
     if (verb === 'stop') {
       if (!retained.running) return { outcome: 'skipped', reason: 'retained already stopped' };
-      exec(step, argv, {});
+      exec(step, argv, identity);
       return { outcome: 'ran' };
     }
     if (verb === 'start') {
       if (retained.running) return { outcome: 'skipped', reason: 'retained already running' };
-      exec(step, argv, {});
+      exec(step, argv, identity);
       return { outcome: 'ran' };
     }
     if (verb === 'rename') {
       const target = step.command[3];
+      assertNoNameTargets(step, argv, identity);
       if (retained.name === target) return { outcome: 'skipped', reason: 'retained already has target name' };
       if (retained.name !== identity.canonicalName && retained.name !== identity.retainedName) throw refused(`${step.id}: retained has an unexpected name`);
       if (byName(target)) throw refused(`${step.id}: target name is held by another container`);
-      exec(step, argv, {});
+      exec(step, argv, identity);
       return { outcome: 'ran' };
     }
     if (verb === 'network') {
@@ -333,7 +432,7 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
       if (step.command[2] === 'disconnect') {
         if (!connected) return { outcome: 'skipped', reason: 'retained already disconnected' };
         if (retained.running) throw refused(`${step.id}: retained is still running`);
-        exec(step, argv, {});
+        exec(step, argv, identity);
         return { outcome: 'ran' };
       }
       if (step.command[2] === 'connect') {
@@ -345,7 +444,7 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
           return { outcome: 'skipped', reason: 'retained already connected with aliases' };
         }
         if (retained.running) throw refused(`${step.id}: retained is running but disconnected`);
-        exec(step, argv, {});
+        exec(step, argv, identity);
         return { outcome: 'ran' };
       }
     }
@@ -376,6 +475,20 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
   }
 
   function verifyStepRun(step) {
+    if (Number.isInteger(step.expectedStatus) && typeof hooks.probeAttempt === 'function') {
+      const result = pollReadiness({
+        expectedStatus: step.expectedStatus,
+        probe: (info) => hooks.probeAttempt(step, info),
+        pin: () => (typeof hooks.pinState === 'function' ? hooks.pinState(step) : { id: '', running: false }),
+        deadlineMs: hooks.deadlineMs,
+        intervalMs: hooks.intervalMs,
+        probeTimeoutMs: hooks.probeTimeoutMs,
+        now: hooks.now,
+        sleep: hooks.sleep,
+      });
+      if (!result.ok) throw stepFailed(step, result.klass);
+      return { outcome: 'ran', detail: result.klass };
+    }
     if (typeof verify !== 'function') throw refused(`${step.id}: no verifier injected`);
     const result = verify(step);
     if (!result || result.ok !== true) throw stepFailed(step, result && result.detail);
@@ -386,7 +499,11 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
     if (!step || typeof step.id !== 'string' || !Array.isArray(step.command)) throw refused('malformed step');
     if (step.command.includes('@candidate-id')) return candidateStepRun(step);
     if (step.conditionalFollowup) return routingStepRun(step);
-    if (step.phase === 'api-verify' || step.phase === 'proxy-verify') return verifyStepRun(step);
+    if (step.phase === 'api-verify' || step.phase === 'proxy-verify') {
+      if (!approvedVerifyCommand(step)) throw refused(`${step.id}: unapproved argv`);
+      return verifyStepRun(step);
+    }
+    if (step.command[0] !== 'docker') throw refused(`${step.id}: unapproved argv`);
     if (step.command[1] === 'create' && step.candidateIdentity) return createStepRun(step);
     if (step.retainedIdentity) return retainedStepRun(step);
     throw refused(`${step.id}: no safe execution rule`);
@@ -446,5 +563,5 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
 }
 
 module.exports = Object.freeze({
-  createOperatorExecutor, verifyPacketDigest, readCidRecord, StageJournal, refused, ZERO_TIME, neverStarted,
+  createOperatorExecutor, verifyPacketDigest, readCidRecord, StageJournal, refused, ZERO_TIME, neverStarted, pollReadiness, redactDiagnostic,
 });
