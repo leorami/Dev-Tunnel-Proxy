@@ -232,7 +232,8 @@ function createPrivateSignalMailbox({
    if(!identity.isFile()||identity.nlink!==1||(identity.mode&0o777)!==0o600||
       (typeof process.getuid==='function'&&identity.uid!==process.getuid()))return DENY;
    ownedLock=identity;
-   const result=operation();
+   let result;
+   try{result=operation();}catch{result=DENY;}
    // Never release a lock that is no longer the same private inode.
    const current=validateDirectory(directory);
    const st=fs.lstatSync(lockPath);
