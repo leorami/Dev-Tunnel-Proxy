@@ -121,7 +121,8 @@ function normalizeRow(row) {
     finishedAt: state.FinishedAt || '',
     restart: (row.HostConfig && row.HostConfig.RestartPolicy && row.HostConfig.RestartPolicy.Name) || '',
     image: (row.Config && row.Config.Image) || '',
-    mounts: (row.Mounts || []).map((mount) => ({ target: mount.Destination, source: mount.Source, rw: mount.RW !== false })),
+    // Docker does not promise a stable Mounts order between inspect calls.
+    mounts: (row.Mounts || []).map((mount) => ({ target: mount.Destination, source: mount.Source, rw: mount.RW !== false })).sort((x, y) => (x.target < y.target ? -1 : x.target > y.target ? 1 : 0)),
     networks,
   };
 }
