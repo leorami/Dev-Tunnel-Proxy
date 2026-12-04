@@ -266,12 +266,18 @@ async function proveHardenedCandidateStartup({ repoRoot } = {}) {
     must(['rm', created]);
     owned.splice(owned.indexOf(created), 1);
     report.rollbackRemoved = sh(['inspect', created], 15000).status !== 0;
+    const after = liveIds();
+    if (before.join() !== after.join()) throw new Error('live runtime identity changed');
     return report;
   } finally {
     for (const id of owned) sh(['rm', '-f', id], 20000);
-    const after = liveIds();
-    fs.rmSync(root, { recursive: true, force: true });
-    if (before.join() !== after.join()) throw new Error('live runtime identity changed');
+    const uid = typeof process.getuid === 'function' ? `${process.getuid()}:${process.getgid()}` : '1000:1000';
+    spawnSync('sudo', ['chown', '-R', uid, root], { encoding: 'utf8' });
+    try {
+      fs.rmSync(root, { recursive: true, force: true });
+    } catch {
+      spawnSync('sudo', ['rm', '-rf', '--', root], { encoding: 'utf8' });
+    }
   }
 }
 
