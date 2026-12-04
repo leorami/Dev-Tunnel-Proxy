@@ -70,6 +70,7 @@ test('the nginx lane is the real fixture files and security tests are not blocke
     'tests/security/v225-managed-recreate-nginx.test.cjs',
     'tests/security/v234-managed-workspace-nginx.test.cjs',
     'tests/security/v236-hardened-candidate-startup.test.cjs',
+    'tests/security/v236-integrated-hosted-proof.test.cjs',
     'tests/security/v236-operator-packet-nginx.test.cjs',
   ]);
   const security = discovered().filter((file) => file.startsWith('tests/security/'));
