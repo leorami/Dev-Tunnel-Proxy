@@ -166,10 +166,6 @@ async function proveHardenedCandidateStartup({ repoRoot } = {}) {
       `ADMIN_PASSWORD=${crypto.randomBytes(24).toString('hex')}`,
     ].join('\n') + '\n', { mode: 0o600 });
     fs.writeFileSync(secretFile, 'fixture-activation-secret\n', { mode: 0o600 });
-    const chown = spawnSync('sudo', ['chown', '-R', '504:20', root], { encoding: 'utf8' });
-    if (chown.status !== 0) throw new Error(`could not grant the fixture tree to 504:20: ${(chown.stderr || '').slice(-200)}`);
-    report.differences.push('Linux CI chowns the disposable tree to 504:20 because the runner uid is not the Mac owner uid');
-
     const mounts = [
       { Type: 'bind', Destination: '/app', Source: appRoot, RW: false },
       { Type: 'bind', Destination: '/app/.env', Source: envFile, RW: false },
@@ -183,6 +179,9 @@ async function proveHardenedCandidateStartup({ repoRoot } = {}) {
     const nested = assessNestedBindTargets(mounts);
     if (!nested.ok) throw new Error(`nested bind preflight ${nested.code} ${JSON.stringify(nested.issues)}`);
     report.nestedBind = nested.code;
+    const chown = spawnSync('sudo', ['chown', '-R', '504:20', root], { encoding: 'utf8' });
+    if (chown.status !== 0) throw new Error(`could not grant the fixture tree to 504:20: ${(chown.stderr || '').slice(-200)}`);
+    report.differences.push('Linux CI chowns the disposable tree to 504:20 because the runner uid is not the Mac owner uid');
     const mountArgs = mounts.flatMap((m) => ['--mount', `type=bind,source=${m.Source},target=${m.Destination}${m.RW ? '' : ',readonly'}`]);
     const createArgs = [
       'create', '--name', names.api,
