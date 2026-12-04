@@ -517,7 +517,7 @@ function normalizeObservedProxy(inspect, { canonicalName = 'dev-proxy' } = {}) {
   return { containerId: row.Id, currentProxy, productionChangeAuthorized: false, liveAttested: false };
 }
 
-function normalizeObservedApi(inspect, { canonicalName = 'dev-proxy-config-api' } = {}) {
+function normalizeObservedApi(inspect, { canonicalName = 'dev-proxy-config-api', portPolicy = 'canonical-loopback' } = {}) {
   const row = Array.isArray(inspect) ? inspect[0] : inspect;
   if (!row || (row.Name !== `/${canonicalName}` && row.Name !== canonicalName)) denied('canonical api identity refused');
   if (!/^[a-f0-9]{64}$/.test(row.Id)) denied('canonical api identity refused');
@@ -544,7 +544,20 @@ function normalizeObservedApi(inspect, { canonicalName = 'dev-proxy-config-api' 
     if (host.HostIp !== '127.0.0.1') denied('api port must bind loopback only');
     return `${host.HostIp}:${host.HostPort}:${containerPort.replace('/tcp', '')}`;
   })).sort();
-  if (!ports.includes('127.0.0.1:3001:3001') || !ports.includes('127.0.0.1:3002:3002')) denied('api loopback ports required');
+  let publishedPorts = ports;
+  if (portPolicy === 'canonical-loopback') {
+    if (!ports.includes('127.0.0.1:3001:3001') || !ports.includes('127.0.0.1:3002:3002')) denied('api loopback ports required');
+  } else if (portPolicy === 'fixture-ephemeral-loopback') {
+    const forbidden = new Set(['3001', '3002', '8080', '443']);
+    const byContainer = new Map();
+    for (const spec of ports) {
+      const [ip, host, container] = spec.split(':');
+      if (ip !== '127.0.0.1' || forbidden.has(host)) denied('fixture ephemeral port refused');
+      byContainer.set(container, spec);
+    }
+    if (!byContainer.has('3001') || !byContainer.has('3002')) denied('fixture container ports required');
+    publishedPorts = ['127.0.0.1::3001', '127.0.0.1::3002'];
+  } else denied('port policy refused');
   const { networks, networkSettings } = extractNetworkDetails(row);
   const currentApi = {
     image,
@@ -555,7 +568,9 @@ function normalizeObservedApi(inspect, { canonicalName = 'dev-proxy-config-api' 
     workingDir: row.Config && typeof row.Config.WorkingDir === 'string' ? row.Config.WorkingDir : '',
     exposedPorts: row.Config && row.Config.ExposedPorts && typeof row.Config.ExposedPorts === 'object' ? Object.keys(row.Config.ExposedPorts).sort() : [],
     labels: row.Config && row.Config.Labels && typeof row.Config.Labels === 'object' ? sortPlainObject(row.Config.Labels) : {},
-    ports,
+    ports: publishedPorts,
+    observedPorts: ports,
+    portPolicy,
     networks,
     networkMode: typeof hc.NetworkMode === 'string' ? hc.NetworkMode : '',
     networkSettings,
@@ -702,6 +717,24 @@ function buildContainerCreateArgs({ name, cidfile, spec, volumeOverrides = {}, e
   return args;
 }
 
+function closureProbeScript(rows) {
+  const files = Array.isArray(rows) && rows.length
+    ? rows.map((row) => row.path)
+    : ['utils/proxyConfigAPI.js', 'utils/reports-read.cjs', 'utils/calliope-route-report-grounding.cjs', 'utils/rc2-local-calliope-evidence.cjs'];
+  return `const fs=require("fs"),c=require("crypto");for(const f of ${JSON.stringify(files)})console.log(f,c.createHash("sha256").update(fs.readFileSync("/app/"+f)).digest("hex"));`;
+}
+
+function probeExtras(portPolicy, probe) {
+  if (portPolicy !== 'fixture-ephemeral-loopback') return { expectedStatus: probe.expectedStatus };
+  return {
+    expectedStatus: probe.expectedStatus,
+    probe: {
+      policy: 'fixture-ephemeral-loopback', via: 'published-port',
+      containerPort: probe.containerPort, path: probe.path, expectedStatus: probe.expectedStatus,
+    },
+  };
+}
+
 function executorIdentity() {
   const rel = 'scripts/v236-operator-packet-executor.cjs';
   return { path: rel, sha256: sha256(fs.readFileSync(path.join(__dirname, 'v236-operator-packet-executor.cjs'))) };
@@ -712,6 +745,7 @@ function buildPrivateOperatorPacket({
   observedApi = null,
   manifestDigest,
   sourceCommit = null,
+  sourceTree = null,
   ready,
   readySha256,
   plan,
@@ -728,6 +762,9 @@ function buildPrivateOperatorPacket({
   historicalRetainedApiIds = [],
   loadedProxyApiSha256 = null,
   apiClosureComparison = null,
+  loadedClosureRows = null,
+  portPolicy = 'canonical-loopback',
+  expectedRuntime = null,
 } = {}) {
   if (!observedProxy || !observedProxy.currentProxy || !/^[a-f0-9]{64}$/.test(observedProxy.containerId)) denied('observed proxy required');
   if (!/^[a-f0-9]{64}$/.test(manifestDigest) || !/^[a-f0-9]{64}$/.test(readySha256)) denied('digest pin required');
@@ -800,6 +837,7 @@ function buildPrivateOperatorPacket({
       role: 'candidate', kind: 'api', retainedId: observedApi.containerId, retainedName: apiPreimage,
       canonicalName: canonicalApiName, cidfile: apiCidFile, createStepId: 'api-create-candidate',
       expectedImage: apiSpec.image, expectedMounts: mountExpectations(apiSpec, { '/app': apiRuntimeRoot }), network: apiNet,
+      ...(expectedRuntime ? { expectedRuntime } : {}),
     };
     const beforeApiIp = apiSpec.networkSettings?.[apiNet]?.ipAddress || '';
     const immediateCheck = bindImmediatePreimage({
@@ -826,7 +864,7 @@ function buildPrivateOperatorPacket({
       Source: v.target === '/app' ? apiRuntimeRoot : v.source,
     }));
     const bindAssessment = assessNestedBindTargets(intendedApiMounts);
-    if (!bindAssessment.ok) denied(`api nested bind assessment failed: ${bindAssessment.code}`);
+    if (!bindAssessment.ok) denied(`api nested bind assessment failed: ${bindAssessment.code} ${JSON.stringify(bindAssessment.issues)}`);
     preflight.push(
       cmdEntry('inspect-live-api', 'preflight', ['docker', 'inspect', observedApi.containerId], {
         expectedId: observedApi.containerId,
@@ -856,15 +894,24 @@ function buildPrivateOperatorPacket({
       cmdEntry('api-create-candidate', 'api-forward', ['docker', ...apiCreateArgs], { cidfile: apiCidFile, candidateIdentity: apiIdentity }),
       candidateStep('api-inspect-before-start', 'api-forward', ['docker', 'inspect', '@candidate-id'], apiIdentity),
       candidateStep('api-start-candidate', 'api-forward', ['docker', 'start', '@candidate-id'], apiIdentity),
-      cmdEntry('api-verify-loopback-admin-check', 'api-verify', ['curl', '-sS', '-o', '/dev/null', '-w', '%{http_code}', 'http://127.0.0.1:3001/admin/check'], { expectedStatus: 401 }),
-      cmdEntry('api-verify-loopback-notifications', 'api-verify', ['curl', '-sS', '-o', '/dev/null', '-w', '%{http_code}', 'http://127.0.0.1:3002/devproxy/api/notifications/health'], { expectedStatus: 200 }),
-      candidateStep('api-verify-loaded-closure', 'api-verify', ['docker', 'exec', '-u', apiSpec.user, '@candidate-id', 'node', '-e', 'const fs=require("fs"),c=require("crypto");for(const f of ["utils/proxyConfigAPI.js","utils/reports-read.cjs","utils/calliope-route-report-grounding.cjs","utils/rc2-local-calliope-evidence.cjs"])console.log(f,c.createHash("sha256").update(fs.readFileSync("/app/"+f)).digest("hex"));'], apiIdentity),
+      cmdEntry('api-verify-loopback-admin-check', 'api-verify', ['curl', '-sS', '-o', '/dev/null', '-w', '%{http_code}', 'http://127.0.0.1:3001/admin/check'], probeExtras(portPolicy, { containerPort: 3001, path: '/admin/check', expectedStatus: 401 })),
+      cmdEntry('api-verify-loopback-notifications', 'api-verify', ['curl', '-sS', '-o', '/dev/null', '-w', '%{http_code}', 'http://127.0.0.1:3002/devproxy/api/notifications/health'], probeExtras(portPolicy, { containerPort: 3002, path: '/devproxy/api/notifications/health', expectedStatus: 200 })),
+      candidateStep('api-verify-loaded-closure', 'api-verify', ['docker', 'exec', '-u', apiSpec.user, '@candidate-id', 'node', '-e', closureProbeScript(loadedClosureRows)], apiIdentity),
       cmdEntry('api-routing-reload-proxy-if-ip-changed', 'api-verify', ['docker', 'exec', observedProxy.containerId, 'nginx', '-t'], {
         conditionalFollowup: ['docker', 'exec', observedProxy.containerId, 'nginx', '-s', 'reload'],
         condition: 'Only if replacement API IP differs from beforeApiIp (routingDecision).',
         beforeApiIp, ipSubject: 'candidate', candidateIdentity: apiIdentity,
       }),
     );
+    if (portPolicy === 'fixture-ephemeral-loopback') {
+      forward.push(cmdEntry('api-verify-proxy-route', 'api-verify', ['docker', 'exec', observedProxy.containerId, 'wget', '-qO-', '-T', '3', 'http://127.0.0.1:8080/devproxy/api/notifications/health'], {
+        expectedStatus: 200,
+        probe: {
+          policy: 'fixture-ephemeral-loopback', via: 'proxy-exec', proxyId: observedProxy.containerId,
+          paths: ['/devproxy/api/notifications/health'], expectedStatus: 200,
+        },
+      }));
+    }
     const apiAliases = (apiSpec.networkSettings?.[apiNet]?.aliases || []).flatMap((alias) => ['--alias', alias]);
     const apiRollbackSteps = [
       candidateStep('api-inverse-disable-restart', 'api-inverse', ['docker', 'update', '--restart', 'no', '@candidate-id'], apiIdentity),
@@ -873,7 +920,7 @@ function buildPrivateOperatorPacket({
       cmdEntry('api-inverse-reconnect-retained', 'api-inverse', ['docker', 'network', 'connect', ...apiAliases, apiNet, observedApi.containerId], { retainedIdentity: apiIdentity, requires: 'Observe retained ID: skip if the exact connection is already restored; refuse if it is running but disconnected' }),
       cmdEntry('api-inverse-rename-retained', 'api-inverse', ['docker', 'rename', observedApi.containerId, canonicalApiName], { retainedIdentity: apiIdentity, requires: 'Observe retained ID name; canonical name must be free; skip only if already the exact retained ID' }),
       cmdEntry('api-inverse-start-retained', 'api-inverse', ['docker', 'start', observedApi.containerId], { retainedIdentity: apiIdentity }),
-      cmdEntry('api-inverse-verify-loopback-admin-check', 'api-verify', ['curl', '-sS', '-o', '/dev/null', '-w', '%{http_code}', 'http://127.0.0.1:3001/admin/check'], { expectedStatus: 401 }),
+      cmdEntry('api-inverse-verify-loopback-admin-check', 'api-verify', ['curl', '-sS', '-o', '/dev/null', '-w', '%{http_code}', 'http://127.0.0.1:3001/admin/check'], probeExtras(portPolicy, { containerPort: 3001, path: '/admin/check', expectedStatus: 401 })),
     ];
     apiOnlyRecovery.push(
       ...apiRollbackSteps,
@@ -882,7 +929,13 @@ function buildPrivateOperatorPacket({
         condition: 'Only if the restored retained API IP differs from beforeApiIp (routingDecision).',
         beforeApiIp, ipSubject: 'retained', retainedIdentity: apiIdentity,
       }),
-      cmdEntry('api-inverse-verify-public-and-api', 'api-verify', ['sh', '-ec', 'curl -fsS http://127.0.0.1:8080/health.json >/dev/null && curl -fsS http://127.0.0.1:8080/ >/dev/null && curl -fsS http://127.0.0.1:8080/devproxy/api/ai/health >/dev/null']),
+      cmdEntry('api-inverse-verify-public-and-api', 'api-verify', ['sh', '-ec', 'curl -fsS http://127.0.0.1:8080/health.json >/dev/null && curl -fsS http://127.0.0.1:8080/ >/dev/null && curl -fsS http://127.0.0.1:8080/devproxy/api/ai/health >/dev/null'], portPolicy === 'fixture-ephemeral-loopback' ? {
+        expectedStatus: 200,
+        probe: {
+          policy: 'fixture-ephemeral-loopback', via: 'proxy-exec', proxyId: observedProxy.containerId,
+          paths: ['/health.json', '/devproxy/api/notifications/health'], expectedStatus: 200,
+        },
+      } : {}),
     );
     postExposureRollback.push(...apiRollbackSteps);
     preExposureRecovery.push(...apiRollbackSteps);
@@ -958,6 +1011,8 @@ function buildPrivateOperatorPacket({
     productionChangeAuthorized: false,
     liveAttested: false,
     sourceCommit,
+    ...(sourceTree ? { sourceTree } : {}),
+    ...(Array.isArray(loadedClosureRows) && loadedClosureRows.length ? { loadedClosureRows } : {}),
     manifestDigest,
     readySha256,
     planBindingDigest: plan.bindingDigest,

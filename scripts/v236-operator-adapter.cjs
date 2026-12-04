@@ -7,12 +7,19 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { createOperatorExecutor, refused } = require('./v236-operator-packet-executor.cjs');
+const { verifyReleaseCustody } = require('./v236-release-custody.cjs');
 
 const EXECUTOR_FILE = path.join(__dirname, 'v236-operator-packet-executor.cjs');
 
 function fileDigest(file) {
   const crypto = require('node:crypto');
   return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+}
+
+function deepFreeze(value) {
+  if (!value || typeof value !== 'object' || Object.isFrozen(value)) return value;
+  for (const child of Object.values(value)) deepFreeze(child);
+  return Object.freeze(value);
 }
 
 function packetSteps(packet) {
@@ -29,12 +36,40 @@ function createPrivateOperatorAdapter(options = {}) {
   const verifierDigest = fileDigest(__filename);
   if (options.runnerDigest !== runnerDigest) throw refused('runner digest mismatch');
   if (options.verifierDigest !== verifierDigest) throw refused('verifier digest mismatch');
-  const executor = createOperatorExecutor(options);
-  const byId = new Map(packetSteps(options.packet).map((step) => [step.id, step]));
+  const packet = deepFreeze(structuredClone(options.packet));
+  const unique = (steps, label) => {
+    const ids = (steps || []).map((step) => step && step.id);
+    if (ids.some((id) => typeof id !== 'string') || new Set(ids).size !== ids.length) throw refused(`duplicate step id in ${label}`);
+  };
+  unique(packet.preflight, 'preflight');
+  unique(packet.forward, 'forward');
+  for (const [name, steps] of Object.entries(packet.inverses || {})) unique(steps, name);
+  if (options.testedSource !== packet.sourceCommit) throw refused('source binding mismatch');
+  if (options.expectedManifestDigest !== packet.manifestDigest) throw refused('manifest binding mismatch');
+  if (options.custody) {
+    const bound = verifyReleaseCustody({
+      ...options.custody,
+      testedSource: options.testedSource,
+      expectedManifestDigest: options.expectedManifestDigest,
+      runnerFile: EXECUTOR_FILE,
+      verifierFile: __filename,
+    });
+    if (!bound.ok) throw refused(bound.reason || 'binding mismatch');
+    if (bound.sourceCommit !== packet.sourceCommit || bound.sourceTree !== packet.sourceTree) throw refused('source binding mismatch');
+    if (bound.manifestDigest !== packet.manifestDigest) throw refused('manifest binding mismatch');
+    if (bound.runnerDigest !== runnerDigest) throw refused('runner digest mismatch');
+    if (bound.verifierDigest !== verifierDigest) throw refused('verifier digest mismatch');
+  }
+  const executor = createOperatorExecutor({ ...options, packet });
+  const byId = new Map(packetSteps(packet).map((step) => [step.id, step]));
   const exact = (step) => {
     const pinned = step && byId.get(step.id);
     if (!pinned || JSON.stringify(pinned) !== JSON.stringify(step)) throw refused('step is not exact packet membership');
     return pinned;
+  };
+  const preflightPending = () => {
+    const done = new Set(executor.journal.entries().filter((row) => row.kind === 'step-done' && row.outcome === 'ran').map((row) => row.stepId));
+    return (packet.preflight || []).filter((step) => !done.has(step.id));
   };
   return Object.freeze({
     testedSource: options.testedSource,
@@ -46,13 +81,21 @@ function createPrivateOperatorAdapter(options = {}) {
     byName: executor.byName,
     resolveIdentity: executor.resolveIdentity,
     selectRecovery: executor.selectRecovery,
-    runStep(step) { return executor.runStep(exact(step)); },
+    diagnoseAndRemove: executor.diagnoseAndRemove,
+    runStep(step) {
+      const [result] = executor.runSteps([exact(step)]);
+      return result;
+    },
     runSteps(steps, opts) {
       if (!Array.isArray(steps)) throw refused('steps missing');
       return executor.runSteps(steps.map(exact), opts);
     },
-    runPreflight() { return executor.runSteps(options.packet.preflight); },
-    runForward(opts) { return executor.runSteps(options.packet.forward, opts); },
+    runPreflight() {
+      const pending = preflightPending();
+      if (!pending.length) return [];
+      return executor.runSteps(pending);
+    },
+    runForward(opts) { return executor.runSteps(packet.forward, opts); },
     recover(opts) { return executor.recover(opts); },
   });
 }

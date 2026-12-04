@@ -1,0 +1,150 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const { createContext, disposeContext } = require('../../scripts/v236-operator-packet-rehearsal.cjs');
+const { createSimBackend } = require('./fixtures/v236-sim-docker.cjs');
+const { createPrivateOperatorAdapter, fileDigest, EXECUTOR_FILE } = require('../../scripts/v236-operator-adapter.cjs');
+
+const FULL = 'a'.repeat(64);
+const OTHER = 'b'.repeat(64);
+
+function custodyApi() {
+  try {
+    return require('../../scripts/v236-release-custody.cjs');
+  } catch (error) {
+    assert.fail(`release custody is not implemented: ${error.message}`);
+  }
+}
+
+function rows(pairs) {
+  return pairs.map(([file, hash]) => ({ path: file, sha256: hash }));
+}
+
+function stdoutOf(pairs) {
+  return pairs.map(([file, hash]) => `${file} ${hash}`).join('\n') + '\n';
+}
+
+test('strict closure comparison accepts an exact set in any order and rejects every other shape', () => {
+  const { strictCompareClosure } = custodyApi();
+  const expected = rows([['a.js', FULL], ['b.js', OTHER], ['c.js', 'c'.repeat(64)]]);
+  const exact = [['a.js', FULL], ['b.js', OTHER], ['c.js', 'c'.repeat(64)]];
+  const shuffled = [['c.js', 'c'.repeat(64)], ['a.js', FULL], ['b.js', OTHER]];
+  assert.equal(strictCompareClosure(expected, stdoutOf(exact)).ok, true);
+  assert.equal(strictCompareClosure(expected, stdoutOf(shuffled)).ok, true);
+  assert.equal(strictCompareClosure(expected, stdoutOf(shuffled)).count, 3);
+  assert.equal(strictCompareClosure(expected, stdoutOf(exact.slice(0, 2))).reason, 'missing');
+  assert.equal(strictCompareClosure(expected, stdoutOf([...exact, ['d.js', FULL]])).reason, 'extra');
+  assert.equal(strictCompareClosure(expected, stdoutOf([['a.js', FULL], ['a.js', FULL], ['b.js', OTHER], ['c.js', 'c'.repeat(64)]])).reason, 'duplicate');
+  assert.equal(strictCompareClosure(expected, stdoutOf([['a.js', OTHER], ['a.js', FULL], ['b.js', OTHER], ['c.js', 'c'.repeat(64)]])).reason, 'conflict');
+  assert.equal(strictCompareClosure(expected, stdoutOf([['a.js', OTHER], ['b.js', OTHER], ['c.js', 'c'.repeat(64)]])).reason, 'mismatch');
+  assert.equal(strictCompareClosure(expected, 'a.js not-a-hash\n').reason, 'malformed');
+  assert.equal(strictCompareClosure([{ path: 'a.js', sha256: 'nope' }], stdoutOf([['a.js', FULL]])).reason, 'malformed-expected');
+  const many = Array.from({ length: 56 }, (_, i) => [`f${i}.js`, crypto.createHash('sha256').update(String(i)).digest('hex')]);
+  const compared = strictCompareClosure(rows(many), stdoutOf(many.slice().reverse()));
+  assert.equal(compared.ok, true);
+  assert.equal(compared.count, 56);
+});
+
+test('release custody binds packet source and manifest to independent checkout and stage bytes', () => {
+  const { verifyReleaseCustody } = custodyApi();
+  const root = path.resolve(__dirname, '../..');
+  const stage = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'v236-custody-'));
+  fs.chmodSync(stage, 0o700);
+  try {
+    const bound = verifyReleaseCustody({ root, stageDir: stage });
+    assert.equal(bound.ok, true);
+    assert.match(bound.sourceCommit, /^[a-f0-9]{40}$/);
+    assert.match(bound.sourceTree, /^[a-f0-9]{40}$/);
+    assert.match(bound.manifestDigest, /^[a-f0-9]{64}$/);
+    assert.equal(bound.closureRows, 48);
+    assert.equal(bound.reviewedDocs, 8);
+    assert.equal(bound.manifestDigest === bound.packetEcho, false);
+    const wrong = verifyReleaseCustody({
+      root, stageDir: stage, testedSource: 'b'.repeat(40), expectedManifestDigest: bound.manifestDigest,
+    });
+    assert.equal(wrong.ok, false);
+    assert.match(wrong.reason, /source/);
+    const wrongManifest = verifyReleaseCustody({
+      root, stageDir: stage, testedSource: bound.sourceCommit, expectedManifestDigest: OTHER,
+    });
+    assert.equal(wrongManifest.ok, false);
+    assert.match(wrongManifest.reason, /manifest/);
+  } finally {
+    fs.rmSync(stage, { recursive: true, force: true });
+  }
+});
+
+test('inspected runtime identity requires image, mounts, user, rootfs, caps and ports', () => {
+  const { matchInspectedIdentity } = custodyApi();
+  const mount = { source: '/private/app', target: '/app', type: 'bind', mode: 'ro', rw: false };
+  const expected = {
+    imageId: `sha256:${FULL}`,
+    user: '504:20',
+    readonlyRootfs: true,
+    capDrop: ['ALL'],
+    securityOpt: ['no-new-privileges:true'],
+    restart: 'no',
+    mounts: [mount],
+    publishedPorts: { '3001/tcp': { hostIp: '127.0.0.1', hostPort: 42111 } },
+  };
+  const row = {
+    imageId: expected.imageId, user: '504:20', readonlyRootfs: true,
+    capDrop: ['ALL'], securityOpt: ['no-new-privileges:true'], restart: 'no',
+    mounts: [mount],
+    publishedPorts: { '3001/tcp': { hostIp: '127.0.0.1', hostPort: 42111 } },
+  };
+  assert.equal(matchInspectedIdentity(expected, row).ok, true);
+  assert.equal(matchInspectedIdentity(expected, { ...row, mounts: [mount, { ...mount, target: '/extra' }] }).reason, 'extra-mount');
+  assert.equal(matchInspectedIdentity(expected, { ...row, imageId: `sha256:${OTHER}` }).reason, 'image-id');
+  assert.equal(matchInspectedIdentity(expected, { ...row, publishedPorts: { '3001/tcp': { hostIp: '127.0.0.1', hostPort: 3001 } } }).reason, 'canonical-port');
+  assert.equal(matchInspectedIdentity(expected, { ...row, user: '0:0' }).reason, 'user');
+});
+
+test('adapter freezes packet membership and rejects a duplicate step id', () => {
+  const ctx = createContext(createSimBackend(), 'unit');
+  try {
+    const step = ctx.packet.forward.find((item) => item.id === 'api-stop-immediate');
+    const original = step.command.slice();
+    step.command.splice(0, step.command.length, 'docker', 'rm', '-f', ctx.ids.api);
+    assert.throws(() => ctx.adapter.runStep(ctx.packet.forward.find((item) => item.id === 'api-stop-immediate')), /OPERATOR_REFUSED.*(mutable|membership|frozen)/i);
+    step.command.splice(0, step.command.length, ...original);
+    const body = { ...ctx.packet };
+    delete body.packetSha256;
+    body.forward = body.forward.concat([{ ...step, command: original }]);
+    const packetSha256 = crypto.createHash('sha256').update(`${JSON.stringify(body)}\n`).digest('hex');
+    assert.throws(() => createPrivateOperatorAdapter({
+      packet: { ...body, packetSha256 },
+      docker: () => { throw new Error('duplicate id must be refused before a runner call'); },
+      journalFile: path.join(ctx.layout.private, 'dup.journal'),
+      expectedPacketSha256: packetSha256,
+      testedSource: body.sourceCommit,
+      expectedManifestDigest: body.manifestDigest,
+      runnerDigest: fileDigest(EXECUTOR_FILE),
+      verifierDigest: fileDigest(require.resolve('../../scripts/v236-operator-adapter.cjs')),
+    }), /OPERATOR_REFUSED.*duplicate/i);
+  } finally {
+    disposeContext(ctx);
+  }
+});
+
+test('a failed operation is not replayed and a journal failure is not called recovery', () => {
+  const ctx = createContext(createSimBackend(), 'unit');
+  try {
+    ctx.forwardUntil('api-stop-immediate');
+    ctx.faults.skip.push((argv) => argv[0] === 'stop');
+    const step = ctx.packet.forward.find((item) => item.id === 'api-stop-immediate');
+    assert.throws(() => ctx.adapter.runStep(step), /STEP_FAILED/);
+    assert.throws(() => ctx.adapter.runStep(step), /cannot be rewritten as success/);
+    const journal = path.join(ctx.layout.private, 'stage.journal');
+    fs.chmodSync(journal, 0o400);
+    assert.throws(() => ctx.adapter.recover());
+    const text = fs.readFileSync(journal, 'utf8');
+    assert.equal(text.includes('recovery-done'), false);
+  } finally {
+    disposeContext(ctx);
+  }
+});

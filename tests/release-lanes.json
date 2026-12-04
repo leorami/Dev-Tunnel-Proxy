@@ -194,6 +194,7 @@
       "tests/security/v234-managed-workspace-snapshot.test.cjs",
       "tests/security/v236-operator-packet-executor.test.cjs",
       "tests/security/v236-owner-fixture-gap.test.cjs",
+      "tests/security/v236-integrated-release-integrity.test.cjs",
       "tests/security/v236-readiness-allowlist.test.cjs"
     ],
     "nginx-fixture": [
@@ -204,7 +205,8 @@
       "tests/security/v225-managed-recreate-nginx.test.cjs",
       "tests/security/v234-managed-workspace-nginx.test.cjs",
       "tests/security/v236-operator-packet-nginx.test.cjs",
-      "tests/security/v236-hardened-candidate-startup.test.cjs"
+      "tests/security/v236-hardened-candidate-startup.test.cjs",
+      "tests/security/v236-integrated-hosted-proof.test.cjs"
     ],
     "libsignal-native": [
       "tests/security/v192-libsignal-two-peers.test.mjs",

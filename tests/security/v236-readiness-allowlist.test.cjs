@@ -137,6 +137,19 @@ test('admin 401 and notifications 200 stay distinct checks, including on the ret
     },
   });
   try {
+    const lie = createOperatorExecutor({
+      packet: ctx.packet,
+      docker: ctx.runner,
+      journalFile: path.join(ctx.layout.private, 'lie.journal'),
+      expectedPacketSha256: ctx.packet.packetSha256,
+      hooks: {
+        now: time.now,
+        sleep: time.sleep,
+        probeAttempt: () => ({ status: 401 }),
+        pinState: () => pinOf(ctx.ids.api),
+      },
+    });
+    lie.runSteps(ctx.packet.preflight);
     ctx.forwardUntil('api-verify-loopback-admin-check');
     const candidateId = fs.readFileSync(path.join(ctx.layout.private, 'api.cid'), 'utf8').trim();
     assert.notEqual(candidateId, ctx.ids.api);
@@ -154,18 +167,6 @@ test('admin 401 and notifications 200 stay distinct checks, including on the ret
     assert.equal(notesResult.subjectId, candidateId);
     assert.ok(calls.includes(admin.id) && calls.includes(notes.id));
     assert.ok(pinned.every((id) => id === candidateId));
-    const lie = createOperatorExecutor({
-      packet: ctx.packet,
-      docker: ctx.runner,
-      journalFile: path.join(ctx.layout.private, 'lie.journal'),
-      expectedPacketSha256: ctx.packet.packetSha256,
-      hooks: {
-        now: time.now,
-        sleep: time.sleep,
-        probeAttempt: () => ({ status: 401 }),
-        pinState: () => pinOf(ctx.ids.api),
-      },
-    });
     assert.throws(() => lie.runStep(admin), /caller-selected identity refused/);
     attempt = 0;
     const recovery = ctx.adapter.recover();
@@ -353,27 +354,43 @@ test('public diagnostics keep only classified scalars', () => {
   assert.equal(kept.restartCount, 0);
 });
 
-test('integrated operator rejects source and manifest mismatches before any runner call', () => {
+test('integrated operator rejects a source mismatch before any runner call', () => {
   const ctx = createContext(createSimBackend(), 'unit');
   try {
     const { createPrivateOperatorAdapter, fileDigest, EXECUTOR_FILE } = require('../../scripts/v236-operator-adapter.cjs');
     const adapterFile = require.resolve('../../scripts/v236-operator-adapter.cjs');
-    const runner = () => { assert.fail('binding refusal must occur before runner call'); };
+    const runner = () => { assert.fail('source refusal must occur before runner call'); };
     const wrongSource = ctx.packet.sourceCommit === 'a'.repeat(40) ? 'b'.repeat(40) : 'a'.repeat(40);
+    assert.notEqual(wrongSource, ctx.packet.sourceCommit);
+    assert.throws(() => createPrivateOperatorAdapter({
+      packet: ctx.packet, docker: runner,
+      expectedPacketSha256: ctx.packet.packetSha256,
+      testedSource: wrongSource,
+      expectedManifestDigest: ctx.packet.manifestDigest,
+      runnerDigest: fileDigest(EXECUTOR_FILE), verifierDigest: fileDigest(adapterFile),
+      journalFile: path.join(ctx.layout.private, 'wrong-source.journal'),
+    }), /OPERATOR_REFUSED.*source/i);
+  } finally {
+    disposeContext(ctx);
+  }
+});
+
+test('integrated operator rejects a manifest mismatch before any runner call', () => {
+  const ctx = createContext(createSimBackend(), 'unit');
+  try {
+    const { createPrivateOperatorAdapter, fileDigest, EXECUTOR_FILE } = require('../../scripts/v236-operator-adapter.cjs');
+    const adapterFile = require.resolve('../../scripts/v236-operator-adapter.cjs');
+    const runner = () => { assert.fail('manifest refusal must occur before runner call'); };
     const wrongManifest = ctx.packet.manifestDigest === FULL ? OTHER : FULL;
-    const base = {
+    assert.notEqual(wrongManifest, ctx.packet.manifestDigest);
+    assert.throws(() => createPrivateOperatorAdapter({
       packet: ctx.packet, docker: runner,
       expectedPacketSha256: ctx.packet.packetSha256,
       testedSource: ctx.packet.sourceCommit,
-      expectedManifestDigest: ctx.packet.manifestDigest,
+      expectedManifestDigest: wrongManifest,
       runnerDigest: fileDigest(EXECUTOR_FILE), verifierDigest: fileDigest(adapterFile),
-    };
-    assert.throws(() => createPrivateOperatorAdapter({
-      ...base, testedSource: wrongSource, journalFile: path.join(ctx.layout.private, 'wrong-source.journal'),
-    }), /OPERATOR_REFUSED.*(?:source|binding)/i);
-    assert.throws(() => createPrivateOperatorAdapter({
-      ...base, expectedManifestDigest: wrongManifest, journalFile: path.join(ctx.layout.private, 'wrong-manifest.journal'),
-    }), /OPERATOR_REFUSED.*(?:manifest|binding)/i);
+      journalFile: path.join(ctx.layout.private, 'wrong-manifest.journal'),
+    }), /OPERATOR_REFUSED.*manifest/i);
   } finally {
     disposeContext(ctx);
   }
