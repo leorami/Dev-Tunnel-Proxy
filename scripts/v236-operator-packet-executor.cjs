@@ -606,8 +606,12 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
     if (result.error) return { code: result.error.code || 'unexpected' };
     if (result.status !== 0) {
       const stderr = result.stderr || '';
-      if (/timed out|timeout/i.test(stderr)) return { code: 'TIMEOUT' };
-      if (/Connection refused|Couldn't connect/i.test(stderr)) return { code: 'ECONNREFUSED' };
+      // Docker's published-port proxy accepts the host connection before the
+      // process listens, then resets it. That is a transport failure, not an
+      // HTTP status. Unexpected HTTP statuses still fail immediately.
+      if (/timed out|timeout/i.test(stderr) || result.status === 28) return { code: 'TIMEOUT' };
+      if (/Connection refused|Couldn't connect|Failed to connect/i.test(stderr)) return { code: 'ECONNREFUSED' };
+      if (/Connection reset|Empty reply|Recv failure/i.test(stderr)) return { code: 'ECONNRESET' };
       return { code: 'unexpected' };
     }
     const status = Number(String(result.stdout || '').trim());
