@@ -120,6 +120,10 @@ function normalizeRow(row) {
     running: state.Running === true,
     startedAt: state.StartedAt || '',
     finishedAt: state.FinishedAt || '',
+    restartCount: Number.isInteger(state.RestartCount) ? state.RestartCount : 0,
+    health: state.Health && typeof state.Health.Status === 'string' ? state.Health.Status : 'none',
+    exitCode: Number.isInteger(state.ExitCode) ? state.ExitCode : null,
+    oomKilled: state.OOMKilled === true,
     restart: (row.HostConfig && row.HostConfig.RestartPolicy && row.HostConfig.RestartPolicy.Name) || '',
     image: (row.Config && row.Config.Image) || '',
     // Docker does not promise a stable Mounts order between inspect calls.
@@ -210,6 +214,23 @@ function redactDiagnostic(input) {
       .replace(/([A-Za-z0-9_]*(?:SECRET|TOKEN|PASSWORD|KEY)[A-Za-z0-9_]*)=[^\s]+/gi, '$1=<redacted>')
       .slice(0, 500);
   }
+  if (!out.klass) out.klass = 'inspect-only';
+  return out;
+}
+
+// Public journal evidence is scalar and allowlisted. Log text, env, and secrets never qualify.
+function publicDiagnostic(input) {
+  const out = {};
+  if (!input || typeof input !== 'object') return { klass: 'unexpected' };
+  const text = { klass: 64, status: 32, id: 64 };
+  for (const [key, max] of Object.entries(text)) {
+    const value = input[key];
+    if (typeof value === 'string' && value.length > 0 && value.length <= max && !/[\r\n]/.test(value)) out[key] = value;
+  }
+  for (const key of ['elapsedMs', 'restartCount', 'exitCode']) {
+    if (Number.isFinite(input[key])) out[key] = input[key];
+  }
+  if (typeof input.running === 'boolean') out.running = input.running;
   if (!out.klass) out.klass = 'inspect-only';
   return out;
 }
@@ -337,6 +358,58 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
     return step.command.slice(1);
   };
 
+  function compareLoadedClosure(step, stdout) {
+    const expected = hooks.closureExpect;
+    if (!expected || typeof expected !== 'object' || Object.keys(expected).length < 1) throw refused(`${step.id}: closure manifest missing`);
+    const got = {};
+    for (const line of String(stdout || '').split('\n')) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      const parts = trimmed.split(/\s+/);
+      if (parts.length !== 2 || !FULL_ID.test(parts[1])) throw stepFailed(step, 'closure output is not path and hash');
+      got[parts[0]] = parts[1];
+    }
+    for (const [file, hash] of Object.entries(expected)) {
+      if (!FULL_ID.test(hash || '') || got[file] !== hash) throw stepFailed(step, `closure mismatch ${file}`);
+    }
+  }
+
+  function resolveProbeSubject(step) {
+    const created = packet.forward.find((item) => item.id === 'api-create-candidate');
+    const identity = created && created.candidateIdentity;
+    if (!identity || !FULL_ID.test(identity.retainedId || '')) throw refused(`${step.id}: api identity missing`);
+    if (step.id.startsWith('api-inverse-')) return { role: 'retained', id: identity.retainedId };
+    const record = readCidRecord(identity.cidfile);
+    if (record.state !== 'id') throw refused(`${step.id}: candidate CID is not observed`);
+    if (record.id === identity.retainedId) throw refused(`${step.id}: candidate CID is the retained original`);
+    return { role: 'candidate', id: record.id };
+  }
+
+  function pinFromInspect(id) {
+    const row = inspect(id);
+    if (!row || row.id !== id) return null;
+    return {
+      id: row.id, running: row.running, restartCount: row.restartCount, health: row.health,
+      startedAt: row.startedAt, status: row.status, exitCode: row.exitCode,
+    };
+  }
+
+  function preflightStepRun(step) {
+    const argv = dockerArgs(step);
+    const verb = argv[0];
+    if (verb !== 'inspect' && verb !== 'exec') throw refused(`${step.id}: preflight is not read-only`);
+    if (argv.some((arg) => ['rm', 'stop', 'start', 'kill', '-f', '--force'].includes(arg))) throw refused(`${step.id}: preflight mutation refused`);
+    const result = run(argv);
+    if (result.status !== 0) throw stepFailed(step, result.stderr || result.stdout);
+    if (verb === 'inspect' && step.expectedId) {
+      let rows;
+      try { rows = JSON.parse(result.stdout); } catch { throw stepFailed(step, 'inspect output is not JSON'); }
+      if (!Array.isArray(rows) || !rows[0] || rows[0].Id !== step.expectedId) throw stepFailed(step, 'preflight id mismatch');
+    }
+    if (step.expectedSha256 && result.stdout.trim() !== step.expectedSha256) throw stepFailed(step, 'loaded hash mismatch');
+    return { outcome: 'ran' };
+  }
+
   function candidateStepRun(step) {
     const identity = step.candidateIdentity;
     const verb = step.command[1];
@@ -374,9 +447,11 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
       if (candidate.running) throw refused(`${step.id}: candidate is still running; stop it first`);
       let diagnostic;
       try {
-        diagnostic = redactDiagnostic(typeof hooks.diagnose === 'function'
-          ? (hooks.diagnose(candidate) || {})
-          : { klass: 'inspect-only', running: candidate.running, status: candidate.status, id: candidate.id });
+        const raw = typeof hooks.diagnose === 'function' ? (hooks.diagnose(candidate) || {}) : {
+          klass: 'inspect-only', running: candidate.running, status: candidate.status,
+          restartCount: candidate.restartCount, exitCode: candidate.exitCode, id: candidate.id,
+        };
+        diagnostic = publicDiagnostic(raw);
       } catch {
         diagnostic = { klass: 'diagnostic-failed' };
       }
@@ -388,6 +463,7 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
     if (verb === 'exec') {
       if (!candidate.running) throw refused(`${step.id}: candidate is not running`);
       const result = exec(step, argv, identity);
+      if (step.id === 'api-verify-loaded-closure') compareLoadedClosure(step, result.stdout);
       return { outcome: 'ran', candidateId: candidate.id, stdout: result.stdout };
     }
     throw refused(`${step.id}: unsupported candidate verb`);
@@ -479,26 +555,56 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
     const afterIp = subject.networks[identity.network] ? subject.networks[identity.network].ip : '';
     const decision = routingDecision(step.beforeApiIp, afterIp);
     if (!decision.ok) throw refused(`${step.id}: API address is unverified`);
+    let reload = decision.reload === true;
+    // The frozen packet compares the restored IP with the original IP. A forward
+    // reload, or no recorded forward routing result, means the loaded upstream is
+    // not known to already be the restored address.
+    if (step.id === 'api-inverse-routing-reload-proxy-if-ip-changed') {
+      const prior = journal.entries().filter((row) => row.kind === 'step-done' && row.stepId === 'api-routing-reload-proxy-if-ip-changed');
+      if (prior.some((row) => row.reload === true) || prior.length === 0) reload = true;
+    }
     exec(step, dockerArgs(step), {});
-    if (!decision.reload) return { outcome: 'ran', reload: false, beforeIp: step.beforeApiIp, afterIp };
+    if (!reload) return { outcome: 'ran', reload: false, beforeIp: step.beforeApiIp, afterIp };
     exec(step, step.conditionalFollowup.slice(1), {});
     return { outcome: 'ran', reload: true, beforeIp: step.beforeApiIp, afterIp };
   }
 
   function verifyStepRun(step) {
-    if (Number.isInteger(step.expectedStatus) && typeof hooks.probeAttempt === 'function') {
+    if (Number.isInteger(step.expectedStatus)) {
+      if (typeof hooks.probeAttempt !== 'function') throw refused(`${step.id}: readiness probe is not pinned`);
+      const subject = resolveProbeSubject(step);
+      if (typeof hooks.pinState === 'function') {
+        const caller = hooks.pinState(step);
+        if (!caller || caller.id !== subject.id) throw refused(`${step.id}: caller-selected identity refused`);
+      }
       const result = pollReadiness({
         expectedStatus: step.expectedStatus,
         probe: (info) => hooks.probeAttempt(step, info),
-        pin: () => (typeof hooks.pinState === 'function' ? hooks.pinState(step) : { id: '', running: false }),
+        pin: () => {
+          const again = resolveProbeSubject(step);
+          if (again.id !== subject.id || again.role !== subject.role) return { id: again.id, running: true, restartCount: -1, health: 'drift', startedAt: '' };
+          return pinFromInspect(subject.id);
+        },
         deadlineMs: hooks.deadlineMs,
         intervalMs: hooks.intervalMs,
         probeTimeoutMs: hooks.probeTimeoutMs,
         now: hooks.now,
         sleep: hooks.sleep,
       });
-      if (!result.ok) throw stepFailed(step, result.klass);
-      return { outcome: 'ran', detail: result.klass };
+      if (!result.ok) {
+        const state = result.state || {};
+        try {
+          journal.append({
+            kind: 'step-diagnostic', stepId: step.id, target: state.id || subject.id,
+            diagnostic: publicDiagnostic({
+              klass: result.klass, elapsedMs: result.elapsedMs, running: state.running, status: state.status,
+              restartCount: state.restartCount, exitCode: state.exitCode, id: state.id || subject.id,
+            }),
+          });
+        } catch { /* a diagnostic write must not block the failure or the later recovery */ }
+        throw stepFailed(step, result.klass);
+      }
+      return { outcome: 'ran', detail: result.klass, subjectId: subject.id, role: subject.role };
     }
     if (typeof verify !== 'function') throw refused(`${step.id}: no verifier injected`);
     const result = verify(step);
@@ -508,6 +614,10 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
 
   function runStep(step) {
     if (!step || typeof step.id !== 'string' || !Array.isArray(step.command)) throw refused('malformed step');
+    if (journal.entries().some((row) => row.kind === 'step-failed' && row.stepId === step.id)) {
+      throw refused('journal failure cannot be rewritten as success');
+    }
+    if (step.phase === 'preflight') return preflightStepRun(step);
     if (step.command.includes('@candidate-id')) return candidateStepRun(step);
     if (step.conditionalFollowup) return routingStepRun(step);
     if (step.phase === 'api-verify' || step.phase === 'proxy-verify') {
@@ -523,6 +633,8 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
   function runSteps(steps, { beforeStep = null } = {}) {
     const results = [];
     for (const step of steps) {
+      const priorFailure = journal.entries().some((row) => row.kind === 'step-failed' && row.stepId === step.id);
+      if (priorFailure) throw refused('journal failure cannot be rewritten as success');
       if (beforeStep) beforeStep(step);
       journal.append({ kind: 'step-begin', stepId: step.id, phase: step.phase });
       let outcome;
@@ -532,7 +644,10 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
         journal.append({ kind: 'step-failed', stepId: step.id, code: error.code || 'ERROR' });
         throw error;
       }
-      journal.append({ kind: 'step-done', stepId: step.id, outcome: outcome.outcome, reason: outcome.reason || null });
+      journal.append({
+        kind: 'step-done', stepId: step.id, outcome: outcome.outcome, reason: outcome.reason || null,
+        reload: outcome.reload === true,
+      });
       results.push({ id: step.id, ...outcome });
     }
     return results;
@@ -574,5 +689,5 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
 }
 
 module.exports = Object.freeze({
-  createOperatorExecutor, verifyPacketDigest, readCidRecord, StageJournal, refused, ZERO_TIME, neverStarted, pollReadiness, redactDiagnostic,
+  createOperatorExecutor, verifyPacketDigest, readCidRecord, StageJournal, refused, ZERO_TIME, neverStarted, pollReadiness, redactDiagnostic, publicDiagnostic,
 });

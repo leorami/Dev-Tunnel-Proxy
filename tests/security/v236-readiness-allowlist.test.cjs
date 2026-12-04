@@ -2,6 +2,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { createContext, disposeContext } = require('../../scripts/v236-operator-packet-rehearsal.cjs');
 const { createSimBackend } = require('./fixtures/v236-sim-docker.cjs');
 const {
@@ -111,42 +113,69 @@ test('readiness does not mask a wrong status, a foreign id, a restart, or a dead
 });
 
 test('admin 401 and notifications 200 stay distinct checks, including on the retained inverse', () => {
-  const ctx = createContext(createSimBackend(), 'unit');
+  const calls = [];
+  const pinned = [];
+  const time = clock();
+  let attempt = 0;
+  const ctx = createContext(createSimBackend(), 'unit', {
+    hooks: {
+      now: time.now,
+      sleep: time.sleep,
+      probeAttempt: (step) => {
+        calls.push(step.id);
+        attempt += 1;
+        if (step.id.endsWith('admin-check') && attempt < 3) return { code: 'ECONNREFUSED' };
+        if (step.id.endsWith('notifications') && attempt < 5) return { code: 'ECONNREFUSED' };
+        return { status: step.expectedStatus };
+      },
+      pinState: (step) => {
+        const candidate = fs.readFileSync(path.join(ctx.layout.private, 'api.cid'), 'utf8').trim();
+        const id = step.id.startsWith('api-inverse-') ? ctx.ids.api : candidate;
+        pinned.push(id);
+        return pinOf(id);
+      },
+    },
+  });
   try {
     ctx.forwardUntil('api-verify-loopback-admin-check');
+    const candidateId = fs.readFileSync(path.join(ctx.layout.private, 'api.cid'), 'utf8').trim();
+    assert.notEqual(candidateId, ctx.ids.api);
     const admin = ctx.packet.forward.find((step) => step.id === 'api-verify-loopback-admin-check');
     const notes = ctx.packet.forward.find((step) => step.id === 'api-verify-loopback-notifications');
     assert.equal(admin.expectedStatus, 401);
     assert.equal(notes.expectedStatus, 200);
-    const calls = [];
-    const time = clock();
-    let attempt = 0;
-    const executor = createOperatorExecutor({
+    const adminResult = ctx.adapter.runStep(admin);
+    assert.equal(adminResult.outcome, 'ran');
+    assert.equal(adminResult.subjectId, candidateId);
+    assert.equal(adminResult.role, 'candidate');
+    attempt = 0;
+    const notesResult = ctx.adapter.runStep(notes);
+    assert.equal(notesResult.outcome, 'ran');
+    assert.equal(notesResult.subjectId, candidateId);
+    assert.ok(calls.includes(admin.id) && calls.includes(notes.id));
+    assert.ok(pinned.every((id) => id === candidateId));
+    const lie = createOperatorExecutor({
       packet: ctx.packet,
       docker: ctx.runner,
-      journalFile: `${ctx.layout.private}/readiness.journal`,
+      journalFile: path.join(ctx.layout.private, 'lie.journal'),
       expectedPacketSha256: ctx.packet.packetSha256,
       hooks: {
         now: time.now,
         sleep: time.sleep,
-        probeAttempt: (step) => {
-          calls.push(step.id);
-          attempt += 1;
-          if (step.id.endsWith('admin-check') && attempt < 3) return { code: 'ECONNREFUSED' };
-          if (step.id.endsWith('notifications') && attempt < 5) return { code: 'ECONNREFUSED' };
-          return { status: step.expectedStatus };
-        },
+        probeAttempt: () => ({ status: 401 }),
         pinState: () => pinOf(ctx.ids.api),
       },
     });
-    assert.equal(executor.runStep(admin).outcome, 'ran');
+    assert.throws(() => lie.runStep(admin), /caller-selected identity refused/);
     attempt = 0;
-    assert.equal(executor.runStep(notes).outcome, 'ran');
-    assert.ok(calls.includes(admin.id) && calls.includes(notes.id));
-    const inverse = ctx.packet.inverses.apiOnlyRecovery.find((step) => step.id === 'api-inverse-verify-loopback-admin-check');
-    attempt = 0;
-    assert.equal(executor.runStep(inverse).outcome, 'ran');
-    assert.equal(inverse.expectedStatus, 401);
+    const recovery = ctx.adapter.recover();
+    const inverse = recovery.results.find((row) => row.id === 'api-inverse-verify-loopback-admin-check');
+    assert.equal(inverse.outcome, 'ran');
+    assert.equal(inverse.subjectId, ctx.ids.api);
+    assert.equal(inverse.role, 'retained');
+    assert.equal(inverse.expectedStatus, undefined);
+    const inverseStep = ctx.packet.inverses.apiOnlyRecovery.find((step) => step.id === 'api-inverse-verify-loopback-admin-check');
+    assert.equal(inverseStep.expectedStatus, 401);
   } finally {
     disposeContext(ctx);
   }
@@ -230,6 +259,39 @@ test('readiness cannot accept success when identity changes during the probe', (
   });
   assert.equal(result.ok, false);
   assert.equal(result.klass, 'state-drift');
+});
+
+test('api-only inverse reloads when forward routing already reloaded a stale upstream', () => {
+  const ctx = createContext(createSimBackend(), 'unit');
+  try {
+    ctx.forwardUntil('proxy-stop-retained');
+    const forward = ctx.adapter.journal.entries().find((row) => row.kind === 'step-done' && row.stepId === 'api-routing-reload-proxy-if-ip-changed');
+    assert.equal(forward.reload, true);
+    const recovery = ctx.adapter.recover();
+    assert.equal(recovery.selected, 'apiOnlyRecovery');
+    const inverse = recovery.results.find((row) => row.id === 'api-inverse-routing-reload-proxy-if-ip-changed');
+    assert.equal(inverse.outcome, 'ran');
+    assert.equal(inverse.reload, true);
+  } finally {
+    disposeContext(ctx);
+  }
+});
+
+test('adapter rejects a caller-built step and a digest that is not the file on disk', () => {
+  const ctx = createContext(createSimBackend(), 'unit');
+  try {
+    const step = ctx.packet.forward.find((item) => item.id === 'api-stop-immediate');
+    assert.throws(() => ctx.adapter.runStep({ ...step, command: ['docker', 'rm', '-f', ctx.ids.api] }), /exact packet membership/);
+    assert.throws(() => ctx.adapter.runStep({ id: 'not-a-step', command: ['docker', 'inspect', ctx.ids.api] }), /exact packet membership/);
+    const { createPrivateOperatorAdapter } = require('../../scripts/v236-operator-adapter.cjs');
+    assert.throws(() => createPrivateOperatorAdapter({
+      packet: ctx.packet, docker: ctx.runner, journalFile: path.join(ctx.layout.private, 'bad.journal'),
+      expectedPacketSha256: ctx.packet.packetSha256, testedSource: 'a'.repeat(40),
+      runnerDigest: 'b'.repeat(64), verifierDigest: 'c'.repeat(64),
+    }), /runner digest mismatch/);
+  } finally {
+    disposeContext(ctx);
+  }
 });
 
 test('readiness bounds each individual probe by remaining monotonic time', () => {

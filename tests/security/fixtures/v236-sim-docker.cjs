@@ -40,7 +40,11 @@ function createSimDocker({ apiAlias = 'proxy-config-api' } = {}) {
   const row = (c) => ({
     Id: c.id,
     Name: `/${c.name}`,
-    State: { Status: c.status, Running: c.running, StartedAt: c.startedAt, FinishedAt: c.finishedAt },
+    State: {
+      Status: c.status, Running: c.running, StartedAt: c.startedAt, FinishedAt: c.finishedAt,
+      RestartCount: c.restartCount || 0, ExitCode: Number.isInteger(c.exitCode) ? c.exitCode : 0, OOMKilled: false,
+      Health: { Status: c.health || 'none' },
+    },
     Config: { Image: c.image, Labels: {}, Env: [], Entrypoint: [], Cmd: [], User: c.user || '' },
     HostConfig: { RestartPolicy: { Name: c.restart, MaximumRetryCount: 0 }, Privileged: false, ReadonlyRootfs: c.readonly === true, CapDrop: c.capDrop || [], SecurityOpt: c.securityOpt || [], PortBindings: c.portBindings || {}, Tmpfs: {} },
     Mounts: c.mounts.map((m) => ({ Type: 'bind', Source: m.source, Destination: m.target, RW: m.rw })),
@@ -174,7 +178,18 @@ function createSimDocker({ apiAlias = 'proxy-config-api' } = {}) {
         const cmd = args.slice(1);
         if (cmd[0] === 'nginx' && cmd[1] === '-t') return ok();
         if (cmd[0] === 'nginx' && cmd[1] === '-s' && cmd[2] === 'reload') { c.upstreamIp = resolveUpstream(c); return ok(); }
-        if (cmd[0] === 'node') return ok('utils/proxyConfigAPI.js 00\n');
+        if (cmd[0] === 'node') {
+          const root = c.mounts.find((m) => m.target === '/app');
+          const script = cmd.join(' ');
+          const digest = (rel) => crypto.createHash('sha256').update(fs.readFileSync(path.join(root.source, rel))).digest('hex');
+          if (!root) return fail('app mount missing');
+          if (script.includes('process.stdout.write')) return ok(digest('utils/proxyConfigAPI.js'));
+          if (script.includes('createHash')) {
+            const files = ['utils/proxyConfigAPI.js', 'utils/reports-read.cjs', 'utils/calliope-route-report-grounding.cjs', 'utils/rc2-local-calliope-evidence.cjs'];
+            return ok(files.map((rel) => `${rel} ${digest(rel)}`).join('\n'));
+          }
+          return ok();
+        }
         return ok();
       }
       if (verb === 'create') {
