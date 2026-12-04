@@ -137,6 +137,19 @@ test('admin 401 and notifications 200 stay distinct checks, including on the ret
     },
   });
   try {
+    const lie = createOperatorExecutor({
+      packet: ctx.packet,
+      docker: ctx.runner,
+      journalFile: path.join(ctx.layout.private, 'lie.journal'),
+      expectedPacketSha256: ctx.packet.packetSha256,
+      hooks: {
+        now: time.now,
+        sleep: time.sleep,
+        probeAttempt: () => ({ status: 401 }),
+        pinState: () => pinOf(ctx.ids.api),
+      },
+    });
+    lie.runSteps(ctx.packet.preflight);
     ctx.forwardUntil('api-verify-loopback-admin-check');
     const candidateId = fs.readFileSync(path.join(ctx.layout.private, 'api.cid'), 'utf8').trim();
     assert.notEqual(candidateId, ctx.ids.api);
@@ -154,18 +167,6 @@ test('admin 401 and notifications 200 stay distinct checks, including on the ret
     assert.equal(notesResult.subjectId, candidateId);
     assert.ok(calls.includes(admin.id) && calls.includes(notes.id));
     assert.ok(pinned.every((id) => id === candidateId));
-    const lie = createOperatorExecutor({
-      packet: ctx.packet,
-      docker: ctx.runner,
-      journalFile: path.join(ctx.layout.private, 'lie.journal'),
-      expectedPacketSha256: ctx.packet.packetSha256,
-      hooks: {
-        now: time.now,
-        sleep: time.sleep,
-        probeAttempt: () => ({ status: 401 }),
-        pinState: () => pinOf(ctx.ids.api),
-      },
-    });
     assert.throws(() => lie.runStep(admin), /caller-selected identity refused/);
     attempt = 0;
     const recovery = ctx.adapter.recover();

@@ -195,6 +195,10 @@ function buildPacket(layout, names, observed) {
     historicalRetainedApiIds: [],
     loadedProxyApiSha256: crypto.createHash('sha256').update(fs.readFileSync(path.join(layout.apiBaseline, 'utils/proxyConfigAPI.js'))).digest('hex'),
     apiClosureComparison: { replacementRequired: true },
+    loadedClosureRows: ['utils/proxyConfigAPI.js', 'utils/reports-read.cjs', 'utils/calliope-route-report-grounding.cjs', 'utils/rc2-local-calliope-evidence.cjs'].map((rel) => ({
+      path: rel,
+      sha256: crypto.createHash('sha256').update(fs.readFileSync(path.join(layout.apiCandidate, rel))).digest('hex'),
+    })),
   });
 }
 
@@ -237,10 +241,6 @@ function createContext(backend, scenario, options = {}) {
     if (ambiguous >= 0) { faults.ambiguous.splice(ambiguous, 1); return { status: 124, stdout: '', stderr: 'timeout; effect unknown' }; }
     return result;
   };
-  const closureExpect = {};
-  for (const rel of ['utils/proxyConfigAPI.js', 'utils/reports-read.cjs', 'utils/calliope-route-report-grounding.cjs', 'utils/rc2-local-calliope-evidence.cjs']) {
-    closureExpect[rel] = crypto.createHash('sha256').update(fs.readFileSync(path.join(layout.apiCandidate, rel))).digest('hex');
-  }
   const verify = (step) => {
     if (Number.isInteger(step.expectedStatus)) return { ok: false, detail: 'http status is not a permissive callback' };
     if (faults.failVerify.has(step.id)) { faults.failVerify.delete(step.id); return { ok: false, detail: 'injected verification failure' }; }
@@ -259,12 +259,13 @@ function createContext(backend, scenario, options = {}) {
   };
   const head = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: path.resolve(__dirname, '..'), encoding: 'utf8' });
   if (head.status !== 0 || !/^[a-f0-9]{40}$/.test((head.stdout || '').trim())) throw new Error('tested source pin unavailable');
-  const hooks = { closureExpect, probeAttempt, ...(options.hooks || {}) };
+  const hooks = { probeAttempt, ...(options.hooks || {}) };
   const journalFile = path.join(layout.private, 'stage.journal');
   const executor = createOperatorExecutor({ packet, docker: runner, journalFile, verify, expectedPacketSha256: packet.packetSha256, hooks });
   const adapter = createPrivateOperatorAdapter({
     packet, docker: runner, journalFile, verify, expectedPacketSha256: packet.packetSha256, hooks,
-    testedSource: head.stdout.trim(),
+    testedSource: packet.sourceCommit,
+    expectedManifestDigest: packet.manifestDigest,
     runnerDigest: fileDigest(path.join(__dirname, 'v236-operator-packet-executor.cjs')),
     verifierDigest: fileDigest(path.join(__dirname, 'v236-operator-adapter.cjs')),
   });
@@ -272,6 +273,7 @@ function createContext(backend, scenario, options = {}) {
   const snapshot = { proxy: executor.inspect(ids.proxy), api: executor.inspect(ids.api) };
   const ctx = { scenario, root, names, layout, observed, packet, executor, adapter, runner, log, faults, backend, ids, snapshot };
   ctx.forwardUntil = (stepId) => {
+    adapter.runPreflight();
     const sentinel = new Error('stop-before');
     try {
       adapter.runForward({ beforeStep: (step) => { if (step.id === stepId) throw sentinel; } });

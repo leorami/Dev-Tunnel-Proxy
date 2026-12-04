@@ -12,8 +12,10 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 const { resolveCandidateOperatorStep } = require('./v234-managed-workspace-snapshot.cjs');
 const { routingDecision } = require('./v225-managed-recreate.cjs');
+const { strictCompareClosure, matchInspectedIdentity, FORBIDDEN_HOST_PORTS } = require('./v236-release-custody.cjs');
 
 const FULL_ID = /^[a-f0-9]{64}$/;
 const ZERO_TIME = '0001-01-01T00:00:00Z';
@@ -113,6 +115,13 @@ function normalizeRow(row) {
   for (const [name, entry] of Object.entries((row.NetworkSettings && row.NetworkSettings.Networks) || {})) {
     networks[name] = { ip: entry.IPAddress || '', aliases: Array.isArray(entry.Aliases) ? entry.Aliases.slice() : [] };
   }
+  const publishedPorts = {};
+  const portSource = (row.NetworkSettings && row.NetworkSettings.Ports) || (row.HostConfig && row.HostConfig.PortBindings) || {};
+  for (const [name, hosts] of Object.entries(portSource)) {
+    const host = Array.isArray(hosts) ? hosts[0] : null;
+    if (!host) continue;
+    publishedPorts[name] = { hostIp: host.HostIp || '', hostPort: Number(host.HostPort) };
+  }
   return {
     id: row.Id,
     name: String(row.Name || '').replace(/^\//, ''),
@@ -129,8 +138,19 @@ function normalizeRow(row) {
     restart: (row.HostConfig && row.HostConfig.RestartPolicy && row.HostConfig.RestartPolicy.Name) || '',
     image: (row.Config && row.Config.Image) || '',
     imageId: /^sha256:[a-f0-9]{64}$/.test(row.Image || '') ? row.Image : null,
+    user: (row.Config && row.Config.User) || '',
+    readonlyRootfs: Boolean(row.HostConfig && row.HostConfig.ReadonlyRootfs),
+    capDrop: (row.HostConfig && Array.isArray(row.HostConfig.CapDrop)) ? row.HostConfig.CapDrop.slice() : [],
+    securityOpt: (row.HostConfig && Array.isArray(row.HostConfig.SecurityOpt)) ? row.HostConfig.SecurityOpt.slice() : [],
     // Docker does not promise a stable Mounts order between inspect calls.
-    mounts: (row.Mounts || []).map((mount) => ({ target: mount.Destination, source: mount.Source, rw: mount.RW !== false })).sort((x, y) => (x.target < y.target ? -1 : x.target > y.target ? 1 : 0)),
+    mounts: (row.Mounts || []).map((mount) => ({
+      target: mount.Destination,
+      source: mount.Source,
+      rw: mount.RW !== false,
+      type: mount.Type || 'bind',
+      mode: mount.Mode || (mount.RW === false ? 'ro' : 'rw'),
+    })).sort((x, y) => (x.target < y.target ? -1 : x.target > y.target ? 1 : 0)),
+    publishedPorts,
     networks,
   };
 }
@@ -243,6 +263,7 @@ function publicDiagnostic(input) {
 
 function createOperatorExecutor({ packet, docker, journalFile, verify = null, expectedPacketSha256, hooks = {} } = {}) {
   if (typeof docker !== 'function') throw refused('production execution is not authorized: no runner injected');
+  if (hooks.closureExpect) throw refused('closure callback override refused');
   const packetSha256 = verifyPacketDigest(packet, expectedPacketSha256);
   const pinned = packet.executionModel && packet.executionModel.executor;
   const ownBytes = crypto.createHash('sha256').update(fs.readFileSync(__filename)).digest('hex');
@@ -314,6 +335,10 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
     }
     const mismatch = specMismatch(identity, candidate);
     if (mismatch) throw refused(`candidate does not match the verified spec: ${mismatch}`);
+    if (identity.expectedRuntime) {
+      const runtime = matchInspectedIdentity(identity.expectedRuntime, candidate);
+      if (!runtime.ok) throw refused(`candidate runtime identity refused: ${runtime.reason}`);
+    }
     if (candidate.name !== identity.canonicalName) throw refused('candidate does not hold the canonical name');
     const journalConfirmed = entries.some((row) => row.kind === 'begin' && row.stepId === identity.createStepId);
     if (!journalConfirmed) throw refused('CID record has no matching journal entry');
@@ -366,19 +391,11 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
   };
 
   function compareLoadedClosure(step, stdout) {
-    const expected = hooks.closureExpect;
-    if (!expected || typeof expected !== 'object' || Object.keys(expected).length < 1) throw refused(`${step.id}: closure manifest missing`);
-    const got = {};
-    for (const line of String(stdout || '').split('\n')) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
-      const parts = trimmed.split(/\s+/);
-      if (parts.length !== 2 || !FULL_ID.test(parts[1])) throw stepFailed(step, 'closure output is not path and hash');
-      got[parts[0]] = parts[1];
-    }
-    for (const [file, hash] of Object.entries(expected)) {
-      if (!FULL_ID.test(hash || '') || got[file] !== hash) throw stepFailed(step, `closure mismatch ${file}`);
-    }
+    const expected = packet.loadedClosureRows;
+    if (!Array.isArray(expected) || expected.length < 1) throw refused(`${step.id}: closure manifest missing`);
+    const compared = strictCompareClosure(expected, stdout);
+    if (!compared.ok) throw stepFailed(step, `closure ${compared.reason}`);
+    return compared;
   }
 
   function resolveProbeSubject(step) {
@@ -474,7 +491,10 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
     if (verb === 'exec') {
       if (!candidate.running) throw refused(`${step.id}: candidate is not running`);
       const result = exec(step, argv, identity);
-      if (step.id === 'api-verify-loaded-closure') compareLoadedClosure(step, result.stdout);
+      if (step.id === 'api-verify-loaded-closure') {
+        const closureComparison = compareLoadedClosure(step, result.stdout);
+        return { outcome: 'ran', candidateId: candidate.id, stdout: result.stdout, closureComparison };
+      }
       return { outcome: 'ran', candidateId: candidate.id, stdout: result.stdout };
     }
     throw refused(`${step.id}: unsupported candidate verb`);
@@ -580,7 +600,83 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
     return { outcome: 'ran', reload: true, beforeIp: step.beforeApiIp, afterIp };
   }
 
+  function curlStatus(port, urlPath, timeoutMs) {
+    const seconds = Math.max(1, Math.ceil(timeoutMs / 1000));
+    const result = spawnSync('curl', ['-sS', '-o', '/dev/null', '-w', '%{http_code}', '--max-time', String(seconds), `http://127.0.0.1:${port}${urlPath}`], { encoding: 'utf8' });
+    if (result.error) return { code: result.error.code || 'unexpected' };
+    if (result.status !== 0) {
+      const stderr = result.stderr || '';
+      if (/timed out|timeout/i.test(stderr)) return { code: 'TIMEOUT' };
+      if (/Connection refused|Couldn't connect/i.test(stderr)) return { code: 'ECONNREFUSED' };
+      return { code: 'unexpected' };
+    }
+    const status = Number(String(result.stdout || '').trim());
+    return Number.isInteger(status) ? { status } : { code: 'unexpected' };
+  }
+
+  function publishedBinding(id, containerPort) {
+    const row = inspect(id);
+    if (!row) return null;
+    const binding = row.publishedPorts && row.publishedPorts[`${containerPort}/tcp`];
+    return binding ? { row, binding } : { row, binding: null };
+  }
+
+  function probeEphemeral(step) {
+    const probe = step.probe;
+    if (!probe || probe.policy !== 'fixture-ephemeral-loopback') throw refused(`${step.id}: ephemeral probe policy missing`);
+    const subject = resolveProbeSubject(step);
+    const expectedStatus = Number.isInteger(probe.expectedStatus) ? probe.expectedStatus : step.expectedStatus;
+    if (!Number.isInteger(expectedStatus)) throw refused(`${step.id}: ephemeral probe status missing`);
+    let port = null;
+    if (probe.via === 'published-port') {
+      const found = publishedBinding(subject.id, probe.containerPort);
+      if (!found || !found.binding || found.binding.hostIp !== '127.0.0.1') throw refused(`${step.id}: inspected loopback bind missing`);
+      if (FORBIDDEN_HOST_PORTS.has(Number(found.binding.hostPort))) throw refused(`${step.id}: canonical host port refused`);
+      port = Number(found.binding.hostPort);
+    }
+    const result = pollReadiness({
+      expectedStatus,
+      probe: ({ timeoutMs }) => {
+        if (probe.via === 'proxy-exec') {
+          const seconds = Math.max(1, Math.ceil(timeoutMs / 1000));
+          const script = (probe.paths || [probe.path]).map((item) => `wget -qO- -T ${seconds} ${JSON.stringify(`http://127.0.0.1:8080${item}`)} >/dev/null`).join(' && ');
+          const execResult = run(['exec', probe.proxyId, 'sh', '-ec', script]);
+          return execResult.status === 0 ? { status: expectedStatus } : { code: 'ECONNREFUSED' };
+        }
+        return curlStatus(port, probe.path, timeoutMs);
+      },
+      pin: () => {
+        const again = resolveProbeSubject(step);
+        if (again.id !== subject.id || again.role !== subject.role) return { id: again.id, running: true, restartCount: -1, health: 'drift', startedAt: '' };
+        return pinFromInspect(subject.id);
+      },
+      deadlineMs: hooks.deadlineMs,
+      intervalMs: hooks.intervalMs,
+      probeTimeoutMs: hooks.probeTimeoutMs,
+      now: hooks.now,
+      sleep: hooks.sleep,
+    });
+    if (!result.ok) {
+      const state = result.state || {};
+      try {
+        journal.append({
+          kind: 'step-diagnostic', stepId: step.id, target: state.id || subject.id,
+          diagnostic: publicDiagnostic({
+            klass: result.klass, elapsedMs: result.elapsedMs, running: state.running, status: state.status,
+            restartCount: state.restartCount, exitCode: state.exitCode, id: state.id || subject.id,
+          }),
+        });
+      } catch { /* diagnostic evidence must not hide the failed probe */ }
+      throw stepFailed(step, result.klass);
+    }
+    return {
+      outcome: 'ran', detail: result.klass, subjectId: subject.id, role: subject.role,
+      attempts: result.attempts, elapsedMs: result.elapsedMs, port,
+    };
+  }
+
   function verifyStepRun(step) {
+    if (step.probe && step.probe.policy === 'fixture-ephemeral-loopback') return probeEphemeral(step);
     if (Number.isInteger(step.expectedStatus)) {
       if (typeof hooks.probeAttempt !== 'function') throw refused(`${step.id}: readiness probe is not pinned`);
       const subject = resolveProbeSubject(step);
@@ -623,11 +719,20 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
     return { outcome: 'ran', detail: result.detail || null };
   }
 
+  function preflightComplete() {
+    const done = new Set(journal.entries().filter((row) => row.kind === 'step-done' && row.outcome === 'ran').map((row) => row.stepId));
+    return (packet.preflight || []).every((item) => done.has(item.id));
+  }
+
   function runStep(step) {
     if (!step || typeof step.id !== 'string' || !Array.isArray(step.command)) throw refused('malformed step');
     if (journal.entries().some((row) => row.kind === 'step-failed' && row.stepId === step.id)) {
       throw refused('journal failure cannot be rewritten as success');
     }
+    if (journal.entries().some((row) => row.kind === 'step-uncertain' && row.stepId === step.id)) {
+      throw refused('ambiguous operation cannot be replayed');
+    }
+    if (step.phase !== 'preflight' && !preflightComplete()) throw refused('preflight phase order refused');
     if (step.phase === 'preflight') return preflightStepRun(step);
     if (step.command.includes('@candidate-id')) return candidateStepRun(step);
     if (step.conditionalFollowup) return routingStepRun(step);
@@ -693,6 +798,38 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
     return 'preExposureRecovery';
   }
 
+  function diagnoseAndRemove(id) {
+    if (!FULL_ID.test(id || '')) throw refused('failure id missing');
+    const row = inspect(id);
+    if (!row || row.id !== id) throw refused('failure container is not inspectable');
+    const retainedIds = new Set();
+    for (const step of packet.forward || []) {
+      if (step.candidateIdentity && step.candidateIdentity.retainedId) retainedIds.add(step.candidateIdentity.retainedId);
+      if (step.retainedIdentity && step.retainedIdentity.retainedId) retainedIds.add(step.retainedIdentity.retainedId);
+    }
+    if (retainedIds.has(id)) throw refused('retained identity is not a failure target');
+    if (row.name === 'dev-proxy' || row.name === 'dev-proxy-config-api' || row.name === 'dev-ngrok') throw refused('canonical name is not a failure target');
+    const diagnostic = publicDiagnostic({
+      klass: 'exit', status: row.status, exitCode: row.exitCode, running: row.running,
+      restartCount: row.restartCount, id: row.id, elapsedMs: 0,
+    });
+    let journalUncertain = false;
+    try {
+      journal.append({ kind: 'pre-removal-diagnostic', stepId: 'failure-remove', target: id, diagnostic });
+    } catch {
+      journalUncertain = true;
+    }
+    const removed = run(['rm', id]);
+    if (removed.status !== 0) throw refused('failure removal did not complete');
+    if (inspect(id)) throw refused('failure removal was not confirmed absent');
+    try {
+      journal.append({ kind: 'removed', stepId: 'failure-remove', target: id, neverStarted: false });
+    } catch {
+      journalUncertain = true;
+    }
+    return { diagnostic, removed: true, journalUncertain, claimedRecovery: false };
+  }
+
   function recover({ kind = null, beforeStep = null } = {}) {
     const selected = selectRecovery();
     if (kind && kind !== selected) throw refused(`requested ${kind} but observed state requires ${selected}`);
@@ -704,7 +841,7 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
     return { selected, results };
   }
 
-  return Object.freeze({ packetSha256, journal, inspect, byName, resolveIdentity, runStep, runSteps, selectRecovery, recover });
+  return Object.freeze({ packetSha256, journal, inspect, byName, resolveIdentity, runStep, runSteps, selectRecovery, recover, diagnoseAndRemove });
 }
 
 module.exports = Object.freeze({
