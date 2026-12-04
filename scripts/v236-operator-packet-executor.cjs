@@ -632,18 +632,28 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
     const expectedStatus = Number.isInteger(probe.expectedStatus) ? probe.expectedStatus : step.expectedStatus;
     if (!Number.isInteger(expectedStatus)) throw refused(`${step.id}: ephemeral probe status missing`);
     let port = null;
+    let proxyPaths = null;
     if (probe.via === 'published-port') {
       const found = publishedBinding(subject.id, probe.containerPort);
       if (!found || !found.binding || found.binding.hostIp !== '127.0.0.1') throw refused(`${step.id}: inspected loopback bind missing`);
       if (FORBIDDEN_HOST_PORTS.has(Number(found.binding.hostPort))) throw refused(`${step.id}: canonical host port refused`);
       port = Number(found.binding.hostPort);
+    } else if (probe.via === 'proxy-exec') {
+      const proxyStep = (packet.forward || []).find((item) => item.id === 'proxy-stop-retained');
+      const retainedProxy = proxyStep && proxyStep.retainedIdentity && proxyStep.retainedIdentity.retainedId;
+      proxyPaths = Array.isArray(probe.paths) ? probe.paths : [];
+      const allowedPath = new Set(['/health.json', '/devproxy/api/notifications/health']);
+      if (!FULL_ID.test(probe.proxyId || '') || probe.proxyId !== retainedProxy) throw refused(`${step.id}: proxy identity refused`);
+      if (proxyPaths.length < 1 || proxyPaths.some((item) => !allowedPath.has(item))) throw refused(`${step.id}: proxy probe path refused`);
+    } else {
+      throw refused(`${step.id}: ephemeral probe route refused`);
     }
     const result = pollReadiness({
       expectedStatus,
       probe: ({ timeoutMs }) => {
         if (probe.via === 'proxy-exec') {
           const seconds = Math.max(1, Math.ceil(timeoutMs / 1000));
-          const script = (probe.paths || [probe.path]).map((item) => `wget -qO- -T ${seconds} ${JSON.stringify(`http://127.0.0.1:8080${item}`)} >/dev/null`).join(' && ');
+          const script = proxyPaths.map((item) => `wget -qO- -T ${seconds} ${JSON.stringify(`http://127.0.0.1:8080${item}`)} >/dev/null`).join(' && ');
           const execResult = run(['exec', probe.proxyId, 'sh', '-ec', script]);
           return execResult.status === 0 ? { status: expectedStatus } : { code: 'ECONNREFUSED' };
         }
@@ -741,7 +751,12 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
     if (step.command.includes('@candidate-id')) return candidateStepRun(step);
     if (step.conditionalFollowup) return routingStepRun(step);
     if (step.phase === 'api-verify' || step.phase === 'proxy-verify') {
-      if (!approvedVerifyCommand(step)) throw refused(`${step.id}: unapproved argv`);
+      // The ephemeral probe never runs the stored argv. It uses the inspected
+      // published port or a wget inside the retained proxy, so the canonical
+      // host-port curl string is not an approval to touch 3001/3002/8080.
+      if (!(step.probe && step.probe.policy === 'fixture-ephemeral-loopback') && !approvedVerifyCommand(step)) {
+        throw refused(`${step.id}: unapproved argv`);
+      }
       return verifyStepRun(step);
     }
     if (step.command[0] !== 'docker') throw refused(`${step.id}: unapproved argv`);
