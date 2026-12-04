@@ -42,9 +42,11 @@ function createSimDocker({ apiAlias = 'proxy-config-api' } = {}) {
     Name: `/${c.name}`,
     State: {
       Status: c.status, Running: c.running, StartedAt: c.startedAt, FinishedAt: c.finishedAt,
-      RestartCount: c.restartCount || 0, ExitCode: Number.isInteger(c.exitCode) ? c.exitCode : 0, OOMKilled: false,
+      ExitCode: Number.isInteger(c.exitCode) ? c.exitCode : 0, OOMKilled: false,
       Health: { Status: c.health || 'none' },
     },
+    RestartCount: Number.isInteger(c.restartCount) ? c.restartCount : 0,
+    Image: c.imageId || `sha256:${'ab'.repeat(32)}`,
     Config: { Image: c.image, Labels: {}, Env: [], Entrypoint: [], Cmd: [], User: c.user || '' },
     HostConfig: { RestartPolicy: { Name: c.restart, MaximumRetryCount: 0 }, Privileged: false, ReadonlyRootfs: c.readonly === true, CapDrop: c.capDrop || [], SecurityOpt: c.securityOpt || [], PortBindings: c.portBindings || {}, Tmpfs: {} },
     Mounts: c.mounts.map((m) => ({ Type: 'bind', Source: m.source, Destination: m.target, RW: m.rw })),

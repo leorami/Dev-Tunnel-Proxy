@@ -43,8 +43,21 @@ function must(args, timeout) {
 function liveIds() {
   return ['dev-proxy', 'dev-proxy-config-api', 'dev-ngrok'].map((name) => {
     const result = sh(['inspect', '-f', '{{.Id}}', name], 15000);
-    return result.status === 0 ? result.stdout.trim() : null;
-  }).filter(Boolean);
+    if (result.error) throw new Error(`live inspect of ${name} did not complete`);
+    if (result.status === 0) {
+      const id = result.stdout.trim();
+      if (!/^[a-f0-9]{64}$/.test(id)) throw new Error(`live inspect of ${name} was not a full id`);
+      return id;
+    }
+    if (/no such (object|container)/i.test(result.stderr || '')) return null;
+    throw new Error(`live inspect of ${name} failed`);
+  });
+}
+
+function confirmedAbsent(id) {
+  const gone = sh(['inspect', id], 15000);
+  if (gone.error) throw new Error('removal inspect did not complete');
+  return gone.status !== 0 && /no such (object|container)/i.test(gone.stderr || '');
 }
 
 function imageOnPlatform(ref, { pull = false } = {}) {
@@ -78,15 +91,24 @@ function httpStatus(port, urlPath, timeoutMs) {
   });
 }
 
-async function poll(port, urlPath, accept, budgetMs) {
-  const started = Date.now();
-  let last = null;
-  while (Date.now() - started < budgetMs) {
-    last = await httpStatus(port, urlPath, 800);
-    if (accept(last)) return { ...last, elapsedMs: Date.now() - started };
+const RETRYABLE_PROBE = new Set(['ECONNREFUSED', 'ETIMEDOUT', 'TIMEOUT', 'ECONNRESET']);
+
+async function poll(port, urlPath, expectedStatus, budgetMs) {
+  const now = () => require('node:perf_hooks').performance.now();
+  const started = now();
+  const deadline = started + budgetMs;
+  while (now() < deadline) {
+    const remaining = deadline - now();
+    if (remaining <= 0) break;
+    const last = await httpStatus(port, urlPath, Math.min(800, remaining));
+    const elapsedMs = now() - started;
+    if (now() > deadline) return { status: null, code: 'deadline', elapsedMs, timedOut: true };
+    if (last.status === expectedStatus) return { ...last, elapsedMs };
+    if (!RETRYABLE_PROBE.has(last.code || '')) return { ...last, elapsedMs };
+    if (now() + 200 >= deadline) break;
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
-  return { ...(last || { status: null, code: 'deadline' }), elapsedMs: Date.now() - started, timedOut: true };
+  return { status: null, code: 'deadline', elapsedMs: now() - started, timedOut: true };
 }
 
 async function proveHardenedCandidateStartup({ repoRoot } = {}) {
@@ -209,22 +231,31 @@ async function proveHardenedCandidateStartup({ repoRoot } = {}) {
     const capDrop = row.HostConfig.CapDrop || [];
     const sec = row.HostConfig.SecurityOpt || [];
     if (!capDrop.includes('ALL') || !sec.some((item) => item.includes('no-new-privileges'))) throw new Error('capability drop missing');
+    if (row.Image !== used.id) throw new Error('running image id is not the image that was pulled');
+    const observedMounts = row.Mounts || [];
+    for (const wanted of mounts) {
+      const found = observedMounts.find((item) => item.Destination === wanted.Destination);
+      if (!found || (found.RW !== false) !== wanted.RW) throw new Error(`mount ${wanted.Destination} was not the requested bind`);
+    }
+    const extra = observedMounts.find((item) => item.Destination !== '/tmp' && !mounts.some((wanted) => wanted.Destination === item.Destination));
+    if (extra) throw new Error(`unexpected mount ${extra.Destination}`);
+    if (!Number.isInteger(row.RestartCount)) throw new Error('restart count was not reported');
     report.published = { admin: Number(adminBind.HostPort), notifications: Number(notesBind.HostPort) };
     report.containerUser = row.Config.User;
     report.readonlyRootfs = true;
+    report.imageId = row.Image;
+    report.restartCount = row.RestartCount;
 
-    const admin = await poll(report.published.admin, '/admin/check', (r) => r.status === 401, 20000);
-    const notes = await poll(report.published.notifications, '/devproxy/api/notifications/health', (r) => r.status === 200, 10000);
+    const admin = await poll(report.published.admin, '/admin/check', 401, 20000);
+    const notes = await poll(report.published.notifications, '/devproxy/api/notifications/health', 200, 10000);
     report.admin = { status: admin.status, elapsedMs: admin.elapsedMs, code: admin.code };
     report.notifications = { status: notes.status, elapsedMs: notes.elapsedMs, code: notes.code };
     report.startupElapsedMs = Date.now() - startedAt;
     if (admin.status !== 401 || notes.status !== 200) {
-      const state = JSON.parse(must(['inspect', created]))[0].State;
-      const logs = sh(['logs', '--tail', '8', created], 15000);
-      const hint = String(logs.stderr || logs.stdout || '').split('\n').filter(Boolean).slice(-1)[0] || '';
-      const safe = hint.replace(/[A-Za-z0-9_]*(?:SECRET|TOKEN|PASSWORD|KEY)[A-Za-z0-9_]*=\S+/gi, '<redacted>').slice(0, 180);
+      const again = JSON.parse(must(['inspect', created]))[0];
+      const state = again.State;
       report.ready = false;
-      report.blocker = `candidate did not become ready admin=${admin.status || admin.code} notifications=${notes.status || notes.code} container=${state.Status} exit=${state.ExitCode} hint=${safe}`;
+      report.blocker = `candidate did not become ready admin=${admin.status ?? admin.code} notifications=${notes.status ?? notes.code} container=${state.Status} exit=${state.ExitCode} oom=${state.OOMKilled === true} restart=${Number.isInteger(again.RestartCount) ? again.RestartCount : 'unknown'}`;
       return report;
     }
     const hashScript = `
@@ -251,30 +282,38 @@ async function proveHardenedCandidateStartup({ repoRoot } = {}) {
     must(['start', failId]);
     const failStarted = Date.now();
     let failed = null;
+    let failedRestart = null;
     while (Date.now() - failStarted < 10000) {
-      const state = JSON.parse(must(['inspect', failId]))[0].State;
-      if (state.Running !== true && state.Status === 'exited') { failed = state; break; }
+      const inspectedFail = JSON.parse(must(['inspect', failId]))[0];
+      const state = inspectedFail.State;
+      if (state.Running !== true && state.Status === 'exited') {
+        failed = state;
+        failedRestart = Number.isInteger(inspectedFail.RestartCount) ? inspectedFail.RestartCount : null;
+        break;
+      }
       spawnSync('sleep', ['0.2']);
     }
-    if (!failed || failed.ExitCode !== 7) throw new Error('startup failure diagnostic was not observed');
+    if (!failed || failed.ExitCode !== 7 || failedRestart === null) throw new Error('startup failure diagnostic was not observed');
     report.failureDiagnostic = {
       klass: 'exit', status: failed.Status, exitCode: failed.ExitCode, running: false,
-      restartCount: failed.RestartCount, elapsedMs: Date.now() - failStarted,
+      restartCount: failedRestart, elapsedMs: Date.now() - failStarted,
     };
     must(['rm', failId]);
     owned.splice(owned.indexOf(failId), 1);
-    if (sh(['inspect', failId], 15000).status === 0) throw new Error('failed candidate was not removed');
+    if (!confirmedAbsent(failId)) throw new Error('failed candidate was not confirmed absent');
     report.failureRemoved = true;
 
-    const stopped = JSON.parse(must(['inspect', created]))[0].State;
+    const stoppedRow = JSON.parse(must(['inspect', created]))[0];
+    const stopped = stoppedRow.State;
     report.candidateBeforeRollback = {
-      status: stopped.Status, running: stopped.Running === true, restartCount: stopped.RestartCount,
+      status: stopped.Status, running: stopped.Running === true,
+      restartCount: Number.isInteger(stoppedRow.RestartCount) ? stoppedRow.RestartCount : null,
       exitCode: Number.isInteger(stopped.ExitCode) ? stopped.ExitCode : null,
     };
     must(['stop', created], 30000);
     must(['rm', created]);
     owned.splice(owned.indexOf(created), 1);
-    report.rollbackRemoved = sh(['inspect', created], 15000).status !== 0;
+    report.rollbackRemoved = confirmedAbsent(created);
     const after = liveIds();
     if (before.join() !== after.join()) throw new Error('live runtime identity changed');
     return report;

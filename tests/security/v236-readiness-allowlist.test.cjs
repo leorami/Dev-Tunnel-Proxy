@@ -7,7 +7,7 @@ const path = require('node:path');
 const { createContext, disposeContext } = require('../../scripts/v236-operator-packet-rehearsal.cjs');
 const { createSimBackend } = require('./fixtures/v236-sim-docker.cjs');
 const {
-  createOperatorExecutor, pollReadiness, redactDiagnostic,
+  createOperatorExecutor, pollReadiness, redactDiagnostic, publicDiagnostic, normalizeRow,
 } = require('../../scripts/v236-operator-packet-executor.cjs');
 
 const FULL = 'a'.repeat(64);
@@ -307,4 +307,48 @@ test('readiness bounds each individual probe by remaining monotonic time', () =>
   });
   assert.equal(result.ok, false);
   assert.deepEqual(seen, [400, 150]);
+});
+
+test('restart count comes from the inspect object and a missing count is not zero', () => {
+  const imageId = `sha256:${'ab'.repeat(32)}`;
+  const base = {
+    Id: FULL, Name: '/candidate', Image: imageId,
+    State: {
+      Status: 'running', Running: true, StartedAt: 't', FinishedAt: '0001-01-01T00:00:00Z',
+      RestartCount: 4, ExitCode: 0, OOMKilled: false, Health: { Status: 'none' },
+    },
+    Config: { Image: 'node:24' },
+    HostConfig: { RestartPolicy: { Name: 'no' } },
+    Mounts: [],
+    NetworkSettings: { Networks: {} },
+  };
+  const counted = normalizeRow({ ...base, RestartCount: 1 });
+  assert.equal(counted.restartCount, 1);
+  assert.equal(counted.imageId, imageId);
+  assert.equal(normalizeRow(base).restartCount, null);
+  const unknown = pollReadiness({
+    expectedStatus: 401, pin: () => pinOf(FULL, { restartCount: null }),
+    probe: () => { throw new Error('probe must not run without a restart count'); },
+  });
+  assert.equal(unknown.ok, false);
+  assert.equal(unknown.klass, 'restart-unknown');
+  assert.equal(unknown.attempts, 0);
+});
+
+test('public diagnostics keep only classified scalars', () => {
+  const row = publicDiagnostic({
+    klass: 'note with a secret', status: 'password=hunter2', id: 'not-an-id',
+    elapsedMs: 12, restartCount: 1.5, exitCode: 7, running: false, logExcerpt: 'ADMIN_PASSWORD=nope',
+  });
+  assert.equal(row.klass, 'inspect-only');
+  assert.equal(row.status, undefined);
+  assert.equal(row.id, undefined);
+  assert.equal(row.restartCount, undefined);
+  assert.equal(row.logExcerpt, undefined);
+  assert.equal(JSON.stringify(row).includes('hunter2'), false);
+  const kept = publicDiagnostic({ klass: 'http-500', status: 'exited', id: FULL, restartCount: 0, exitCode: 1, elapsedMs: 4, running: false });
+  assert.equal(kept.klass, 'http-500');
+  assert.equal(kept.status, 'exited');
+  assert.equal(kept.id, FULL);
+  assert.equal(kept.restartCount, 0);
 });

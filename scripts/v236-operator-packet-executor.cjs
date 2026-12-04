@@ -120,12 +120,15 @@ function normalizeRow(row) {
     running: state.Running === true,
     startedAt: state.StartedAt || '',
     finishedAt: state.FinishedAt || '',
-    restartCount: Number.isInteger(state.RestartCount) ? state.RestartCount : 0,
+    // Engine API puts RestartCount on the inspect object, not under State.
+    // A missing counter is unknown. It is not a restart count of zero.
+    restartCount: Number.isInteger(row.RestartCount) ? row.RestartCount : null,
     health: state.Health && typeof state.Health.Status === 'string' ? state.Health.Status : 'none',
     exitCode: Number.isInteger(state.ExitCode) ? state.ExitCode : null,
     oomKilled: state.OOMKilled === true,
     restart: (row.HostConfig && row.HostConfig.RestartPolicy && row.HostConfig.RestartPolicy.Name) || '',
     image: (row.Config && row.Config.Image) || '',
+    imageId: /^sha256:[a-f0-9]{64}$/.test(row.Image || '') ? row.Image : null,
     // Docker does not promise a stable Mounts order between inspect calls.
     mounts: (row.Mounts || []).map((mount) => ({ target: mount.Destination, source: mount.Source, rw: mount.RW !== false })).sort((x, y) => (x.target < y.target ? -1 : x.target > y.target ? 1 : 0)),
     networks,
@@ -173,6 +176,9 @@ function pollReadiness({
   const initial = pin();
   if (!initial || !FULL_ID.test(initial.id || '') || initial.running !== true) {
     return { ok: false, klass: 'not-running', attempts: 0, elapsedMs: 0, state: initial || null };
+  }
+  if (!Number.isInteger(initial.restartCount)) {
+    return { ok: false, klass: 'restart-unknown', attempts: 0, elapsedMs: 0, state: initial };
   }
   const sameState = state => state && state.id === initial.id && state.running === true &&
     state.restartCount === initial.restartCount && state.health === initial.health &&
@@ -222,14 +228,14 @@ function redactDiagnostic(input) {
 function publicDiagnostic(input) {
   const out = {};
   if (!input || typeof input !== 'object') return { klass: 'unexpected' };
-  const text = { klass: 64, status: 32, id: 64 };
-  for (const [key, max] of Object.entries(text)) {
-    const value = input[key];
-    if (typeof value === 'string' && value.length > 0 && value.length <= max && !/[\r\n]/.test(value)) out[key] = value;
-  }
-  for (const key of ['elapsedMs', 'restartCount', 'exitCode']) {
-    if (Number.isFinite(input[key])) out[key] = input[key];
-  }
+  const klassOk = /^(unexpected|inspect-only|diagnostic-failed|not-running|state-drift|deadline|restart-unknown|exit|http-\d{3}|ECONNREFUSED|ETIMEDOUT|TIMEOUT|ECONNRESET)$/;
+  const statusOk = /^(created|running|exited|dead|removing|paused|restarting)$/;
+  if (typeof input.klass === 'string' && klassOk.test(input.klass)) out.klass = input.klass;
+  if (typeof input.status === 'string' && statusOk.test(input.status)) out.status = input.status;
+  if (typeof input.id === 'string' && /^[a-f0-9]{64}$/.test(input.id)) out.id = input.id;
+  if (Number.isFinite(input.elapsedMs) && input.elapsedMs >= 0) out.elapsedMs = input.elapsedMs;
+  if (Number.isInteger(input.restartCount) && input.restartCount >= 0) out.restartCount = input.restartCount;
+  if (Number.isInteger(input.exitCode)) out.exitCode = input.exitCode;
   if (typeof input.running === 'boolean') out.running = input.running;
   if (!out.klass) out.klass = 'inspect-only';
   return out;
@@ -275,6 +281,7 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
 
   const specMismatch = (identity, container) => {
     if (container.image !== identity.expectedImage) return 'image';
+    if (identity.expectedImageId && container.imageId !== identity.expectedImageId) return 'image-id';
     for (const mount of identity.expectedMounts || []) {
       const found = container.mounts.find((item) => item.target === mount.target && item.source === mount.source && item.rw === !mount.readOnly);
       if (!found) return `mount ${mount.target}`;
@@ -455,7 +462,11 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
       } catch {
         diagnostic = { klass: 'diagnostic-failed' };
       }
-      journal.append({ kind: 'pre-removal-diagnostic', stepId: step.id, target: candidate.id, diagnostic });
+      try {
+        journal.append({ kind: 'pre-removal-diagnostic', stepId: step.id, target: candidate.id, diagnostic });
+      } catch {
+        // The diagnostic is evidence. A failed evidence write must not skip removal.
+      }
       exec(step, argv, identity);
       journal.append({ kind: 'removed', stepId: step.id, target: candidate.id, neverStarted: evidence.candidateNeverStarted });
       return { outcome: 'ran', candidateId: candidate.id };
@@ -641,13 +652,21 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
       try {
         outcome = runStep(step);
       } catch (error) {
-        journal.append({ kind: 'step-failed', stepId: step.id, code: error.code || 'ERROR' });
+        try {
+          journal.append({ kind: 'step-failed', stepId: step.id, code: error.code || 'ERROR' });
+        } catch {
+          throw refused(`${step.id}: operation failed and the failure record was not written`);
+        }
         throw error;
       }
-      journal.append({
-        kind: 'step-done', stepId: step.id, outcome: outcome.outcome, reason: outcome.reason || null,
-        reload: outcome.reload === true,
-      });
+      try {
+        journal.append({
+          kind: 'step-done', stepId: step.id, outcome: outcome.outcome, reason: outcome.reason || null,
+          reload: outcome.reload === true,
+        });
+      } catch {
+        throw refused(`${step.id}: operation finished and the success record was not written`);
+      }
       results.push({ id: step.id, ...outcome });
     }
     return results;
@@ -689,5 +708,5 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
 }
 
 module.exports = Object.freeze({
-  createOperatorExecutor, verifyPacketDigest, readCidRecord, StageJournal, refused, ZERO_TIME, neverStarted, pollReadiness, redactDiagnostic, publicDiagnostic,
+  createOperatorExecutor, verifyPacketDigest, readCidRecord, StageJournal, refused, ZERO_TIME, neverStarted, pollReadiness, redactDiagnostic, publicDiagnostic, normalizeRow,
 });

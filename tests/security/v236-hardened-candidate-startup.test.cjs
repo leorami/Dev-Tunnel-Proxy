@@ -43,9 +43,11 @@ test('hardened candidate startup, failure diagnostic, and rollback on hosted CI'
   assert.equal(typeof report.startupElapsedMs, 'number');
   console.log(`V236_HARDENED_STARTUP_MS ${report.startupElapsedMs}`);
   console.log(`V236_HARDENED_STARTUP ${JSON.stringify({
-    ready: report.ready, image: report.imageUsed, ownerApi: report.ownerApiImage,
-    ownerProxy: report.ownerProxyImage, differences: report.differences,
-    admin: report.admin, notifications: report.notifications,
+    ready: report.ready, closureFiles: report.closureFiles, reviewedDocs: report.reviewedDocs,
+    loadedClosureMatch: report.loadedClosureMatch, image: report.imageUsed, imageId: report.imageId,
+    restartCount: report.restartCount, user: report.containerUser, readonlyRootfs: report.readonlyRootfs,
+    published: report.published, ownerApi: report.ownerApiImage, ownerProxy: report.ownerProxyImage,
+    differences: report.differences, admin: report.admin, notifications: report.notifications,
     failure: report.failureDiagnostic, rollbackRemoved: report.rollbackRemoved,
   })}`);
 });
