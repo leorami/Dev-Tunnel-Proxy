@@ -864,7 +864,7 @@ function buildPrivateOperatorPacket({
       Source: v.target === '/app' ? apiRuntimeRoot : v.source,
     }));
     const bindAssessment = assessNestedBindTargets(intendedApiMounts);
-    if (!bindAssessment.ok) denied(`api nested bind assessment failed: ${bindAssessment.code}`);
+    if (!bindAssessment.ok) denied(`api nested bind assessment failed: ${bindAssessment.code} ${JSON.stringify(bindAssessment.issues)}`);
     preflight.push(
       cmdEntry('inspect-live-api', 'preflight', ['docker', 'inspect', observedApi.containerId], {
         expectedId: observedApi.containerId,

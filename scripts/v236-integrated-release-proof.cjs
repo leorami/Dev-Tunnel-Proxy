@@ -165,9 +165,17 @@ async function proveIntegratedRelease({ repoRoot } = {}) {
       mkdir(path.join(managed, 'generations', gen, 'status'), 0o755);
       mkdir(path.join(managed, 'generations', gen, 'dashboard'), 0o755);
     }
-    const chown = spawnSync('sudo', ['chown', '-R', '504:20', appBaseline, appCandidate, path.join(root, 'artifacts'), path.join(root, 'apps'), path.join(root, 'overrides'), path.join(root, 'sites'), path.join(root, 'ipc')], { encoding: 'utf8' });
+    const fixtureTrees = [appBaseline, appCandidate, path.join(root, 'artifacts'), path.join(root, 'apps'), path.join(root, 'overrides'), path.join(root, 'sites'), path.join(root, 'ipc'), statusDir, dashDir];
+    const chown = spawnSync('sudo', ['chown', '-R', '504:20', ...fixtureTrees], { encoding: 'utf8' });
     if (chown.status !== 0) throw new Error(`chown failed: ${(chown.stderr || '').slice(-200)}`);
-    spawnSync('sudo', ['chmod', '1770', path.join(root, 'ipc')], { encoding: 'utf8' });
+    // The nested-bind preflight runs as the CI user. 0700 owned by 504 hides the
+    // targets from that user. a+rX keeps them traversable without making the
+    // private journal readable. The material is synthetic.
+    const readable = spawnSync('sudo', ['chmod', '-R', 'a+rX', ...fixtureTrees], { encoding: 'utf8' });
+    if (readable.status !== 0) throw new Error(`chmod failed: ${(readable.stderr || '').slice(-200)}`);
+    const ipcMode = spawnSync('sudo', ['chmod', '1770', path.join(root, 'ipc')], { encoding: 'utf8' });
+    if (ipcMode.status !== 0) throw new Error(`spool mode failed: ${(ipcMode.stderr || '').slice(-200)}`);
+    report.differences.push('Linux CI chowns the disposable tree to 504:20 and then adds a+rX so the nested-bind preflight can see it; the files are synthetic');
 
     const owner = imageOnPlatform(`node@${OWNER_API_IMAGE}`);
     const nodeImage = imageOnPlatform(CLOSEST_NODE_IMAGE, { pull: true });
