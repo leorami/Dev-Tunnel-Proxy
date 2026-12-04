@@ -181,7 +181,10 @@ async function proveHardenedCandidateStartup({ repoRoot } = {}) {
     report.nestedBind = nested.code;
     const chown = spawnSync('sudo', ['chown', '-R', '504:20', root], { encoding: 'utf8' });
     if (chown.status !== 0) throw new Error(`could not grant the fixture tree to 504:20: ${(chown.stderr || '').slice(-200)}`);
+    const envMode = spawnSync('sudo', ['chmod', '644', envFile], { encoding: 'utf8' });
+    if (envMode.status !== 0) throw new Error(`could not make the synthetic env readable: ${(envMode.stderr || '').slice(-200)}`);
     report.differences.push('Linux CI chowns the disposable tree to 504:20 because the runner uid is not the Mac owner uid');
+    report.differences.push('the synthetic env file is mode 0644 so the docker client can read it; it is not an owner secret');
     const mountArgs = mounts.flatMap((m) => ['--mount', `type=bind,source=${m.Source},target=${m.Destination}${m.RW ? '' : ',readonly'}`]);
     const createArgs = [
       'create', '--name', names.api,
