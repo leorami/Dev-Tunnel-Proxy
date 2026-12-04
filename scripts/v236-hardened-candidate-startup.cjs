@@ -96,6 +96,7 @@ async function proveHardenedCandidateStartup({ repoRoot } = {}) {
     throw error;
   }
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'v236start-')));
+  const envDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'v236env-')));
   const tag = `v236proof${process.pid}${crypto.randomBytes(3).toString('hex')}`;
   const names = { api: `${tag}-api`, fail: `${tag}-fail` };
   const owned = [];
@@ -154,7 +155,7 @@ async function proveHardenedCandidateStartup({ repoRoot } = {}) {
     mkdir(path.join(writable.artifacts, 'reports'), 0o770);
     mkdir(path.join(writable.ipc, 'spool'), 0o770);
     fs.writeFileSync(path.join(writable.artifacts, 'rc2-activation.secret'), 'mountpoint\n', { mode: 0o600 });
-    const envFile = path.join(root, 'api.env');
+    const envFile = path.join(envDir, 'api.env');
     const secretFile = path.join(root, 'activation.secret');
     fs.writeFileSync(envFile, [
       'NODE_ENV=production',
@@ -164,7 +165,7 @@ async function proveHardenedCandidateStartup({ repoRoot } = {}) {
       'DEVPROXY_ACTIVATION_SECRET_FILE=/app/.artifacts/rc2-activation.secret',
       'DEVPROXY_TRUSTED_ORIGINS=https://fixture.invalid',
       `ADMIN_PASSWORD=${crypto.randomBytes(24).toString('hex')}`,
-    ].join('\n') + '\n', { mode: 0o600 });
+    ].join('\n') + '\n', { mode: 0o644 });
     fs.writeFileSync(secretFile, 'fixture-activation-secret\n', { mode: 0o600 });
     const mounts = [
       { Type: 'bind', Destination: '/app', Source: appRoot, RW: false },
@@ -181,8 +182,6 @@ async function proveHardenedCandidateStartup({ repoRoot } = {}) {
     report.nestedBind = nested.code;
     const chown = spawnSync('sudo', ['chown', '-R', '504:20', root], { encoding: 'utf8' });
     if (chown.status !== 0) throw new Error(`could not grant the fixture tree to 504:20: ${(chown.stderr || '').slice(-200)}`);
-    const envMode = spawnSync('sudo', ['chmod', '644', envFile], { encoding: 'utf8' });
-    if (envMode.status !== 0) throw new Error(`could not make the synthetic env readable: ${(envMode.stderr || '').slice(-200)}`);
     report.differences.push('Linux CI chowns the disposable tree to 504:20 because the runner uid is not the Mac owner uid');
     report.differences.push('the synthetic env file is mode 0644 so the docker client can read it; it is not an owner secret');
     const mountArgs = mounts.flatMap((m) => ['--mount', `type=bind,source=${m.Source},target=${m.Destination}${m.RW ? '' : ',readonly'}`]);
@@ -283,6 +282,7 @@ async function proveHardenedCandidateStartup({ repoRoot } = {}) {
     } catch {
       spawnSync('sudo', ['rm', '-rf', '--', root], { encoding: 'utf8' });
     }
+    fs.rmSync(envDir, { recursive: true, force: true });
   }
 }
 
