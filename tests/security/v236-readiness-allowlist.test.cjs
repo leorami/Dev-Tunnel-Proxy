@@ -2,10 +2,12 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { createContext, disposeContext } = require('../../scripts/v236-operator-packet-rehearsal.cjs');
 const { createSimBackend } = require('./fixtures/v236-sim-docker.cjs');
 const {
-  createOperatorExecutor, pollReadiness, redactDiagnostic,
+  createOperatorExecutor, pollReadiness, redactDiagnostic, publicDiagnostic, normalizeRow,
 } = require('../../scripts/v236-operator-packet-executor.cjs');
 
 const FULL = 'a'.repeat(64);
@@ -111,42 +113,69 @@ test('readiness does not mask a wrong status, a foreign id, a restart, or a dead
 });
 
 test('admin 401 and notifications 200 stay distinct checks, including on the retained inverse', () => {
-  const ctx = createContext(createSimBackend(), 'unit');
+  const calls = [];
+  const pinned = [];
+  const time = clock();
+  let attempt = 0;
+  const ctx = createContext(createSimBackend(), 'unit', {
+    hooks: {
+      now: time.now,
+      sleep: time.sleep,
+      probeAttempt: (step) => {
+        calls.push(step.id);
+        attempt += 1;
+        if (step.id.endsWith('admin-check') && attempt < 3) return { code: 'ECONNREFUSED' };
+        if (step.id.endsWith('notifications') && attempt < 5) return { code: 'ECONNREFUSED' };
+        return { status: step.expectedStatus };
+      },
+      pinState: (step) => {
+        const candidate = fs.readFileSync(path.join(ctx.layout.private, 'api.cid'), 'utf8').trim();
+        const id = step.id.startsWith('api-inverse-') ? ctx.ids.api : candidate;
+        pinned.push(id);
+        return pinOf(id);
+      },
+    },
+  });
   try {
     ctx.forwardUntil('api-verify-loopback-admin-check');
+    const candidateId = fs.readFileSync(path.join(ctx.layout.private, 'api.cid'), 'utf8').trim();
+    assert.notEqual(candidateId, ctx.ids.api);
     const admin = ctx.packet.forward.find((step) => step.id === 'api-verify-loopback-admin-check');
     const notes = ctx.packet.forward.find((step) => step.id === 'api-verify-loopback-notifications');
     assert.equal(admin.expectedStatus, 401);
     assert.equal(notes.expectedStatus, 200);
-    const calls = [];
-    const time = clock();
-    let attempt = 0;
-    const executor = createOperatorExecutor({
+    const adminResult = ctx.adapter.runStep(admin);
+    assert.equal(adminResult.outcome, 'ran');
+    assert.equal(adminResult.subjectId, candidateId);
+    assert.equal(adminResult.role, 'candidate');
+    attempt = 0;
+    const notesResult = ctx.adapter.runStep(notes);
+    assert.equal(notesResult.outcome, 'ran');
+    assert.equal(notesResult.subjectId, candidateId);
+    assert.ok(calls.includes(admin.id) && calls.includes(notes.id));
+    assert.ok(pinned.every((id) => id === candidateId));
+    const lie = createOperatorExecutor({
       packet: ctx.packet,
       docker: ctx.runner,
-      journalFile: `${ctx.layout.private}/readiness.journal`,
+      journalFile: path.join(ctx.layout.private, 'lie.journal'),
       expectedPacketSha256: ctx.packet.packetSha256,
       hooks: {
         now: time.now,
         sleep: time.sleep,
-        probeAttempt: (step) => {
-          calls.push(step.id);
-          attempt += 1;
-          if (step.id.endsWith('admin-check') && attempt < 3) return { code: 'ECONNREFUSED' };
-          if (step.id.endsWith('notifications') && attempt < 5) return { code: 'ECONNREFUSED' };
-          return { status: step.expectedStatus };
-        },
+        probeAttempt: () => ({ status: 401 }),
         pinState: () => pinOf(ctx.ids.api),
       },
     });
-    assert.equal(executor.runStep(admin).outcome, 'ran');
+    assert.throws(() => lie.runStep(admin), /caller-selected identity refused/);
     attempt = 0;
-    assert.equal(executor.runStep(notes).outcome, 'ran');
-    assert.ok(calls.includes(admin.id) && calls.includes(notes.id));
-    const inverse = ctx.packet.inverses.apiOnlyRecovery.find((step) => step.id === 'api-inverse-verify-loopback-admin-check');
-    attempt = 0;
-    assert.equal(executor.runStep(inverse).outcome, 'ran');
-    assert.equal(inverse.expectedStatus, 401);
+    const recovery = ctx.adapter.recover();
+    const inverse = recovery.results.find((row) => row.id === 'api-inverse-verify-loopback-admin-check');
+    assert.equal(inverse.outcome, 'ran');
+    assert.equal(inverse.subjectId, ctx.ids.api);
+    assert.equal(inverse.role, 'retained');
+    assert.equal(inverse.expectedStatus, undefined);
+    const inverseStep = ctx.packet.inverses.apiOnlyRecovery.find((step) => step.id === 'api-inverse-verify-loopback-admin-check');
+    assert.equal(inverseStep.expectedStatus, 401);
   } finally {
     disposeContext(ctx);
   }
@@ -232,6 +261,39 @@ test('readiness cannot accept success when identity changes during the probe', (
   assert.equal(result.klass, 'state-drift');
 });
 
+test('api-only inverse reloads when forward routing already reloaded a stale upstream', () => {
+  const ctx = createContext(createSimBackend(), 'unit');
+  try {
+    ctx.forwardUntil('proxy-stop-retained');
+    const forward = ctx.adapter.journal.entries().find((row) => row.kind === 'step-done' && row.stepId === 'api-routing-reload-proxy-if-ip-changed');
+    assert.equal(forward.reload, true);
+    const recovery = ctx.adapter.recover();
+    assert.equal(recovery.selected, 'apiOnlyRecovery');
+    const inverse = recovery.results.find((row) => row.id === 'api-inverse-routing-reload-proxy-if-ip-changed');
+    assert.equal(inverse.outcome, 'ran');
+    assert.equal(inverse.reload, true);
+  } finally {
+    disposeContext(ctx);
+  }
+});
+
+test('adapter rejects a caller-built step and a digest that is not the file on disk', () => {
+  const ctx = createContext(createSimBackend(), 'unit');
+  try {
+    const step = ctx.packet.forward.find((item) => item.id === 'api-stop-immediate');
+    assert.throws(() => ctx.adapter.runStep({ ...step, command: ['docker', 'rm', '-f', ctx.ids.api] }), /exact packet membership/);
+    assert.throws(() => ctx.adapter.runStep({ id: 'not-a-step', command: ['docker', 'inspect', ctx.ids.api] }), /exact packet membership/);
+    const { createPrivateOperatorAdapter } = require('../../scripts/v236-operator-adapter.cjs');
+    assert.throws(() => createPrivateOperatorAdapter({
+      packet: ctx.packet, docker: ctx.runner, journalFile: path.join(ctx.layout.private, 'bad.journal'),
+      expectedPacketSha256: ctx.packet.packetSha256, testedSource: 'a'.repeat(40),
+      runnerDigest: 'b'.repeat(64), verifierDigest: 'c'.repeat(64),
+    }), /runner digest mismatch/);
+  } finally {
+    disposeContext(ctx);
+  }
+});
+
 test('readiness bounds each individual probe by remaining monotonic time', () => {
   const time = clock();
   const seen = [];
@@ -245,4 +307,48 @@ test('readiness bounds each individual probe by remaining monotonic time', () =>
   });
   assert.equal(result.ok, false);
   assert.deepEqual(seen, [400, 150]);
+});
+
+test('restart count comes from the inspect object and a missing count is not zero', () => {
+  const imageId = `sha256:${'ab'.repeat(32)}`;
+  const base = {
+    Id: FULL, Name: '/candidate', Image: imageId,
+    State: {
+      Status: 'running', Running: true, StartedAt: 't', FinishedAt: '0001-01-01T00:00:00Z',
+      RestartCount: 4, ExitCode: 0, OOMKilled: false, Health: { Status: 'none' },
+    },
+    Config: { Image: 'node:24' },
+    HostConfig: { RestartPolicy: { Name: 'no' } },
+    Mounts: [],
+    NetworkSettings: { Networks: {} },
+  };
+  const counted = normalizeRow({ ...base, RestartCount: 1 });
+  assert.equal(counted.restartCount, 1);
+  assert.equal(counted.imageId, imageId);
+  assert.equal(normalizeRow(base).restartCount, null);
+  const unknown = pollReadiness({
+    expectedStatus: 401, pin: () => pinOf(FULL, { restartCount: null }),
+    probe: () => { throw new Error('probe must not run without a restart count'); },
+  });
+  assert.equal(unknown.ok, false);
+  assert.equal(unknown.klass, 'restart-unknown');
+  assert.equal(unknown.attempts, 0);
+});
+
+test('public diagnostics keep only classified scalars', () => {
+  const row = publicDiagnostic({
+    klass: 'note with a secret', status: 'password=hunter2', id: 'not-an-id',
+    elapsedMs: 12, restartCount: 1.5, exitCode: 7, running: false, logExcerpt: 'ADMIN_PASSWORD=nope',
+  });
+  assert.equal(row.klass, 'inspect-only');
+  assert.equal(row.status, undefined);
+  assert.equal(row.id, undefined);
+  assert.equal(row.restartCount, undefined);
+  assert.equal(row.logExcerpt, undefined);
+  assert.equal(JSON.stringify(row).includes('hunter2'), false);
+  const kept = publicDiagnostic({ klass: 'http-500', status: 'exited', id: FULL, restartCount: 0, exitCode: 1, elapsedMs: 4, running: false });
+  assert.equal(kept.klass, 'http-500');
+  assert.equal(kept.status, 'exited');
+  assert.equal(kept.id, FULL);
+  assert.equal(kept.restartCount, 0);
 });

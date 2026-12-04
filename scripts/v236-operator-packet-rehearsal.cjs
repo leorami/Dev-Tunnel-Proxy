@@ -16,6 +16,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { normalizeObservedProxy, normalizeObservedApi, buildPrivateOperatorPacket } = require('./v234-managed-workspace-snapshot.cjs');
 const { createOperatorExecutor } = require('./v236-operator-packet-executor.cjs');
+const { createPrivateOperatorAdapter, fileDigest } = require('./v236-operator-adapter.cjs');
 
 const SCENARIOS = Object.freeze([
   'fail-before-first-stop',
@@ -192,7 +193,7 @@ function buildPacket(layout, names, observed) {
     canonicalProxyName: names.proxy,
     canonicalApiName: names.api,
     historicalRetainedApiIds: [],
-    loadedProxyApiSha256: '8'.repeat(64),
+    loadedProxyApiSha256: crypto.createHash('sha256').update(fs.readFileSync(path.join(layout.apiBaseline, 'utils/proxyConfigAPI.js'))).digest('hex'),
     apiClosureComparison: { replacementRequired: true },
   });
 }
@@ -218,12 +219,6 @@ function destructiveOnly(log) {
   return log.filter((argv) => DESTRUCTIVE.has(argv[0]));
 }
 
-function loopbackVerdict(step, probe) {
-  if (/notifications/.test(step.id)) return { ok: probe.notifications === 200, detail: 'notifications' };
-  if (/admin-check/.test(step.id)) return { ok: probe.apiLoopback === 401, detail: 'admin' };
-  return null;
-}
-
 function createContext(backend, scenario, options = {}) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'v236fx-')));
   const tag = `v236fx${process.pid}${crypto.randomBytes(3).toString('hex')}`;
@@ -242,24 +237,44 @@ function createContext(backend, scenario, options = {}) {
     if (ambiguous >= 0) { faults.ambiguous.splice(ambiguous, 1); return { status: 124, stdout: '', stderr: 'timeout; effect unknown' }; }
     return result;
   };
+  const closureExpect = {};
+  for (const rel of ['utils/proxyConfigAPI.js', 'utils/reports-read.cjs', 'utils/calliope-route-report-grounding.cjs', 'utils/rc2-local-calliope-evidence.cjs']) {
+    closureExpect[rel] = crypto.createHash('sha256').update(fs.readFileSync(path.join(layout.apiCandidate, rel))).digest('hex');
+  }
   const verify = (step) => {
+    if (Number.isInteger(step.expectedStatus)) return { ok: false, detail: 'http status is not a permissive callback' };
     if (faults.failVerify.has(step.id)) { faults.failVerify.delete(step.id); return { ok: false, detail: 'injected verification failure' }; }
     return waitFor(() => {
       const probe = backend.probe();
-      const loopback = loopbackVerdict(step, probe);
-      if (loopback) return { ok: loopback.ok, detail: loopback.detail };
-      if (/public-and-api/.test(step.id)) return { ok: Boolean(probe.proxy && probe.proxy.health && probe.proxy.apiVersion), detail: JSON.stringify(probe) };
+      if (/public-and-api/.test(step.id)) return { ok: Boolean(probe.proxy && probe.proxy.health && probe.proxy.apiVersion), detail: 'public' };
       return { ok: false, detail: `no verifier for ${step.id}` };
     });
   };
-  const executor = createOperatorExecutor({ packet, docker: runner, journalFile: path.join(layout.private, 'stage.journal'), verify, expectedPacketSha256: packet.packetSha256, hooks: options.hooks });
+  const probeAttempt = (step) => {
+    if (faults.failVerify.has(step.id)) { faults.failVerify.delete(step.id); return { status: 500 }; }
+    const probe = backend.probe();
+    if (/notifications/.test(step.id)) return Number.isInteger(probe.notifications) ? { status: probe.notifications } : { code: 'ECONNREFUSED' };
+    if (/admin-check/.test(step.id)) return Number.isInteger(probe.apiLoopback) ? { status: probe.apiLoopback } : { code: 'ECONNREFUSED' };
+    return { code: 'unexpected' };
+  };
+  const head = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: path.resolve(__dirname, '..'), encoding: 'utf8' });
+  if (head.status !== 0 || !/^[a-f0-9]{40}$/.test((head.stdout || '').trim())) throw new Error('tested source pin unavailable');
+  const hooks = { closureExpect, probeAttempt, ...(options.hooks || {}) };
+  const journalFile = path.join(layout.private, 'stage.journal');
+  const executor = createOperatorExecutor({ packet, docker: runner, journalFile, verify, expectedPacketSha256: packet.packetSha256, hooks });
+  const adapter = createPrivateOperatorAdapter({
+    packet, docker: runner, journalFile, verify, expectedPacketSha256: packet.packetSha256, hooks,
+    testedSource: head.stdout.trim(),
+    runnerDigest: fileDigest(path.join(__dirname, 'v236-operator-packet-executor.cjs')),
+    verifierDigest: fileDigest(path.join(__dirname, 'v236-operator-adapter.cjs')),
+  });
   const ids = { proxy: observed.observedProxy.containerId, api: observed.observedApi.containerId };
   const snapshot = { proxy: executor.inspect(ids.proxy), api: executor.inspect(ids.api) };
-  const ctx = { scenario, root, names, layout, observed, packet, executor, runner, log, faults, backend, ids, snapshot };
+  const ctx = { scenario, root, names, layout, observed, packet, executor, adapter, runner, log, faults, backend, ids, snapshot };
   ctx.forwardUntil = (stepId) => {
     const sentinel = new Error('stop-before');
     try {
-      executor.runSteps(packet.forward, { beforeStep: (step) => { if (step.id === stepId) throw sentinel; } });
+      adapter.runForward({ beforeStep: (step) => { if (step.id === stepId) throw sentinel; } });
     } catch (error) {
       if (error !== sentinel) throw error;
       return;
@@ -331,7 +346,9 @@ function runScenario(name, backendFactory) {
   let ctx = null;
   try {
     ctx = createContext(backend, name);
-    const { executor, packet, ids, faults } = ctx;
+    const { packet, ids, faults } = ctx;
+    const executor = ctx.adapter;
+    executor.runPreflight();
     const report = { scenario: name, packetSha256: packet.packetSha256, productionChangeAuthorized: false, liveAttested: false };
     const mark = () => ctx.log.length;
     const outcomeOf = (result, id) => (result.results.find((row) => row.id === id) || {}).outcome;
@@ -411,6 +428,13 @@ function runScenario(name, backendFactory) {
     } else if (name === 'api-only-failure') {
       faults.failVerify.add('api-verify-loopback-admin-check');
       assert.throws(() => executor.runSteps(packet.forward), /STEP_FAILED/);
+      const failed = executor.journal.entries();
+      const diag = failed.find((row) => row.kind === 'step-diagnostic' && row.stepId === 'api-verify-loopback-admin-check');
+      assert.ok(diag, 'failure diagnostic recorded at the failed step');
+      assert.equal(diag.diagnostic.klass, 'http-500');
+      assert.equal(Object.hasOwn(diag.diagnostic, 'logExcerpt'), false);
+      assert.equal(failed.some((row) => row.kind === 'recovery-done'), false, 'a failed step is not recovery');
+      assert.throws(() => executor.runStep(packet.forward.find((step) => step.id === 'api-verify-loopback-admin-check')), /cannot be rewritten as success/);
       const before = mark();
       recovery = executor.recover();
       assert.equal(recovery.selected, 'apiOnlyRecovery');
@@ -420,6 +444,7 @@ function runScenario(name, backendFactory) {
       }
       const reload = recovery.results.find((row) => row.id === 'api-inverse-routing-reload-proxy-if-ip-changed');
       assert.equal(reload.outcome, 'ran');
+      assert.equal(reload.reload, true, 'uncertain loaded upstream must be reloaded');
       report.reloaded = reload.reload;
       assertOriginalsPreserved(ctx, { proxyRestored: true });
       assertRouting(ctx, { index: 'checkout-index', apiVersion: 'baseline' });
@@ -513,8 +538,12 @@ function createDockerBackend({ image, apiImage } = {}) {
       const running = (n) => sh(['inspect', '-f', '{{.State.Running}}', n]).stdout.trim() === 'true';
       const out = { apiLoopback: null, proxy: null };
       if (running(names.api)) {
-        const r = exec(names.api, ['node', '-e', "require('http').get('http://127.0.0.1:3001/admin/check',(r)=>{process.stdout.write(String(r.statusCode));process.exit(0)}).on('error',()=>process.exit(2))"]);
-        out.apiLoopback = r.status === 0 ? Number(r.stdout) : null;
+        const statusOf = (url) => {
+          const r = exec(names.api, ['node', '-e', `require('http').get(${JSON.stringify(url)},(r)=>{process.stdout.write(String(r.statusCode));process.exit(0)}).on('error',()=>process.exit(2))`]);
+          return r.status === 0 ? Number(r.stdout) : null;
+        };
+        out.apiLoopback = statusOf('http://127.0.0.1:3001/admin/check');
+        out.notifications = statusOf('http://127.0.0.1:3002/devproxy/api/notifications/health');
       }
       if (running(names.proxy)) {
         const get = (p) => exec(names.proxy, ['wget', '-qO-', '-T', '3', `http://127.0.0.1:8080${p}`]);
