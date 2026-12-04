@@ -153,7 +153,6 @@ async function proveHardenedCandidateStartup({ repoRoot } = {}) {
     for (const dir of Object.values(writable)) mkdir(dir, 0o770);
     mkdir(path.join(writable.artifacts, 'rc2-ipc'), 0o770);
     mkdir(path.join(writable.artifacts, 'reports'), 0o770);
-    mkdir(path.join(writable.ipc, 'spool'), 0o770);
     fs.writeFileSync(path.join(writable.artifacts, 'rc2-activation.secret'), 'mountpoint\n', { mode: 0o600 });
     const envFile = path.join(envDir, 'api.env');
     const secretFile = path.join(root, 'activation.secret');
@@ -182,6 +181,8 @@ async function proveHardenedCandidateStartup({ repoRoot } = {}) {
     report.nestedBind = nested.code;
     const chown = spawnSync('sudo', ['chown', '-R', '504:20', root], { encoding: 'utf8' });
     if (chown.status !== 0) throw new Error(`could not grant the fixture tree to 504:20: ${(chown.stderr || '').slice(-200)}`);
+    const ipcMode = spawnSync('sudo', ['chmod', '1770', writable.ipc], { encoding: 'utf8' });
+    if (ipcMode.status !== 0) throw new Error(`could not set the spool parent mode: ${(ipcMode.stderr || '').slice(-200)}`);
     report.differences.push('Linux CI chowns the disposable tree to 504:20 because the runner uid is not the Mac owner uid');
     report.differences.push('the synthetic env file is mode 0644 so the docker client can read it; it is not an owner secret');
     const mountArgs = mounts.flatMap((m) => ['--mount', `type=bind,source=${m.Source},target=${m.Destination}${m.RW ? '' : ',readonly'}`]);
@@ -218,8 +219,12 @@ async function proveHardenedCandidateStartup({ repoRoot } = {}) {
     report.notifications = { status: notes.status, elapsedMs: notes.elapsedMs, code: notes.code };
     report.startupElapsedMs = Date.now() - startedAt;
     if (admin.status !== 401 || notes.status !== 200) {
+      const state = JSON.parse(must(['inspect', created]))[0].State;
+      const logs = sh(['logs', '--tail', '8', created], 15000);
+      const hint = String(logs.stderr || logs.stdout || '').split('\n').filter(Boolean).slice(-1)[0] || '';
+      const safe = hint.replace(/[A-Za-z0-9_]*(?:SECRET|TOKEN|PASSWORD|KEY)[A-Za-z0-9_]*=\S+/gi, '<redacted>').slice(0, 180);
       report.ready = false;
-      report.blocker = `candidate did not become ready admin=${admin.status || admin.code} notifications=${notes.status || notes.code}`;
+      report.blocker = `candidate did not become ready admin=${admin.status || admin.code} notifications=${notes.status || notes.code} container=${state.Status} exit=${state.ExitCode} hint=${safe}`;
       return report;
     }
     const hashScript = `
