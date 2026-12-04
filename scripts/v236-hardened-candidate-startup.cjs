@@ -150,7 +150,10 @@ async function proveHardenedCandidateStartup({ repoRoot } = {}) {
       ipc: path.join(root, 'ipc'),
     };
     for (const dir of Object.values(writable)) mkdir(dir, 0o770);
+    mkdir(path.join(writable.artifacts, 'rc2-ipc'), 0o770);
+    mkdir(path.join(writable.artifacts, 'reports'), 0o770);
     mkdir(path.join(writable.ipc, 'spool'), 0o770);
+    fs.writeFileSync(path.join(writable.artifacts, 'rc2-activation.secret'), 'mountpoint\n', { mode: 0o600 });
     const envFile = path.join(root, 'api.env');
     const secretFile = path.join(root, 'activation.secret');
     fs.writeFileSync(envFile, [
@@ -178,7 +181,7 @@ async function proveHardenedCandidateStartup({ repoRoot } = {}) {
       { Type: 'bind', Destination: '/app/.artifacts/rc2-activation.secret', Source: secretFile, RW: false },
     ];
     const nested = assessNestedBindTargets(mounts);
-    if (!nested.ok) throw new Error(`nested bind preflight ${nested.code}`);
+    if (!nested.ok) throw new Error(`nested bind preflight ${nested.code} ${JSON.stringify(nested.issues)}`);
     report.nestedBind = nested.code;
     const mountArgs = mounts.flatMap((m) => ['--mount', `type=bind,source=${m.Source},target=${m.Destination}${m.RW ? '' : ',readonly'}`]);
     const createArgs = [
