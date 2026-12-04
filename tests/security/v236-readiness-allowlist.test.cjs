@@ -352,3 +352,42 @@ test('public diagnostics keep only classified scalars', () => {
   assert.equal(kept.id, FULL);
   assert.equal(kept.restartCount, 0);
 });
+
+test('integrated operator rejects source and manifest mismatches before any runner call', () => {
+  const ctx = createContext(createSimBackend(), 'unit');
+  try {
+    const { createPrivateOperatorAdapter, fileDigest, EXECUTOR_FILE } = require('../../scripts/v236-operator-adapter.cjs');
+    const adapterFile = require.resolve('../../scripts/v236-operator-adapter.cjs');
+    const runner = () => { assert.fail('binding refusal must occur before runner call'); };
+    const wrongSource = ctx.packet.sourceCommit === 'a'.repeat(40) ? 'b'.repeat(40) : 'a'.repeat(40);
+    const wrongManifest = ctx.packet.manifestDigest === FULL ? OTHER : FULL;
+    const base = {
+      packet: ctx.packet, docker: runner,
+      expectedPacketSha256: ctx.packet.packetSha256,
+      testedSource: ctx.packet.sourceCommit,
+      expectedManifestDigest: ctx.packet.manifestDigest,
+      runnerDigest: fileDigest(EXECUTOR_FILE), verifierDigest: fileDigest(adapterFile),
+    };
+    assert.throws(() => createPrivateOperatorAdapter({
+      ...base, testedSource: wrongSource, journalFile: path.join(ctx.layout.private, 'wrong-source.journal'),
+    }), /OPERATOR_REFUSED.*(?:source|binding)/i);
+    assert.throws(() => createPrivateOperatorAdapter({
+      ...base, expectedManifestDigest: wrongManifest, journalFile: path.join(ctx.layout.private, 'wrong-manifest.journal'),
+    }), /OPERATOR_REFUSED.*(?:manifest|binding)/i);
+  } finally {
+    disposeContext(ctx);
+  }
+});
+
+test('integrated operator refuses forward mutation before successful preflight', () => {
+  const ctx = createContext(createSimBackend(), 'unit');
+  try {
+    const step = ctx.packet.forward.find((item) => item.id === 'api-stop-immediate');
+    assert.ok(step);
+    const before = ctx.log.length;
+    assert.throws(() => ctx.adapter.runStep(step), /OPERATOR_REFUSED.*(?:preflight|phase|order)/i);
+    assert.equal(ctx.log.slice(before).some((argv) => ['stop', 'start', 'rm', 'rename', 'update', 'network'].includes(argv[0])), false);
+  } finally {
+    disposeContext(ctx);
+  }
+});
