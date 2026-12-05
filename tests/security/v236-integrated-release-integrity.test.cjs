@@ -148,3 +148,44 @@ test('a failed operation is not replayed and a journal failure is not called rec
     disposeContext(ctx);
   }
 });
+
+test('unrelated stopped container is not an authorized failure-removal target', () => {
+  const ctx = createContext(createSimBackend(), 'unit');
+  try {
+    const foreign = ctx.backend.createForeign('synthetic-unrelated-container');
+    assert.equal(ctx.adapter.inspect(foreign).id, foreign);
+    const before = ctx.log.length;
+    assert.throws(() => ctx.adapter.diagnoseAndRemove(foreign), /OPERATOR_REFUSED/);
+    assert.equal(ctx.log.slice(before).some(argv => argv[0] === 'rm'), false);
+    assert.equal(ctx.adapter.inspect(foreign).id, foreign);
+  } finally {
+    disposeContext(ctx);
+  }
+});
+
+test('forward mutation after preflight still requires exact next step', () => {
+  const ctx = createContext(createSimBackend(), 'unit');
+  try {
+    ctx.adapter.runPreflight();
+    const rename = ctx.packet.forward.find(step => step.id === 'api-rename-immediate');
+    const before = ctx.log.length;
+    assert.throws(() => ctx.adapter.runStep(rename), /OPERATOR_REFUSED/);
+    assert.equal(ctx.log.slice(before).some(argv => argv[0] === 'rename'), false);
+    assert.equal(ctx.adapter.inspect(ctx.ids.api).name, ctx.names.api);
+  } finally {
+    disposeContext(ctx);
+  }
+});
+
+test('runtime identity rejects unexpected publication and missing hardening evidence', () => {
+  const { matchInspectedIdentity } = custodyApi();
+  const expected = {
+    imageId: `sha256:${FULL}`, user: '504:20', readonlyRootfs: true,
+    capDrop: ['ALL'], securityOpt: ['no-new-privileges:true'], restart: 'no',
+    mounts: [], publishedPorts: { '3001/tcp': { hostIp: '127.0.0.1', hostPort: 42111 } },
+  };
+  assert.equal(matchInspectedIdentity(expected, {
+    ...expected, publishedPorts: { ...expected.publishedPorts, '9999/tcp': { hostIp: '127.0.0.1', hostPort: 42112 } },
+  }).ok, false);
+  assert.equal(matchInspectedIdentity({}, {}).ok, false);
+});
