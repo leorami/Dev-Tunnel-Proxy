@@ -177,7 +177,7 @@ test('forward mutation after preflight still requires exact next step', () => {
   }
 });
 
-test('runtime identity rejects unexpected publication and missing hardening evidence', () => {
+test('runtime identity rejects an unexpected published port', () => {
   const { matchInspectedIdentity } = custodyApi();
   const expected = {
     imageId: `sha256:${FULL}`, user: '504:20', readonlyRootfs: true,
@@ -187,5 +187,88 @@ test('runtime identity rejects unexpected publication and missing hardening evid
   assert.equal(matchInspectedIdentity(expected, {
     ...expected, publishedPorts: { ...expected.publishedPorts, '9999/tcp': { hostIp: '127.0.0.1', hostPort: 42112 } },
   }).ok, false);
+});
+
+test('runtime identity rejects missing hardening evidence', () => {
+  const { matchInspectedIdentity } = custodyApi();
   assert.equal(matchInspectedIdentity({}, {}).ok, false);
+});
+
+test('runtime identity rejects privilege, added capabilities and network drift', () => {
+  const { matchInspectedIdentity } = custodyApi();
+  const expected = {
+    imageId: `sha256:${FULL}`, user: '504:20', readonlyRootfs: true, privileged: false,
+    capDrop: ['ALL'], capAdd: [], securityOpt: ['no-new-privileges:true'], restart: 'no',
+    mounts: [], publishedPorts: { '3001/tcp': { hostIp: '127.0.0.1', hostPort: 42111 } },
+    networks: { fixture: { aliases: ['proxy-config-api'] } },
+  };
+  assert.equal(matchInspectedIdentity(expected, { ...expected, privileged: true }).reason, 'privileged');
+  assert.equal(matchInspectedIdentity(expected, { ...expected, capAdd: ['NET_ADMIN'] }).reason, 'cap-add');
+  assert.equal(matchInspectedIdentity(expected, { ...expected, networks: { fixture: { aliases: ['proxy-config-api'] }, extra: { aliases: [] } } }).reason, 'network');
+  assert.equal(matchInspectedIdentity({ ...expected, publishedPorts: { '3001/tcp': { hostIp: '127.0.0.1', hostPort: 3001 } }, fixtureEphemeral: true }, {
+    ...expected, publishedPorts: { '3001/tcp': { hostIp: '127.0.0.1', hostPort: 3001 } }, fixtureEphemeral: true,
+  }).reason, 'canonical-port');
+});
+
+test('real operator requires verified custody and the synthetic contract cannot install a runtime', () => {
+  const ctx = createContext(createSimBackend(), 'unit');
+  try {
+    assert.throws(() => createPrivateOperatorAdapter({
+      packet: ctx.packet,
+      docker: () => { throw new Error('custody refusal must happen before a runner call'); },
+      journalFile: path.join(ctx.layout.private, 'custody.journal'),
+      expectedPacketSha256: ctx.packet.packetSha256,
+      testedSource: ctx.packet.sourceCommit,
+      expectedManifestDigest: ctx.packet.manifestDigest,
+      runnerDigest: fileDigest(EXECUTOR_FILE),
+      verifierDigest: fileDigest(require.resolve('../../scripts/v236-operator-adapter.cjs')),
+    }), /OPERATOR_REFUSED.*custody/i);
+    assert.throws(() => createPrivateOperatorAdapter({
+      packet: ctx.packet,
+      docker: () => { throw new Error('synthetic runtime refusal must happen before a runner call'); },
+      journalFile: path.join(ctx.layout.private, 'synthetic.journal'),
+      expectedPacketSha256: ctx.packet.packetSha256,
+      testedSource: ctx.packet.sourceCommit,
+      expectedManifestDigest: ctx.packet.manifestDigest,
+      runnerDigest: fileDigest(EXECUTOR_FILE),
+      verifierDigest: fileDigest(require.resolve('../../scripts/v236-operator-adapter.cjs')),
+      fixtureContract: 'synthetic-nonlive',
+      ownerRuntime: true,
+    }), /OPERATOR_REFUSED.*(owner runtime|synthetic)/i);
+  } finally {
+    disposeContext(ctx);
+  }
+});
+
+test('an incomplete begin is not replayed and a journal write failure is not called recovery', () => {
+  const opened = createContext(createSimBackend(), 'unit');
+  try {
+    opened.adapter.runPreflight();
+    const next = opened.packet.forward[0];
+    opened.adapter.journal.append({ kind: 'step-begin', stepId: next.id, phase: next.phase });
+    const before = opened.log.length;
+    assert.throws(() => opened.adapter.runStep(next), /OPERATOR_REFUSED/);
+    assert.equal(opened.log.slice(before).some((argv) => argv[0] === 'stop'), false);
+  } finally {
+    disposeContext(opened);
+  }
+  const ctx = createContext(createSimBackend(), 'unit');
+  try {
+    ctx.forwardUntil('api-start-candidate');
+    const candidateId = fs.readFileSync(path.join(ctx.layout.private, 'api.cid'), 'utf8').trim();
+    const container = ctx.backend.sim.containers.get(candidateId);
+    container.running = false;
+    container.status = 'exited';
+    container.exitCode = 7;
+    container.finishedAt = container.startedAt;
+    const journal = path.join(ctx.layout.private, 'stage.journal');
+    fs.chmodSync(journal, 0o400);
+    const uncertain = ctx.adapter.diagnoseAndRemove(candidateId);
+    assert.equal(uncertain.journalUncertain, true);
+    assert.equal(uncertain.claimedRecovery, false);
+    assert.equal(uncertain.removed, true);
+    fs.chmodSync(journal, 0o600);
+  } finally {
+    disposeContext(ctx);
+  }
 });

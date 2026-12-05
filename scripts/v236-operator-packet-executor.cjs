@@ -140,7 +140,9 @@ function normalizeRow(row) {
     imageId: /^sha256:[a-f0-9]{64}$/.test(row.Image || '') ? row.Image : null,
     user: (row.Config && row.Config.User) || '',
     readonlyRootfs: Boolean(row.HostConfig && row.HostConfig.ReadonlyRootfs),
+    privileged: Boolean(row.HostConfig && row.HostConfig.Privileged),
     capDrop: (row.HostConfig && Array.isArray(row.HostConfig.CapDrop)) ? row.HostConfig.CapDrop.slice() : [],
+    capAdd: (row.HostConfig && Array.isArray(row.HostConfig.CapAdd)) ? row.HostConfig.CapAdd.slice() : [],
     securityOpt: (row.HostConfig && Array.isArray(row.HostConfig.SecurityOpt)) ? row.HostConfig.SecurityOpt.slice() : [],
     // Docker does not promise a stable Mounts order between inspect calls.
     mounts: (row.Mounts || []).map((mount) => ({
@@ -270,9 +272,9 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
   if (!pinned || pinned.sha256 !== ownBytes) throw refused('executor bytes differ from the executor pinned by the packet');
   const journal = new StageJournal(journalFile, packetSha256);
 
-  const run = (argv) => {
+  const run = (argv, meta = {}) => {
     if (!Array.isArray(argv) || argv.some((arg) => typeof arg !== 'string')) throw refused('argv must be strings');
-    const result = docker(argv.slice());
+    const result = docker(argv.slice(), meta);
     return { status: result.status, stdout: result.stdout || '', stderr: result.stderr || '' };
   };
 
@@ -326,6 +328,13 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
     if (!candidate) {
       const removal = entries.find((row) => row.kind === 'removed' && row.target === record.id);
       if (removal) return { kind: 'removed', id: record.id, neverStarted: removal.neverStarted === true, retained, canonical };
+      const created = entries.some((row) => row.kind === 'created' && row.candidateId === record.id && row.createStepId === identity.createStepId);
+      if (created) {
+        const startId = String(identity.createStepId || '').replace('create', 'start');
+        const started = entries.some((row) => row.kind === 'exposure' && row.candidateId === record.id)
+          || entries.some((row) => row.kind === 'step-done' && row.stepId === startId && row.outcome === 'ran');
+        return { kind: 'removed', id: record.id, neverStarted: started !== true, retained, canonical };
+      }
       throw refused('CID record names a container that does not exist and was not removed by this journal');
     }
     if (candidate.id !== record.id) throw refused('CID record is not the full container ID');
@@ -601,8 +610,9 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
   }
 
   function curlStatus(port, urlPath, timeoutMs) {
-    const seconds = Math.max(1, Math.ceil(timeoutMs / 1000));
-    const result = spawnSync('curl', ['-sS', '-o', '/dev/null', '-w', '%{http_code}', '--max-time', String(seconds), `http://127.0.0.1:${port}${urlPath}`], { encoding: 'utf8' });
+    if (!(timeoutMs > 0)) return { code: 'TIMEOUT' };
+    const seconds = (timeoutMs / 1000).toFixed(3);
+    const result = spawnSync('curl', ['-sS', '-o', '/dev/null', '-w', '%{http_code}', '--max-time', seconds, `http://127.0.0.1:${port}${urlPath}`], { encoding: 'utf8', timeout: timeoutMs });
     if (result.error) return { code: result.error.code || 'unexpected' };
     if (result.status !== 0) {
       const stderr = result.stderr || '';
@@ -626,14 +636,15 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
   }
 
   function probeEphemeral(step) {
-    const probe = step.probe;
+    let probe = step.probe;
     if (!probe || probe.policy !== 'fixture-ephemeral-loopback') throw refused(`${step.id}: ephemeral probe policy missing`);
-    const subject = resolveProbeSubject(step);
     const expectedStatus = Number.isInteger(probe.expectedStatus) ? probe.expectedStatus : step.expectedStatus;
     if (!Number.isInteger(expectedStatus)) throw refused(`${step.id}: ephemeral probe status missing`);
     let port = null;
     let proxyPaths = null;
+    let subject = null;
     if (probe.via === 'published-port') {
+      subject = resolveProbeSubject(step);
       const found = publishedBinding(subject.id, probe.containerPort);
       if (!found || !found.binding || found.binding.hostIp !== '127.0.0.1') throw refused(`${step.id}: inspected loopback bind missing`);
       if (FORBIDDEN_HOST_PORTS.has(Number(found.binding.hostPort))) throw refused(`${step.id}: canonical host port refused`);
@@ -643,30 +654,58 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
       const retainedProxy = proxyStep && proxyStep.retainedIdentity && proxyStep.retainedIdentity.retainedId;
       proxyPaths = Array.isArray(probe.paths) ? probe.paths : [];
       const allowedPath = new Set(['/health.json', '/devproxy/api/notifications/health']);
-      if (!FULL_ID.test(probe.proxyId || '') || probe.proxyId !== retainedProxy) throw refused(`${step.id}: proxy identity refused`);
       if (proxyPaths.length < 1 || proxyPaths.some((item) => !allowedPath.has(item))) throw refused(`${step.id}: proxy probe path refused`);
+      if (probe.subject === 'proxy-candidate' || probe.subject === 'proxy-baseline') {
+        const created = probe.subject === 'proxy-baseline'
+          ? (packet.inverses && packet.inverses.postExposureRollback || []).find((item) => item.id === 'proxy-post-exposure-create-managed-baseline')
+          : (packet.forward || []).find((item) => item.id === 'proxy-create-candidate');
+        const identity = created && created.candidateIdentity;
+        const record = identity ? readCidRecord(identity.cidfile) : { state: 'absent' };
+        if (!identity || record.state !== 'id' || record.id === identity.retainedId) throw refused(`${step.id}: proxy identity refused`);
+        probe = { ...probe, proxyId: record.id };
+      } else if (!FULL_ID.test(probe.proxyId || '') || probe.proxyId !== retainedProxy) {
+        throw refused(`${step.id}: proxy identity refused`);
+      }
+      const proxyRow = inspect(probe.proxyId);
+      if (!proxyRow || proxyRow.id !== probe.proxyId || proxyRow.running !== true) throw refused(`${step.id}: proxy identity refused`);
+      subject = { role: 'proxy', id: probe.proxyId };
     } else {
       throw refused(`${step.id}: ephemeral probe route refused`);
     }
+    const remainingBudget = () => {
+      if (!Number.isFinite(hooks.budgetMs)) return null;
+      if (!Number.isFinite(hooks.budgetStarted)) hooks.budgetStarted = Date.now();
+      return hooks.budgetMs - (Date.now() - hooks.budgetStarted);
+    };
+    const budgetLeft = remainingBudget();
+    if (budgetLeft !== null && budgetLeft <= 0) throw stepFailed(step, 'deadline');
+    const deadlineMs = budgetLeft === null ? hooks.deadlineMs : Math.min(hooks.deadlineMs || budgetLeft, budgetLeft);
     const result = pollReadiness({
       expectedStatus,
       probe: ({ timeoutMs }) => {
         if (probe.via === 'proxy-exec') {
-          const seconds = Math.max(1, Math.ceil(timeoutMs / 1000));
+          if (!(timeoutMs >= 1000)) return { code: 'TIMEOUT' };
+          const seconds = Math.floor(timeoutMs / 1000);
           const script = proxyPaths.map((item) => `wget -qO- -T ${seconds} ${JSON.stringify(`http://127.0.0.1:8080${item}`)} >/dev/null`).join(' && ');
-          const execResult = run(['exec', probe.proxyId, 'sh', '-ec', script]);
-          return execResult.status === 0 ? { status: expectedStatus } : { code: 'ECONNREFUSED' };
+          const execResult = run(['exec', probe.proxyId, 'sh', '-ec', script], { timeoutMs });
+          if (execResult.status === 0) return { status: expectedStatus };
+          const stderr = execResult.stderr || '';
+          if (/timed out|timeout/i.test(stderr)) return { code: 'TIMEOUT' };
+          if (/connection refused|can't connect|bad address/i.test(stderr)) return { code: 'ECONNREFUSED' };
+          return { code: 'unexpected' };
         }
         return curlStatus(port, probe.path, timeoutMs);
       },
       pin: () => {
-        const again = resolveProbeSubject(step);
-        if (again.id !== subject.id || again.role !== subject.role) return { id: again.id, running: true, restartCount: -1, health: 'drift', startedAt: '' };
+        if (subject.role !== 'proxy') {
+          const again = resolveProbeSubject(step);
+          if (again.id !== subject.id || again.role !== subject.role) return { id: again.id, running: true, restartCount: -1, health: 'drift', startedAt: '' };
+        }
         return pinFromInspect(subject.id);
       },
-      deadlineMs: hooks.deadlineMs,
+      deadlineMs,
       intervalMs: hooks.intervalMs,
-      probeTimeoutMs: hooks.probeTimeoutMs,
+      probeTimeoutMs: Math.min(hooks.probeTimeoutMs || deadlineMs || 1000, deadlineMs || hooks.probeTimeoutMs || 1000),
       now: hooks.now,
       sleep: hooks.sleep,
     });
@@ -734,8 +773,55 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
   }
 
   function preflightComplete() {
-    const done = new Set(journal.entries().filter((row) => row.kind === 'step-done' && row.outcome === 'ran').map((row) => row.stepId));
+    const done = new Set(journal.entries().filter((row) => row.kind === 'step-done' && (row.outcome === 'ran' || row.outcome === 'skipped')).map((row) => row.stepId));
     return (packet.preflight || []).every((item) => done.has(item.id));
+  }
+
+  function completedIds() {
+    const done = new Set();
+    for (const row of journal.entries()) {
+      if (row.kind === 'step-done' && (row.outcome === 'ran' || row.outcome === 'skipped')) done.add(row.stepId);
+    }
+    return done;
+  }
+
+  function openBegin(stepId) {
+    const entries = journal.entries();
+    const begins = entries.filter((row) => row.kind === 'step-begin' && row.stepId === stepId).length;
+    const closed = entries.filter((row) => (row.kind === 'step-done' || row.kind === 'step-failed') && row.stepId === stepId).length;
+    return begins > closed;
+  }
+
+  function activeRecovery() {
+    let selected = null;
+    for (const row of journal.entries()) {
+      if (row.kind === 'recovery-begin') selected = row.selected;
+      if (row.kind === 'recovery-done') selected = null;
+    }
+    return selected;
+  }
+
+  function sequenceOf(step) {
+    const recovery = activeRecovery();
+    if (recovery && packet.inverses && Array.isArray(packet.inverses[recovery]) && packet.inverses[recovery].some((item) => item.id === step.id)) {
+      return packet.inverses[recovery];
+    }
+    if ((packet.preflight || []).some((item) => item.id === step.id)) return packet.preflight;
+    if ((packet.forward || []).some((item) => item.id === step.id)) return packet.forward;
+    for (const steps of Object.values(packet.inverses || {})) {
+      if (steps.some((item) => item.id === step.id)) throw refused('exact next step required');
+    }
+    return null;
+  }
+
+  let inFlightStep = null;
+
+  function assertNext(step) {
+    const sequence = sequenceOf(step);
+    if (!sequence) return;
+    if (openBegin(step.id) && inFlightStep !== step.id) throw refused('incomplete begin cannot be replayed');
+    const next = sequence.find((item) => !completedIds().has(item.id));
+    if (!next || next.id !== step.id) throw refused('exact next step required');
   }
 
   function runStep(step) {
@@ -770,12 +856,20 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
     for (const step of steps) {
       const priorFailure = journal.entries().some((row) => row.kind === 'step-failed' && row.stepId === step.id);
       if (priorFailure) throw refused('journal failure cannot be rewritten as success');
+      if (completedIds().has(step.id)) {
+        results.push({ id: step.id, outcome: 'noop', reason: 'already-complete' });
+        continue;
+      }
+      assertNext(step);
       if (beforeStep) beforeStep(step);
+      if (openBegin(step.id)) throw refused('incomplete begin cannot be replayed');
       journal.append({ kind: 'step-begin', stepId: step.id, phase: step.phase });
       let outcome;
+      inFlightStep = step.id;
       try {
         outcome = runStep(step);
       } catch (error) {
+        inFlightStep = null;
         try {
           journal.append({ kind: 'step-failed', stepId: step.id, code: error.code || 'ERROR' });
         } catch {
@@ -783,6 +877,7 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
         }
         throw error;
       }
+      inFlightStep = null;
       try {
         journal.append({
           kind: 'step-done', stepId: step.id, outcome: outcome.outcome, reason: outcome.reason || null,
@@ -819,18 +914,38 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
 
   function diagnoseAndRemove(id) {
     if (!FULL_ID.test(id || '')) throw refused('failure id missing');
+    const identities = [];
+    const seen = new Set();
+    for (const step of [...(packet.forward || []), ...Object.values(packet.inverses || {}).flat()]) {
+      const identity = step.candidateIdentity;
+      if (!identity || !identity.cidfile || seen.has(identity.cidfile)) continue;
+      seen.add(identity.cidfile);
+      identities.push(identity);
+    }
+    let matched = null;
+    for (const identity of identities) {
+      let record;
+      try { record = readCidRecord(identity.cidfile); } catch { continue; }
+      if (record.state !== 'id' || record.id !== id || id === identity.retainedId) continue;
+      const entries = journal.entries();
+      const created = entries.some((row) => row.kind === 'created' && row.candidateId === id && row.createStepId === identity.createStepId);
+      const begun = entries.some((row) => row.kind === 'begin' && row.stepId === identity.createStepId);
+      if (!created || !begun) continue;
+      matched = identity;
+      break;
+    }
+    if (!matched) throw refused('failure target is not the packet-created candidate');
     const row = inspect(id);
     if (!row || row.id !== id) throw refused('failure container is not inspectable');
-    const retainedIds = new Set();
-    for (const step of packet.forward || []) {
-      if (step.candidateIdentity && step.candidateIdentity.retainedId) retainedIds.add(step.candidateIdentity.retainedId);
-      if (step.retainedIdentity && step.retainedIdentity.retainedId) retainedIds.add(step.retainedIdentity.retainedId);
-    }
-    if (retainedIds.has(id)) throw refused('retained identity is not a failure target');
+    if (row.id === matched.retainedId) throw refused('retained identity is not a failure target');
     if (row.name === 'dev-proxy' || row.name === 'dev-proxy-config-api' || row.name === 'dev-ngrok') throw refused('canonical name is not a failure target');
+    if (row.running || (row.status !== 'exited' && row.status !== 'dead')) throw refused('failure target is not an observed exited candidate');
+    const started = Date.parse(row.startedAt || '');
+    const finished = Date.parse(row.finishedAt || '');
+    const elapsedMs = Number.isFinite(started) && Number.isFinite(finished) && finished >= started ? finished - started : 0;
     const diagnostic = publicDiagnostic({
       klass: 'exit', status: row.status, exitCode: row.exitCode, running: row.running,
-      restartCount: row.restartCount, id: row.id, elapsedMs: 0,
+      restartCount: row.restartCount, id: row.id, elapsedMs,
     });
     let journalUncertain = false;
     try {
@@ -846,7 +961,8 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
     } catch {
       journalUncertain = true;
     }
-    return { diagnostic, removed: true, journalUncertain, claimedRecovery: false };
+    const recovered = !journalUncertain && journal.entries().some((entry) => entry.kind === 'recovery-done');
+    return { diagnostic, removed: true, journalUncertain, claimedRecovery: recovered };
   }
 
   function recover({ kind = null, beforeStep = null } = {}) {
