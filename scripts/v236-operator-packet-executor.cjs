@@ -333,7 +333,10 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
         const startId = String(identity.createStepId || '').replace('create', 'start');
         const started = entries.some((row) => row.kind === 'exposure' && row.candidateId === record.id)
           || entries.some((row) => row.kind === 'step-done' && row.stepId === startId && row.outcome === 'ran');
-        return { kind: 'removed', id: record.id, neverStarted: started !== true, retained, canonical };
+        // A durable start-begin without a result is not proof of no exposure.
+        // The candidate is absent, but it may have listened before disappearing.
+        const startAttempted = entries.some((row) => row.kind === 'step-begin' && row.stepId === startId);
+        return { kind: 'removed', id: record.id, neverStarted: started !== true && !startAttempted, retained, canonical };
       }
       throw refused('CID record names a container that does not exist and was not removed by this journal');
     }

@@ -272,3 +272,23 @@ test('an incomplete begin is not replayed and a journal write failure is not cal
     disposeContext(ctx);
   }
 });
+
+test('absent proxy after an uncertain start never selects the pre-exposure inverse', () => {
+  for (const closeBegin of [false, true]) {
+    const ctx = createContext(createSimBackend(), 'unit');
+    try {
+      ctx.forwardUntil('proxy-start-candidate');
+      const id = fs.readFileSync(path.join(ctx.layout.private, 'proxy.cid'), 'utf8').trim();
+      const step = ctx.packet.forward.find(item => item.id === 'proxy-start-candidate');
+      ctx.adapter.journal.append({ kind: 'step-begin', stepId: step.id, phase: step.phase });
+      if (closeBegin) ctx.adapter.journal.append({ kind: 'step-failed', stepId: step.id, code: 'STEP_FAILED' });
+      // Simulate observed absence after the attempted start, without a durable
+      // exposure or removal receipt. No real Docker calls are involved.
+      ctx.backend.sim.containers.delete(id);
+      assert.equal(ctx.adapter.inspect(id), null);
+      assert.equal(ctx.adapter.selectRecovery(), 'postExposureRollback');
+    } finally {
+      disposeContext(ctx);
+    }
+  }
+});
