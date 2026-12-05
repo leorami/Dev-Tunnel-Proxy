@@ -268,6 +268,7 @@ function createContext(backend, scenario, options = {}) {
     expectedManifestDigest: packet.manifestDigest,
     runnerDigest: fileDigest(path.join(__dirname, 'v236-operator-packet-executor.cjs')),
     verifierDigest: fileDigest(path.join(__dirname, 'v236-operator-adapter.cjs')),
+    fixtureContract: 'synthetic-nonlive',
   });
   const ids = { proxy: observed.observedProxy.containerId, api: observed.observedApi.containerId };
   const snapshot = { proxy: executor.inspect(ids.proxy), api: executor.inspect(ids.api) };

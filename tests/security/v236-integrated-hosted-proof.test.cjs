@@ -45,6 +45,12 @@ test('integrated operator and real closure on hosted CI', { timeout: 300000 }, a
   assert.equal(report.candidateAbsent, true);
   assert.equal(report.falseRecovery, false);
   assert.equal(report.journalUncertainty.claimedRecovery, false);
+  assert.equal(report.journalUncertainty.uncertain, true);
+  assert.equal(report.journalUncertainty.writeFailureObserved, true);
+  assert.equal(report.failureTarget, 'packet-candidate');
+  assert.equal(report.bindings.placeholder, false);
+  assert.notEqual(report.bindings.beforeGeneration, 'b'.repeat(64));
+  assert.notEqual(report.bindings.bindingDigest, '9'.repeat(64));
   assert.equal(report.macBindResidual.proven, false);
   assert.match(report.sourceCommit, /^[a-f0-9]{40}$/);
   assert.match(report.manifestDigest, /^[a-f0-9]{64}$/);

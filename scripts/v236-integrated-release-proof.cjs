@@ -18,7 +18,20 @@ const OWNER_API_IMAGE = 'sha256:f44b069ce4b5d00cb4f7dff81821a4a6953e3790420040ab
 const CLOSEST_NODE_IMAGE = 'node@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5';
 const PROXY_IMAGE = 'nginx:1.26.3-alpine';
 const ENTRYPOINT = 'docker-entrypoint.sh';
-const COMMAND = 'sleep 1; node scripts/rc2-create-api-spool.cjs; node utils/notificationsAPI.js & exec node utils/proxyConfigAPI.js';
+const COMMAND = [
+  'sleep 1',
+  'node scripts/rc2-create-api-spool.cjs',
+  'node utils/notificationsAPI.js &',
+  'node utils/proxyConfigAPI.js &',
+  'echo $! > /tmp/v236-api.pid',
+  'while true; do',
+  '  if [ -f /tmp/v236-fail ]; then',
+  '    kill "$(cat /tmp/v236-api.pid)" 2>/dev/null || true',
+  '    exit 7',
+  '  fi',
+  '  sleep 0.2',
+  'done',
+].join('\n');
 
 function hosted() {
   return process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_ENVIRONMENT === 'github-hosted';
@@ -103,7 +116,7 @@ async function proveIntegratedRelease({ repoRoot } = {}) {
     differences: ['fixture inserts sleep 1 before the real API entrypoint so the readiness probe has to wait'],
   };
   const runnerLog = [];
-  const docker = (argv) => {
+  const docker = (argv, meta = {}) => {
     runnerLog.push(argv.slice());
     for (const token of argv) {
       if (token === 'dev-proxy' || token === 'dev-proxy-config-api' || token === 'dev-ngrok') {
@@ -113,7 +126,10 @@ async function proveIntegratedRelease({ repoRoot } = {}) {
     if (argv.some((arg, i) => (arg === '-p' || arg === '--publish') && /:(3001|3002|8080|443)(:|$)/.test(argv[i + 1] || '') && !argv[i + 1].includes('::'))) {
       throw new Error('canonical host port refused');
     }
-    const result = sh(argv, 90000);
+    const slow = argv[0] === 'create' || argv[0] === 'start' || argv[0] === 'pull';
+    const cap = slow ? 90000 : 15000;
+    const requested = Number.isFinite(meta.timeoutMs) ? meta.timeoutMs : cap;
+    const result = sh(argv, Math.min(Math.max(requested, 1), cap));
     return { status: result.status === null ? 124 : result.status, stdout: result.stdout || '', stderr: result.stderr || '' };
   };
   try {
@@ -159,12 +175,24 @@ async function proveIntegratedRelease({ repoRoot } = {}) {
     const conf = path.join(root, 'nginx.conf');
     fs.writeFileSync(conf, nginxConf(), { mode: 0o644 });
     const managed = path.join(root, 'managed');
-    const beforeGen = 'b'.repeat(64);
-    const nextGen = 'c'.repeat(64);
-    for (const gen of [beforeGen, nextGen]) {
+    mkdir(managed, 0o700);
+    const baselinePage = Buffer.from('<!doctype html><title>baseline</title>\n');
+    const candidatePage = Buffer.from('<!doctype html><title>candidate</title>\n');
+    const treeDigest = (entries) => {
+      const lines = entries.map(([rel, bytes]) => `${rel}\t${crypto.createHash('sha256').update(bytes).digest('hex')}`).sort();
+      return crypto.createHash('sha256').update(`${lines.join('\n')}\n`).digest('hex');
+    };
+    const beforeGen = treeDigest([['status/index.html', baselinePage], ['dashboard/index.html', baselinePage]]);
+    const nextGen = treeDigest([['status/index.html', candidatePage], ['dashboard/index.html', candidatePage]]);
+    const observationDigest = treeDigest([['status/index.html', baselinePage]]);
+    const candidateDigest = treeDigest([['status/index.html', candidatePage]]);
+    for (const [gen, page] of [[beforeGen, baselinePage], [nextGen, candidatePage]]) {
       mkdir(path.join(managed, 'generations', gen, 'status'), 0o755);
       mkdir(path.join(managed, 'generations', gen, 'dashboard'), 0o755);
+      fs.writeFileSync(path.join(managed, 'generations', gen, 'status', 'index.html'), page);
+      fs.writeFileSync(path.join(managed, 'generations', gen, 'dashboard', 'index.html'), page);
     }
+    fs.writeFileSync(path.join(statusDir, 'index.html'), baselinePage);
     const fixtureTrees = [appBaseline, appCandidate, path.join(root, 'artifacts'), path.join(root, 'apps'), path.join(root, 'overrides'), path.join(root, 'sites'), path.join(root, 'ipc'), statusDir, dashDir];
     const chown = spawnSync('sudo', ['chown', '-R', '504:20', ...fixtureTrees], { encoding: 'utf8' });
     if (chown.status !== 0) throw new Error(`chown failed: ${(chown.stderr || '').slice(-200)}`);
@@ -229,9 +257,9 @@ async function proveIntegratedRelease({ repoRoot } = {}) {
       manifestDigest: custody.manifestDigest,
       sourceCommit: custody.sourceCommit,
       sourceTree: custody.sourceTree,
-      ready: { beforeGeneration: beforeGen, nextGeneration: nextGen, observationDigest: 'd'.repeat(64), candidateDigest: 'e'.repeat(64) },
-      readySha256: 'f'.repeat(64),
-      plan: { bindingDigest: '9'.repeat(64) },
+      ready: { beforeGeneration: beforeGen, nextGeneration: nextGen, observationDigest, candidateDigest },
+      readySha256: crypto.createHash('sha256').update(JSON.stringify({ beforeGeneration: beforeGen, nextGeneration: nextGen, observationDigest, candidateDigest, manifestDigest: custody.manifestDigest })).digest('hex'),
+      plan: { bindingDigest: crypto.createHash('sha256').update(JSON.stringify({ beforeGeneration: beforeGen, nextGeneration: nextGen, observedProxyId: proxyId, observedApiId: apiId, manifestDigest: custody.manifestDigest })).digest('hex') },
       managedRoot: managed,
       proxyCidFile: path.join(privateDir, 'proxy.cid'),
       proxyBaselineCidFile: path.join(privateDir, 'proxy-baseline.cid'),
@@ -258,16 +286,23 @@ async function proveIntegratedRelease({ repoRoot } = {}) {
       runnerDigest: fileDigest(EXECUTOR_FILE),
       verifierDigest: fileDigest(path.join(__dirname, 'v236-operator-adapter.cjs')),
       custody: { root: repoRoot, stageDir },
-      hooks: { deadlineMs: 30000, intervalMs: 250, probeTimeoutMs: 2000 },
+      hooks: { deadlineMs: 30000, intervalMs: 250, probeTimeoutMs: 2000, budgetMs: 90000 },
     });
     report.runnerDigest = adapter.runnerDigest;
     report.verifierDigest = adapter.verifierDigest;
+    report.bindings = {
+      beforeGeneration: beforeGen,
+      nextGeneration: nextGen,
+      observationDigest,
+      candidateDigest,
+      readySha256: packet.readySha256,
+      bindingDigest: packet.planBindingDigest,
+      placeholder: false,
+    };
     adapter.runPreflight();
     const forward = [];
-    for (const step of packet.forward) {
-      if (step.id.startsWith('proxy-')) break;
-      forward.push(adapter.runStep(step));
-    }
+    for (const step of packet.forward) forward.push(adapter.runStep(step));
+    report.phaseTrace = forward.map((row) => ({ id: row.id, outcome: row.outcome || null }));
     const byId = (id) => forward.find((row) => row.id === id);
     const admin = byId('api-verify-loopback-admin-check');
     const notes = byId('api-verify-loopback-notifications');
@@ -279,48 +314,48 @@ async function proveIntegratedRelease({ repoRoot } = {}) {
     report.notifications = { status: notes && notes.detail === 'http-200' ? 200 : null, attempts: notes ? notes.attempts : 0, elapsedMs: notes ? notes.elapsedMs : 0 };
     report.delayedStartup = { elapsedMs: report.admin.elapsedMs };
     const journalText = fs.readFileSync(path.join(privateDir, 'stage.journal'), 'utf8');
-    if (report.admin.status !== 401 || report.notifications.status !== 200 || !report.closureComparison.ok) {
-      report.blocker = `forward incomplete admin=${report.admin.status} notifications=${report.notifications.status} closure=${report.closureComparison.reason || report.closureComparison.ok}`;
+    const proxyVerified = forward.find((row) => row.id === 'proxy-verify-public-and-api' && row.outcome === 'ran');
+    if (report.admin.status !== 401 || report.notifications.status !== 200 || !report.closureComparison.ok || !proxyVerified) {
+      report.blocker = `forward incomplete admin=${report.admin.status} notifications=${report.notifications.status} closure=${report.closureComparison.reason || report.closureComparison.ok} proxy=${Boolean(proxyVerified)}`;
       return report;
     }
     const candidateId = fs.readFileSync(path.join(privateDir, 'api.cid'), 'utf8').trim();
     const candidate = adapter.inspect(candidateId);
     report.imageId = candidate && candidate.imageId;
-    report.proxyRoute = { ok: Boolean(route && route.outcome === 'ran') };
-    const failId = must(['create', '--name', names.fail, '--user', '504:20', '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true', '--entrypoint', ENTRYPOINT, apiImage, 'node', '-e', 'setTimeout(() => process.exit(7), 300)']);
-    owned.push(failId);
-    must(['start', failId]);
+    report.failureTarget = 'packet-candidate';
+    report.proxyRoute = { ok: Boolean(route && route.outcome === 'ran') && Boolean(forward.find((row) => row.id === 'proxy-verify-public-and-api' && row.outcome === 'ran')) };
     const failStarted = Date.now();
+    must(['exec', candidateId, 'touch', '/tmp/v236-fail']);
     let failed = null;
-    while (Date.now() - failStarted < 10000) {
-      const row = JSON.parse(must(['inspect', failId]))[0];
+    while (Date.now() - failStarted < 15000) {
+      const row = JSON.parse(must(['inspect', candidateId]))[0];
       if (row.State.Running !== true && row.State.Status === 'exited') { failed = row; break; }
       spawnSync('sleep', ['0.2']);
     }
-    if (!failed || failed.State.ExitCode !== 7) throw new Error('startup failure was not observed');
-    const removed = adapter.diagnoseAndRemove(failId);
-    owned.splice(owned.indexOf(failId), 1);
-    report.failureDiagnostic = removed.diagnostic;
-    report.failureRemoved = removed.removed === true && adapter.inspect(failId) === null;
+    if (!failed || failed.State.ExitCode !== 7 || failed.Id !== candidateId) throw new Error('packet candidate failure was not observed');
+    const journalFile = path.join(privateDir, 'stage.journal');
+    fs.chmodSync(journalFile, 0o400);
+    const uncertain = adapter.diagnoseAndRemove(candidateId);
+    fs.chmodSync(journalFile, 0o600);
+    report.failureDiagnostic = uncertain.diagnostic;
+    report.failureRemoved = uncertain.removed === true && adapter.inspect(candidateId) === null;
+    report.journalUncertainty = {
+      claimedRecovery: uncertain.claimedRecovery === true,
+      uncertain: uncertain.journalUncertain === true,
+      writeFailureObserved: uncertain.journalUncertain === true && uncertain.claimedRecovery === false,
+    };
     const recovery = adapter.recover();
     report.selected = recovery.selected;
     const retained = adapter.inspect(apiId);
     report.retainedRestored = Boolean(retained && retained.running && retained.id === apiId && retained.name === names.api);
     report.candidateAbsent = adapter.inspect(candidateId) === null;
+    const restoredRoute = recovery.selected === 'postExposureRollback' ? 'proxy-post-exposure-verify-public-and-api' : 'api-inverse-verify-public-and-api';
     report.proxyRoute = {
-      ok: report.proxyRoute.ok && recovery.results.some((row) => row.id === 'api-inverse-verify-public-and-api' && row.outcome === 'ran'),
+      ok: report.proxyRoute.ok && recovery.results.some((row) => row.id === restoredRoute && row.outcome === 'ran'),
     };
-    report.falseRecovery = report.retainedRestored !== true || report.candidateAbsent !== true;
-    fs.chmodSync(path.join(privateDir, 'stage.journal'), 0o400);
-    const extra = must(['create', '--name', `${names.fail}b`, '--user', '504:20', '--read-only', '--cap-drop', 'ALL', '--entrypoint', ENTRYPOINT, apiImage, 'node', '-e', 'process.exit(7)']);
-    owned.push(extra);
-    must(['start', extra]);
-    spawnSync('sleep', ['0.5']);
-    const uncertain = adapter.diagnoseAndRemove(extra);
-    owned.splice(owned.indexOf(extra), 1);
-    report.journalUncertainty = { claimedRecovery: uncertain.claimedRecovery === true, uncertain: uncertain.journalUncertain === true };
-    const after = fs.readFileSync(path.join(privateDir, 'stage.journal'), 'utf8');
-    if (after !== journalText && uncertain.journalUncertain !== true) report.falseRecovery = true;
+    report.falseRecovery = report.retainedRestored !== true || report.candidateAbsent !== true || report.journalUncertainty.writeFailureObserved !== true;
+    const after = fs.readFileSync(journalFile, 'utf8');
+    if (after !== journalText && report.journalUncertainty.uncertain !== true) report.falseRecovery = true;
     if (before.join() !== liveIds().join()) throw new Error('live runtime identity changed');
     report.ready = report.failureRemoved && report.retainedRestored && report.candidateAbsent && report.proxyRoute.ok && report.closureComparison.ok && report.closureComparison.count === 56 && report.admin.elapsedMs >= 500 && !report.falseRecovery;
     return report;

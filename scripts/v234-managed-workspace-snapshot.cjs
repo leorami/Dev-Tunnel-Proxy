@@ -724,6 +724,18 @@ function closureProbeScript(rows) {
   return `const fs=require("fs"),c=require("crypto");for(const f of ${JSON.stringify(files)})console.log(f,c.createHash("sha256").update(fs.readFileSync("/app/"+f)).digest("hex"));`;
 }
 
+function fixtureProxyProbe(subject, proxyId, paths) {
+  const probe = {
+    policy: 'fixture-ephemeral-loopback',
+    via: 'proxy-exec',
+    subject,
+    paths,
+    expectedStatus: 200,
+  };
+  if (proxyId) probe.proxyId = proxyId;
+  return { expectedStatus: 200, probe };
+}
+
 function probeExtras(portPolicy, probe) {
   if (portPolicy !== 'fixture-ephemeral-loopback') return { expectedStatus: probe.expectedStatus };
   return {
@@ -976,7 +988,9 @@ function buildPrivateOperatorPacket({
       exposureBoundary: 'EXPOSED_FROM_FIRST_START',
       note: 'Once candidate starts listening, treat candidate as exposed even if subsequent health/route checks fail.',
     }),
-    cmdEntry('proxy-verify-public-and-api', 'proxy-verify', publicRouteCheck),
+    cmdEntry('proxy-verify-public-and-api', 'proxy-verify', publicRouteCheck, portPolicy === 'fixture-ephemeral-loopback'
+      ? fixtureProxyProbe('proxy-candidate', null, ['/health.json', '/devproxy/api/notifications/health'])
+      : {}),
   );
 
   // Pre-exposure recovery is ONLY valid when the candidate proxy is proven never started.
@@ -988,7 +1002,9 @@ function buildPrivateOperatorPacket({
     cmdEntry('proxy-pre-exposure-reconnect-retained', 'proxy-pre-exposure', ['docker', 'network', 'connect', ...proxyAliases, proxyNet, observedProxy.containerId], { retainedIdentity: proxyIdentity, requires: 'Observe retained ID: skip if the exact connection is already restored; refuse if it is running but disconnected' }),
     cmdEntry('proxy-pre-exposure-rename-retained', 'proxy-pre-exposure', ['docker', 'rename', observedProxy.containerId, canonicalProxyName], { retainedIdentity: proxyIdentity, requires: 'Observe retained ID name; canonical name must be free; skip only if already the exact retained ID' }),
     cmdEntry('proxy-pre-exposure-start-retained', 'proxy-pre-exposure', ['docker', 'start', observedProxy.containerId], { retainedIdentity: proxyIdentity }),
-    cmdEntry('proxy-pre-exposure-verify-public-and-api', 'proxy-verify', publicRouteCheck),
+    cmdEntry('proxy-pre-exposure-verify-public-and-api', 'proxy-verify', publicRouteCheck, portPolicy === 'fixture-ephemeral-loopback'
+      ? fixtureProxyProbe('retained', observedProxy.containerId, ['/health.json', '/devproxy/api/notifications/health'])
+      : {}),
   );
 
   // Post-exposure rollback (mandatory once candidate proxy started): disable restart, stop and remove
@@ -1003,7 +1019,9 @@ function buildPrivateOperatorPacket({
     cmdEntry('proxy-post-exposure-create-managed-baseline', 'proxy-post-exposure', ['docker', ...proxyBaselineCreateArgs], { cidfile: baselineCidFile, candidateIdentity: baselineIdentity }),
     candidateStep('proxy-post-exposure-inspect-managed-baseline', 'proxy-post-exposure', ['docker', 'inspect', '@candidate-id'], baselineIdentity),
     candidateStep('proxy-post-exposure-start-managed-baseline', 'proxy-post-exposure', ['docker', 'start', '@candidate-id'], baselineIdentity),
-    cmdEntry('proxy-post-exposure-verify-public-and-api', 'proxy-verify', publicRouteCheck),
+    cmdEntry('proxy-post-exposure-verify-public-and-api', 'proxy-verify', publicRouteCheck, portPolicy === 'fixture-ephemeral-loopback'
+      ? fixtureProxyProbe('proxy-baseline', null, ['/health.json', '/devproxy/api/notifications/health'])
+      : {}),
   );
 
   const packetBody = {

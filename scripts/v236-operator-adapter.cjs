@@ -22,6 +22,13 @@ function deepFreeze(value) {
   return Object.freeze(value);
 }
 
+function sameClosure(packetRows, boundRows) {
+  const key = (row) => `${row && row.path}\t${row && row.sha256}`;
+  const left = (Array.isArray(packetRows) ? packetRows : []).map(key).sort();
+  const right = (Array.isArray(boundRows) ? boundRows : []).map(key).sort();
+  return left.length === 56 && left.length === right.length && left.every((value, index) => value === right[index]);
+}
+
 function packetSteps(packet) {
   return [
     ...(packet.preflight || []),
@@ -46,7 +53,13 @@ function createPrivateOperatorAdapter(options = {}) {
   for (const [name, steps] of Object.entries(packet.inverses || {})) unique(steps, name);
   if (options.testedSource !== packet.sourceCommit) throw refused('source binding mismatch');
   if (options.expectedManifestDigest !== packet.manifestDigest) throw refused('manifest binding mismatch');
-  if (options.custody) {
+  const synthetic = options.fixtureContract === 'synthetic-nonlive';
+  if (synthetic) {
+    if (options.custody) throw refused('synthetic fixture cannot carry owner custody');
+    if (options.ownerRuntime === true) throw refused('synthetic fixture cannot install owner runtime');
+  } else if (!options.custody) {
+    throw refused('verified custody required');
+  } else {
     const bound = verifyReleaseCustody({
       ...options.custody,
       testedSource: options.testedSource,
@@ -59,6 +72,7 @@ function createPrivateOperatorAdapter(options = {}) {
     if (bound.manifestDigest !== packet.manifestDigest) throw refused('manifest binding mismatch');
     if (bound.runnerDigest !== runnerDigest) throw refused('runner digest mismatch');
     if (bound.verifierDigest !== verifierDigest) throw refused('verifier digest mismatch');
+    if (!sameClosure(packet.loadedClosureRows, bound.rows)) throw refused('closure rows are not the canonical manifest');
   }
   const executor = createOperatorExecutor({ ...options, packet });
   const byId = new Map(packetSteps(packet).map((step) => [step.id, step]));

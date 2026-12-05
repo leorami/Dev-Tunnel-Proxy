@@ -60,13 +60,19 @@ function strictCompareClosure(expectedRows, stdout) {
 }
 
 function matchInspectedIdentity(expected, row) {
-  if (!expected || !row) return { ok: false, reason: 'identity-missing' };
+  if (!expected || !row || typeof expected !== 'object' || typeof row !== 'object') return { ok: false, reason: 'identity-missing' };
+  if (!expected.imageId || !row.imageId) return { ok: false, reason: 'identity-missing' };
   if (row.imageId !== expected.imageId) return { ok: false, reason: 'image-id' };
   if (row.user !== expected.user) return { ok: false, reason: 'user' };
   if (row.readonlyRootfs !== expected.readonlyRootfs) return { ok: false, reason: 'rootfs' };
+  if (expected.privileged === true || row.privileged === true) return { ok: false, reason: 'privileged' };
+  if (expected.privileged === false && row.privileged !== false) return { ok: false, reason: 'privileged' };
   if (JSON.stringify(row.capDrop || []) !== JSON.stringify(expected.capDrop || [])) return { ok: false, reason: 'caps' };
-  const opt = (value) => JSON.stringify([...(value || [])].sort());
-  if (opt(row.securityOpt) !== opt(expected.securityOpt)) return { ok: false, reason: 'security-opt' };
+  const listed = (value) => JSON.stringify([...(value || [])].sort());
+  if (expected.capAdd || (row.capAdd && row.capAdd.length)) {
+    if (listed(row.capAdd) !== listed(expected.capAdd)) return { ok: false, reason: 'cap-add' };
+  }
+  if (listed(row.securityOpt) !== listed(expected.securityOpt)) return { ok: false, reason: 'security-opt' };
   if (row.restart !== expected.restart) return { ok: false, reason: 'restart' };
   const key = (mount) => [mount.type, mount.source, mount.target, mount.mode].join('|');
   const exp = (expected.mounts || []).map(key).sort();
@@ -74,16 +80,32 @@ function matchInspectedIdentity(expected, row) {
   if (got.length > exp.length) return { ok: false, reason: 'extra-mount' };
   if (JSON.stringify(exp) !== JSON.stringify(got)) return { ok: false, reason: 'mount' };
   const ports = row.publishedPorts || {};
-  for (const binding of Object.values(ports)) {
-    if (!binding || binding.hostIp !== '127.0.0.1') return { ok: false, reason: 'bind-address' };
-    if (FORBIDDEN_HOST_PORTS.has(Number(binding.hostPort))) return { ok: false, reason: 'canonical-port' };
+  const expectedPorts = expected.publishedPorts || null;
+  if (expectedPorts && JSON.stringify(Object.keys(expectedPorts).sort()) !== JSON.stringify(Object.keys(ports).sort())) {
+    return { ok: false, reason: 'port' };
   }
-  if (expected.publishedPorts) {
-    for (const [name, binding] of Object.entries(expected.publishedPorts)) {
+  for (const [name, binding] of Object.entries(ports)) {
+    if (!binding || binding.hostIp !== '127.0.0.1') return { ok: false, reason: 'bind-address' };
+    const wanted = expectedPorts && expectedPorts[name];
+    const forbidden = FORBIDDEN_HOST_PORTS.has(Number(binding.hostPort));
+    const ownerAuthorized = Boolean(wanted) && expected.fixtureEphemeral !== true && Number(wanted.hostPort) === Number(binding.hostPort);
+    if (forbidden && !ownerAuthorized) return { ok: false, reason: 'canonical-port' };
+  }
+  if (expectedPorts) {
+    for (const [name, binding] of Object.entries(expectedPorts)) {
       const found = ports[name];
-      if (!found || found.hostIp !== binding.hostIp || Number(found.hostPort) !== Number(binding.hostPort)) {
-        return { ok: false, reason: 'port' };
-      }
+      if (!found || found.hostIp !== binding.hostIp) return { ok: false, reason: 'port' };
+      if (binding.hostPort != null && Number(found.hostPort) !== Number(binding.hostPort)) return { ok: false, reason: 'port' };
+    }
+  }
+  if (expected.networks) {
+    const names = Object.keys(expected.networks).sort();
+    const gotNames = Object.keys(row.networks || {}).sort();
+    if (JSON.stringify(names) !== JSON.stringify(gotNames)) return { ok: false, reason: 'network' };
+    for (const name of names) {
+      const wanted = [...((expected.networks[name] && expected.networks[name].aliases) || [])].sort();
+      const found = [...(((row.networks || {})[name] && row.networks[name].aliases) || [])].sort();
+      if (JSON.stringify(wanted) !== JSON.stringify(found)) return { ok: false, reason: 'alias' };
     }
   }
   if (expected.platform && row.platform && expected.platform !== row.platform && expected.allowPlatformDifference !== true) {
