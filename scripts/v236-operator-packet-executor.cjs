@@ -328,6 +328,13 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
     if (!candidate) {
       const removal = entries.find((row) => row.kind === 'removed' && row.target === record.id);
       if (removal) return { kind: 'removed', id: record.id, neverStarted: removal.neverStarted === true, retained, canonical };
+      const created = entries.some((row) => row.kind === 'created' && row.candidateId === record.id && row.createStepId === identity.createStepId);
+      if (created) {
+        const startId = String(identity.createStepId || '').replace('create', 'start');
+        const started = entries.some((row) => row.kind === 'exposure' && row.candidateId === record.id)
+          || entries.some((row) => row.kind === 'step-done' && row.stepId === startId && row.outcome === 'ran');
+        return { kind: 'removed', id: record.id, neverStarted: started !== true, retained, canonical };
+      }
       throw refused('CID record names a container that does not exist and was not removed by this journal');
     }
     if (candidate.id !== record.id) throw refused('CID record is not the full container ID');
