@@ -267,6 +267,14 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
   if (typeof docker !== 'function') throw refused('production execution is not authorized: no runner injected');
   if (hooks.closureExpect) throw refused('closure callback override refused');
   const packetSha256 = verifyPacketDigest(packet, expectedPacketSha256);
+  const freeze = (value) => {
+    if (value && typeof value === 'object') {
+      for (const child of Object.values(value)) freeze(child);
+      Object.freeze(value);
+    }
+    return value;
+  };
+  packet = freeze(structuredClone(packet));
   const pinned = packet.executionModel && packet.executionModel.executor;
   const ownBytes = crypto.createHash('sha256').update(fs.readFileSync(__filename)).digest('hex');
   if (!pinned || pinned.sha256 !== ownBytes) throw refused('executor bytes differ from the executor pinned by the packet');
@@ -827,13 +835,17 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
     if (!next || next.id !== step.id) throw refused('exact next step required');
   }
 
-  function runStep(step) {
+  function exactStep(step) {
     if (!step || typeof step.id !== 'string' || !Array.isArray(step.command)) throw refused('malformed step');
-    // Raw export must enforce the same immutable membership/order gate as runSteps.
-    // Callers cannot bypass sequence custody by invoking runStep directly.
     const sequence = sequenceOf(step);
-    if (!sequence) throw refused('exact packet membership required');
-    if (inFlightStep !== step.id) assertNext(step);
+    const pinned = sequence && sequence.find((item) => item.id === step.id);
+    if (!pinned || JSON.stringify(pinned) !== JSON.stringify(step)) throw refused('exact packet membership required');
+    return pinned;
+  }
+
+  function runStep(step) {
+    step = exactStep(step);
+    if (inFlightStep !== step.id) throw refused('operation must use the journaled execution path');
     if (journal.entries().some((row) => row.kind === 'step-failed' && row.stepId === step.id)) {
       throw refused('journal failure cannot be rewritten as success');
     }
@@ -861,7 +873,8 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
 
   function runSteps(steps, { beforeStep = null } = {}) {
     const results = [];
-    for (const step of steps) {
+    for (const supplied of steps) {
+      const step = exactStep(supplied);
       const priorFailure = journal.entries().some((row) => row.kind === 'step-failed' && row.stepId === step.id);
       if (priorFailure) throw refused('journal failure cannot be rewritten as success');
       if (completedIds().has(step.id)) {
@@ -987,7 +1000,7 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
     return { selected, results };
   }
 
-  return Object.freeze({ packetSha256, journal, inspect, byName, resolveIdentity, runStep, runSteps, selectRecovery, recover, diagnoseAndRemove });
+  return Object.freeze({ packetSha256, journal, inspect, byName, resolveIdentity, runStep: (step) => runSteps([step])[0], runSteps, selectRecovery, recover, diagnoseAndRemove });
 }
 
 module.exports = Object.freeze({
