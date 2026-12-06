@@ -355,3 +355,25 @@ test('packet-created candidate holding an owner-shaped name is removable by full
     disposeContext(ctx);
   }
 });
+
+test('raw execution rejects a changed next-step payload before mutation and journals exact execution only once', () => {
+  const ctx = createContext(createSimBackend(), 'unit');
+  try {
+    ctx.forwardUntil('api-stop-immediate');
+    const stop = ctx.packet.forward.find(step => step.id === 'api-stop-immediate');
+    const rename = ctx.packet.forward.find(step => step.id === 'api-rename-immediate');
+    const before = ctx.log.length;
+    assert.throws(() => ctx.executor.runStep({ ...stop, command: rename.command }), /OPERATOR_REFUSED.*membership/i);
+    assert.equal(ctx.log.slice(before).some(argv => argv[0] === 'rename'), false);
+    assert.equal(ctx.executor.inspect(ctx.ids.api).name, ctx.names.api);
+    const result = ctx.executor.runStep(stop);
+    assert.equal(result.outcome, 'ran');
+    assert.equal(ctx.executor.journal.entries().filter(row => row.kind === 'step-done' && row.stepId === stop.id).length, 1);
+    const after = ctx.log.length;
+    assert.equal(ctx.executor.runStep(stop).outcome, 'noop');
+    assert.equal(ctx.log.slice(after).some(argv => argv[0] === 'stop'), false);
+    assert.equal(ctx.executor.journal.entries().filter(row => row.kind === 'step-done' && row.stepId === stop.id).length, 1);
+  } finally {
+    disposeContext(ctx);
+  }
+});
