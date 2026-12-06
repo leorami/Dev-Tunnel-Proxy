@@ -819,9 +819,8 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
     }
     if ((packet.preflight || []).some((item) => item.id === step.id)) return packet.preflight;
     if ((packet.forward || []).some((item) => item.id === step.id)) return packet.forward;
-    for (const steps of Object.values(packet.inverses || {})) {
-      if (steps.some((item) => item.id === step.id)) throw refused('exact next step required');
-    }
+    // Inverse ids outside an active recovery are not a live sequence. exactStep
+    // may still recognize an exact already-completed inverse for a no-effect noop.
     return null;
   }
 
@@ -838,9 +837,21 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
   function exactStep(step) {
     if (!step || typeof step.id !== 'string' || !Array.isArray(step.command)) throw refused('malformed step');
     const sequence = sequenceOf(step);
-    const pinned = sequence && sequence.find((item) => item.id === step.id);
-    if (!pinned || JSON.stringify(pinned) !== JSON.stringify(step)) throw refused('exact packet membership required');
-    return pinned;
+    if (sequence) {
+      const pinned = sequence.find((item) => item.id === step.id);
+      if (!pinned || JSON.stringify(pinned) !== JSON.stringify(step)) throw refused('exact packet membership required');
+      return pinned;
+    }
+    for (const steps of Object.values(packet.inverses || {})) {
+      const pinned = steps.find((item) => item.id === step.id);
+      if (!pinned) continue;
+      if (JSON.stringify(pinned) !== JSON.stringify(step)) throw refused('exact packet membership required');
+      // After recovery-end, only an exact already-completed inverse may proceed
+      // so runSteps can noop with no effects. Never open a new recovery here.
+      if (completedIds().has(step.id) && !activeRecovery()) return pinned;
+      throw refused('exact next step required');
+    }
+    throw refused('exact packet membership required');
   }
 
   function runStep(step) {

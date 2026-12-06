@@ -185,6 +185,19 @@ test('admin 401 and notifications 200 stay distinct checks, including on the ret
 });
 
 test('pinned rename destination is allowed and every other name target is refused', () => {
+  const crypto = require('node:crypto');
+  const digestOf = (body) => crypto.createHash('sha256').update(`${JSON.stringify(body)}\n`).digest('hex');
+  const destructive = (log) => log.filter((argv) => ['stop', 'start', 'rm', 'rename', 'update', 'network'].includes(argv[0]));
+
+  const cases = [
+    { command: (ctx) => ['docker', 'rename', ctx.names.api, ctx.names.api], pattern: /not an operable target/ },
+    { command: (ctx) => ['docker', 'rename', ctx.ids.api, 'somewhere-else'], pattern: /not the pinned name/ },
+    { command: (ctx) => ['docker', 'rename', 'c'.repeat(64), ctx.names.api], pattern: /foreign/ },
+    { command: (ctx) => ['docker', 'rm', '-f', ctx.ids.api], pattern: /forced removal/ },
+    { command: (ctx) => ['docker', 'stop', ctx.names.api], pattern: /not an operable target/ },
+    { command: () => ['sh', '-c', 'rm -rf /'], pattern: /not a docker step|unapproved/i },
+  ];
+
   const ctx = createContext(createSimBackend(), 'unit');
   try {
     ctx.forwardUntil('api-start-candidate');
@@ -197,20 +210,63 @@ test('pinned rename destination is allowed and every other name target is refuse
       () => ctx.executor.recover({ beforeStep: (step) => { if (step.id === rename.id) throw stop; } }),
       (error) => error === stop || error.code === 'STOP_AT_RENAME',
     );
-    const refuse = (command, pattern) => {
-      const before = ctx.log.filter((argv) => ['stop', 'start', 'rm', 'rename', 'update', 'network'].includes(argv[0])).length;
-      assert.throws(() => ctx.executor.runStep({ ...rename, command }), (error) => error.code === 'OPERATOR_REFUSED' && pattern.test(error.message));
-      const after = ctx.log.filter((argv) => ['stop', 'start', 'rm', 'rename', 'update', 'network'].includes(argv[0])).length;
-      assert.equal(after, before);
-    };
-    refuse(['docker', 'rename', ctx.names.api, ctx.names.api], /not an operable target/);
-    refuse(['docker', 'rename', ctx.ids.api, 'somewhere-else'], /not the pinned name/);
-    refuse(['docker', 'rename', 'c'.repeat(64), ctx.names.api], /foreign/);
-    refuse(['docker', 'rm', '-f', ctx.ids.api], /forced removal/);
-    refuse(['docker', 'stop', ctx.names.api], /not an operable target/);
-    refuse(['sh', '-c', 'rm -rf /'], /not a docker step|unapproved|membership|exact next step/i);
+    // Caller mutation of the same step id is refused by exact packet membership
+    // before any lower-level rename/removal rule runs.
+    for (const item of cases) {
+      const before = destructive(ctx.log).length;
+      assert.throws(
+        () => ctx.executor.runStep({ ...rename, command: item.command(ctx) }),
+        (error) => error.code === 'OPERATOR_REFUSED' && /exact packet membership/i.test(error.message),
+      );
+      assert.equal(destructive(ctx.log).length, before);
+    }
   } finally {
     disposeContext(ctx);
+  }
+
+  // Lower-level operable-target / pinned-name / forced-removal guards still need
+  // coverage: bake each argv into an isolated valid pinned packet so membership
+  // passes and the retained-step rules refuse with zero destructive effects.
+  for (const item of cases) {
+    const isolated = createContext(createSimBackend(), 'unit');
+    try {
+      const { packetSha256: _ignored, ...body } = structuredClone(isolated.packet);
+      const steps = body.inverses.apiOnlyRecovery;
+      const index = steps.findIndex((step) => step.id === 'api-inverse-rename-retained');
+      assert.ok(index >= 0);
+      steps[index] = { ...steps[index], command: item.command(isolated) };
+      const digest = digestOf(body);
+      const pinned = { ...body, packetSha256: digest };
+      const journalFile = path.join(isolated.layout.private, `pinned-${digest.slice(0, 12)}.journal`);
+      const executor = createOperatorExecutor({
+        packet: pinned,
+        docker: isolated.runner,
+        journalFile,
+        expectedPacketSha256: digest,
+      });
+      const rename = pinned.inverses.apiOnlyRecovery[index];
+      const haltForward = Object.assign(new Error('stop-before-start'), { code: 'STOP_BEFORE_START' });
+      executor.runSteps(pinned.preflight);
+      assert.throws(
+        () => executor.runSteps(pinned.forward, {
+          beforeStep: (step) => { if (step.id === 'api-start-candidate') throw haltForward; },
+        }),
+        (error) => error === haltForward || error.code === 'STOP_BEFORE_START',
+      );
+      const halt = Object.assign(new Error('stop-at-rename'), { code: 'STOP_AT_RENAME' });
+      assert.throws(
+        () => executor.recover({ beforeStep: (step) => { if (step.id === rename.id) throw halt; } }),
+        (error) => error === halt || error.code === 'STOP_AT_RENAME',
+      );
+      const before = destructive(isolated.log).length;
+      assert.throws(
+        () => executor.runStep(rename),
+        (error) => error.code === 'OPERATOR_REFUSED' && item.pattern.test(error.message),
+      );
+      assert.equal(destructive(isolated.log).length, before);
+    } finally {
+      disposeContext(isolated);
+    }
   }
 });
 

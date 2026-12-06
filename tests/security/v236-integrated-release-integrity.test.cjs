@@ -377,3 +377,29 @@ test('raw execution rejects a changed next-step payload before mutation and jour
     disposeContext(ctx);
   }
 });
+
+test('completed inverse after recovery-end noops exact identity and refuses mutation without a new recovery', () => {
+  const ctx = createContext(createSimBackend(), 'unit');
+  try {
+    ctx.forwardUntil('api-start-candidate');
+    const recovery = ctx.executor.recover();
+    assert.equal(recovery.selected, 'apiOnlyRecovery');
+    const last = recovery.results[recovery.results.length - 1];
+    const step = ctx.packet.inverses.apiOnlyRecovery.find((item) => item.id === last.id);
+    assert.ok(step);
+    const begins = ctx.executor.journal.entries().filter((row) => row.kind === 'recovery-begin').length;
+    const dones = ctx.executor.journal.entries().filter((row) => row.kind === 'step-done' && row.stepId === step.id).length;
+    const before = ctx.log.length;
+    assert.equal(ctx.executor.runStep(step).outcome, 'noop');
+    assert.equal(ctx.log.slice(before).length, 0);
+    assert.equal(ctx.executor.journal.entries().filter((row) => row.kind === 'recovery-begin').length, begins);
+    assert.equal(ctx.executor.journal.entries().filter((row) => row.kind === 'step-done' && row.stepId === step.id).length, dones);
+    assert.throws(
+      () => ctx.executor.runStep({ ...step, command: ['docker', 'rm', '-f', ctx.ids.api] }),
+      /OPERATOR_REFUSED.*membership/i,
+    );
+    assert.equal(ctx.log.slice(before).some((argv) => argv[0] === 'rm'), false);
+  } finally {
+    disposeContext(ctx);
+  }
+});
