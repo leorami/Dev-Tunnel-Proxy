@@ -829,6 +829,11 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
 
   function runStep(step) {
     if (!step || typeof step.id !== 'string' || !Array.isArray(step.command)) throw refused('malformed step');
+    // Raw export must enforce the same immutable membership/order gate as runSteps.
+    // Callers cannot bypass sequence custody by invoking runStep directly.
+    const sequence = sequenceOf(step);
+    if (!sequence) throw refused('exact packet membership required');
+    if (inFlightStep !== step.id) assertNext(step);
     if (journal.entries().some((row) => row.kind === 'step-failed' && row.stepId === step.id)) {
       throw refused('journal failure cannot be rewritten as success');
     }
@@ -941,7 +946,10 @@ function createOperatorExecutor({ packet, docker, journalFile, verify = null, ex
     const row = inspect(id);
     if (!row || row.id !== id) throw refused('failure container is not inspectable');
     if (row.id === matched.retainedId) throw refused('retained identity is not a failure target');
-    if (row.name === 'dev-proxy' || row.name === 'dev-proxy-config-api' || row.name === 'dev-ngrok') throw refused('canonical name is not a failure target');
+    // Authorization is the packet-created full CID, durable create journal, and
+    // observed exited state — never the container name. A packet candidate that
+    // holds a canonical owner-shaped name remains removable by exact ID only.
+    // Retained/foreign containers never match the CID+journal gate above.
     if (row.running || (row.status !== 'exited' && row.status !== 'dead')) throw refused('failure target is not an observed exited candidate');
     const started = Date.parse(row.startedAt || '');
     const finished = Date.parse(row.finishedAt || '');

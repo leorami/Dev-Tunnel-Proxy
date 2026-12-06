@@ -167,7 +167,9 @@ test('admin 401 and notifications 200 stay distinct checks, including on the ret
     assert.equal(notesResult.subjectId, candidateId);
     assert.ok(calls.includes(admin.id) && calls.includes(notes.id));
     assert.ok(pinned.every((id) => id === candidateId));
-    assert.throws(() => lie.runStep(admin), /caller-selected identity refused/);
+    // A separate executor without the forward journal cannot replay the verify
+    // step: sequence membership/order refuses before any identity callback.
+    assert.throws(() => lie.runStep(admin), /caller-selected identity refused|exact next step required|membership/i);
     attempt = 0;
     const recovery = ctx.adapter.recover();
     const inverse = recovery.results.find((row) => row.id === 'api-inverse-verify-loopback-admin-check');
@@ -186,12 +188,15 @@ test('pinned rename destination is allowed and every other name target is refuse
   const ctx = createContext(createSimBackend(), 'unit');
   try {
     ctx.forwardUntil('api-start-candidate');
-    ctx.executor.recover();
     const rename = ctx.packet.inverses.apiOnlyRecovery.find((step) => step.id === 'api-inverse-rename-retained');
     assert.equal(rename.command[1], 'rename');
     assert.equal(rename.command[2], ctx.ids.api);
     assert.equal(rename.command[3], ctx.names.api);
-    const identity = rename.retainedIdentity;
+    const stop = Object.assign(new Error('stop-at-rename'), { code: 'STOP_AT_RENAME' });
+    assert.throws(
+      () => ctx.executor.recover({ beforeStep: (step) => { if (step.id === rename.id) throw stop; } }),
+      (error) => error === stop || error.code === 'STOP_AT_RENAME',
+    );
     const refuse = (command, pattern) => {
       const before = ctx.log.filter((argv) => ['stop', 'start', 'rm', 'rename', 'update', 'network'].includes(argv[0])).length;
       assert.throws(() => ctx.executor.runStep({ ...rename, command }), (error) => error.code === 'OPERATOR_REFUSED' && pattern.test(error.message));
@@ -203,7 +208,7 @@ test('pinned rename destination is allowed and every other name target is refuse
     refuse(['docker', 'rename', 'c'.repeat(64), ctx.names.api], /foreign/);
     refuse(['docker', 'rm', '-f', ctx.ids.api], /forced removal/);
     refuse(['docker', 'stop', ctx.names.api], /not an operable target/);
-    refuse(['sh', '-c', 'rm -rf /'], /not a docker step|unapproved/);
+    refuse(['sh', '-c', 'rm -rf /'], /not a docker step|unapproved|membership|exact next step/i);
   } finally {
     disposeContext(ctx);
   }
