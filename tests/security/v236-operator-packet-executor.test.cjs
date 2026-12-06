@@ -101,11 +101,13 @@ test('V236 executor refuses forced removal and an unverified candidate removal w
   withContext((ctx) => {
     ctx.forwardUntil('proxy-start-candidate');
     const identity = ctx.packet.forward.find((step) => step.id === 'proxy-create-candidate').candidateIdentity;
-    assert.throws(() => ctx.executor.runStep({ id: 'x', phase: 'proxy-pre-exposure', command: ['docker', 'rm', '-f', '@candidate-id'], candidateIdentity: identity }), /forced removal refused/);
+    // Non-members are refused before any removal rule runs.
+    assert.throws(() => ctx.executor.runStep({ id: 'x', phase: 'proxy-pre-exposure', command: ['docker', 'rm', '-f', '@candidate-id'], candidateIdentity: identity }), /forced removal refused|exact packet membership/);
     ctx.executor.runStep(ctx.packet.forward.find((step) => step.id === 'proxy-start-candidate'));
     const removal = ctx.packet.inverses.postExposureRollback.find((step) => step.id === 'proxy-post-exposure-remove-candidate');
-    assert.throws(() => ctx.executor.runStep(removal), /still running/);
+    // Inverse steps outside an active recovery are refused by sequence custody.
+    assert.throws(() => ctx.executor.runStep(removal), /still running|exact next step/);
     const unstartedOnly = ctx.packet.inverses.preExposureRecovery.find((step) => step.id === 'proxy-pre-exposure-cleanup-unstarted');
-    assert.throws(() => ctx.executor.runStep(unstartedOnly), /candidate identity refused/);
+    assert.throws(() => ctx.executor.runStep(unstartedOnly), /candidate identity refused|exact next step/);
   });
 });

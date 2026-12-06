@@ -54,9 +54,15 @@ function createPrivateOperatorAdapter(options = {}) {
   if (options.testedSource !== packet.sourceCommit) throw refused('source binding mismatch');
   if (options.expectedManifestDigest !== packet.manifestDigest) throw refused('manifest binding mismatch');
   const synthetic = options.fixtureContract === 'synthetic-nonlive';
+  // Real vs synthetic is structural: custody XOR synthetic fixture contract.
+  // A caller-declared ownerRuntime flag is never authorization for real mode.
+  if (options.ownerRuntime === true) {
+    throw refused(synthetic
+      ? 'synthetic fixture cannot install owner runtime'
+      : 'owner mode is not caller-declared; verified custody is required');
+  }
   if (synthetic) {
     if (options.custody) throw refused('synthetic fixture cannot carry owner custody');
-    if (options.ownerRuntime === true) throw refused('synthetic fixture cannot install owner runtime');
   } else if (!options.custody) {
     throw refused('verified custody required');
   } else {

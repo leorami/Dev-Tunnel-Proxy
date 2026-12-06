@@ -292,3 +292,66 @@ test('absent proxy after an uncertain start never selects the pre-exposure inver
     }
   }
 });
+
+test('raw executor runStep enforces packet membership and sequence order', () => {
+  const ctx = createContext(createSimBackend(), 'unit');
+  try {
+    ctx.adapter.runPreflight();
+    const rename = ctx.packet.forward.find((step) => step.id === 'api-rename-immediate');
+    const before = ctx.log.length;
+    assert.throws(() => ctx.executor.runStep(rename), /OPERATOR_REFUSED.*(membership|next step|exact)/i);
+    assert.equal(ctx.log.slice(before).some((argv) => argv[0] === 'rename'), false);
+    assert.throws(
+      () => ctx.executor.runStep({ id: 'not-a-packet-step', phase: 'preflight', command: ['docker', 'inspect', ctx.ids.api] }),
+      /OPERATOR_REFUSED.*(membership|exact)/i,
+    );
+  } finally {
+    disposeContext(ctx);
+  }
+});
+
+test('caller-declared ownerRuntime is never real-mode authorization', () => {
+  const ctx = createContext(createSimBackend(), 'unit');
+  try {
+    assert.throws(() => createPrivateOperatorAdapter({
+      packet: ctx.packet,
+      docker: () => { throw new Error('ownerRuntime must be refused before a runner call'); },
+      journalFile: path.join(ctx.layout.private, 'owner-flag.journal'),
+      expectedPacketSha256: ctx.packet.packetSha256,
+      testedSource: ctx.packet.sourceCommit,
+      expectedManifestDigest: ctx.packet.manifestDigest,
+      runnerDigest: fileDigest(EXECUTOR_FILE),
+      verifierDigest: fileDigest(require.resolve('../../scripts/v236-operator-adapter.cjs')),
+      ownerRuntime: true,
+    }), /OPERATOR_REFUSED.*(owner mode|owner runtime|custody)/i);
+  } finally {
+    disposeContext(ctx);
+  }
+});
+
+test('packet-created candidate holding an owner-shaped name is removable by full CID only', () => {
+  const ctx = createContext(createSimBackend(), 'unit');
+  try {
+    ctx.forwardUntil('api-verify-loopback-admin-check');
+    const candidateId = fs.readFileSync(path.join(ctx.layout.private, 'api.cid'), 'utf8').trim();
+    const container = ctx.backend.sim.containers.get(candidateId);
+    assert.ok(container);
+    // Simulate an owner-shaped identity on the packet-created candidate only.
+    // Removal must still authorize by full CID + journal + exited state.
+    container.name = 'dev-proxy-config-api';
+    container.running = false;
+    container.status = 'exited';
+    container.exitCode = 7;
+    container.finishedAt = container.startedAt || new Date().toISOString();
+    const foreign = ctx.backend.createForeign('dev-proxy');
+    const beforeForeign = ctx.adapter.inspect(foreign);
+    const result = ctx.adapter.diagnoseAndRemove(candidateId);
+    assert.equal(result.removed, true);
+    assert.equal(ctx.adapter.inspect(candidateId), null);
+    assert.equal(ctx.adapter.inspect(foreign).id, foreign);
+    assert.equal(beforeForeign.id, foreign);
+    assert.throws(() => ctx.adapter.diagnoseAndRemove(foreign), /OPERATOR_REFUSED/);
+  } finally {
+    disposeContext(ctx);
+  }
+});

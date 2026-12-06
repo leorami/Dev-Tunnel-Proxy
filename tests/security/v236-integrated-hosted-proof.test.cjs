@@ -42,6 +42,8 @@ test('integrated operator and real closure on hosted CI', { timeout: 300000 }, a
   assert.equal(report.failureRemoved, true);
   assert.equal(report.retainedRestored, true);
   assert.equal(report.proxyRoute.ok, true);
+  assert.equal(report.managedWorkspace.ok, true, 'restored managed baseline generation and route required');
+  assert.equal(report.managedWorkspace.beforeGeneration, report.bindings.beforeGeneration);
   assert.equal(report.candidateAbsent, true);
   assert.equal(report.falseRecovery, false);
   assert.equal(report.journalUncertainty.claimedRecovery, false);

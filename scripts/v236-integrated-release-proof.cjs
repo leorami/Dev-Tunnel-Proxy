@@ -350,10 +350,55 @@ async function proveIntegratedRelease({ repoRoot } = {}) {
     report.retainedRestored = Boolean(retained && retained.running && retained.id === apiId && retained.name === names.api);
     report.candidateAbsent = adapter.inspect(candidateId) === null;
     const restoredRoute = recovery.selected === 'postExposureRollback' ? 'proxy-post-exposure-verify-public-and-api' : 'api-inverse-verify-public-and-api';
-    report.proxyRoute = {
-      ok: report.proxyRoute.ok && recovery.results.some((row) => row.id === restoredRoute && row.outcome === 'ran'),
+    // Production parity requires the restored managed baseline generation and
+    // route, not merely a fixture page or a successful process exit code.
+    const expectedBaselineStatus = path.join(managed, 'generations', beforeGen, 'status');
+    const expectedBaselineDashboard = path.join(managed, 'generations', beforeGen, 'dashboard');
+    const restoredProxy = adapter.byName(names.proxy);
+    const mountSource = (target) => {
+      const mounts = (restoredProxy && restoredProxy.mounts) || [];
+      const found = mounts.find((mount) => mount.target === target);
+      return found ? found.source : null;
     };
-    report.falseRecovery = report.retainedRestored !== true || report.candidateAbsent !== true || report.journalUncertainty.writeFailureObserved !== true;
+    const generationBytes = {
+      status: fs.existsSync(path.join(expectedBaselineStatus, 'index.html'))
+        ? fs.readFileSync(path.join(expectedBaselineStatus, 'index.html'))
+        : null,
+      dashboard: fs.existsSync(path.join(expectedBaselineDashboard, 'index.html'))
+        ? fs.readFileSync(path.join(expectedBaselineDashboard, 'index.html'))
+        : null,
+    };
+    report.managedWorkspace = {
+      selected: recovery.selected,
+      beforeGeneration: beforeGen,
+      statusSource: mountSource('/usr/share/nginx/html/status'),
+      dashboardSource: mountSource('/usr/share/nginx/html/dashboard'),
+      baselineStatusBytes: generationBytes.status && crypto.createHash('sha256').update(generationBytes.status).digest('hex'),
+      expectedBaselinePage: crypto.createHash('sha256').update(baselinePage).digest('hex'),
+      ok: false,
+    };
+    if (recovery.selected === 'postExposureRollback') {
+      report.managedWorkspace.ok = Boolean(restoredProxy && restoredProxy.running
+        && report.managedWorkspace.statusSource === expectedBaselineStatus
+        && report.managedWorkspace.dashboardSource === expectedBaselineDashboard
+        && report.managedWorkspace.baselineStatusBytes === report.managedWorkspace.expectedBaselinePage
+        && generationBytes.dashboard
+        && crypto.createHash('sha256').update(generationBytes.dashboard).digest('hex') === report.managedWorkspace.expectedBaselinePage);
+    } else {
+      // api-only / pre-exposure paths keep the original fixture mounts; still
+      // require the baseline generation bytes to remain intact on disk.
+      report.managedWorkspace.ok = Boolean(
+        report.managedWorkspace.baselineStatusBytes === report.managedWorkspace.expectedBaselinePage
+        && generationBytes.dashboard
+        && crypto.createHash('sha256').update(generationBytes.dashboard).digest('hex') === report.managedWorkspace.expectedBaselinePage,
+      );
+    }
+    report.proxyRoute = {
+      ok: report.proxyRoute.ok
+        && recovery.results.some((row) => row.id === restoredRoute && row.outcome === 'ran')
+        && report.managedWorkspace.ok === true,
+    };
+    report.falseRecovery = report.retainedRestored !== true || report.candidateAbsent !== true || report.journalUncertainty.writeFailureObserved !== true || report.managedWorkspace.ok !== true;
     const after = fs.readFileSync(journalFile, 'utf8');
     if (after !== journalText && report.journalUncertainty.uncertain !== true) report.falseRecovery = true;
     if (before.join() !== liveIds().join()) throw new Error('live runtime identity changed');
