@@ -4,6 +4,8 @@ This index makes durable product and security decisions discoverable across chat
 
 ## Core / product
 
+- [Pierloom brand foundation](brand/BRAND.md) — candidate public identity and controlled repository rename; not installed
+
 - [Current operational state](CURRENT_OPERATIONAL_STATE.md) — present-tense secure-mode Calliope capability and evidence boundaries (source docs; not automatic live sync)
 - [Product outcomes](PRODUCT.md)
 - [Architecture](ARCHITECTURE.md)

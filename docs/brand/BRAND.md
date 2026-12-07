@@ -1,0 +1,27 @@
+# Pierloom brand foundation
+
+Status: proposed public-facing identity on an isolated source branch. No installed application, release source, repository metadata or license change.
+
+## Identity
+
+- Display name: **Pierloom**; wordmark: **pierloom**.
+- Promise: **One domain. Many apps.**
+- Supporting line: **Build locally. Share globally.**
+- Category: self-hosted development routing and sharing workspace.
+- Voice: human, calm and precise; lead with outcomes, progressively disclose infrastructure. Do not claim universal security, automatic healing, one-command installation or released commercial features without evidence.
+
+## Mark and palette
+
+The editable [SVG mark](pierloom-mark.svg) depicts three application routes woven through a shared gateway. Keep its dark field for both themes; use the actual product name as accessible text alongside it. Palette: harbor #142D3B, Pacific #75B9EC, sea glass #76D5BE, ivory #F4F4E9. No external fonts, image requests, scripts or dependencies. Preserve the old runtime logo until visual implementation is qualified.
+
+## Controlled repository rename
+
+Proposed canonical slug: leorami/pierloom. Preserve repository ID 1049333078, Git history, issues, PRs, protection and old-name redirects. Do not create a second repository. Proposed description: "One domain. Many apps. A self-hosted workspace for routing, sharing, and understanding your local development apps."
+
+Before renaming, reconcile the primary lifecycle and repository-name dependent consumers. Origin registry and permanent reference-only fanout guard currently refer to the old slug; Origin must explicitly preserve the public-safe guard for the new identity (prefer stable repository ID with old/new aliases), with RED-first coverage even if visibility changes. This is a separate cross-project authority boundary. Check Trajectory identity, agent routing, clone remotes, action references, integrations/webhooks, badges, Pages, release tooling and hardcoded URLs. GitHub redirects ordinary repository and Git traffic, but not hosted action calls or Pages site URLs. See https://docs.github.com/en/repositories/creating-and-managing-repositories/renaming-a-repository.
+
+Perform the metadata rename only at a safe coordination boundary after accounting for dependencies; verify both names resolve to the same repository ID and frozen branch/commit/PR references remain accessible. Keep the old slug reserved for redirects. Never silently change Docker names, networks, environment variables, API paths, file mounts or deployment identities with a brand rename. No protected merge, runtime mutation, licensing change or activation is implied. Preserve exact qualification evidence.
+
+## Next visual integration
+
+Use the mark consistently across welcome/sign-in, application shell, favicon, repository social image and documentation. Preserve the approved application-first IA, keyboard/mobile accessibility, workflows and auth behavior. Actual source and original desktop/mobile light/dark evidence are required before claiming the rebrand is installed. Do not use synthetic screenshots as current product evidence.

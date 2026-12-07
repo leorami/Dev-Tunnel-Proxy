@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-labelledby="title desc">
+  <title id="title">Pierloom</title>
+  <desc id="desc">Three routes converge through a shared gateway.</desc>
+  <rect width="96" height="96" rx="23" fill="#142D3B"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="6">
+    <path d="M17 23H27C43 23 44 37 59 37H79" stroke="#75B9EC"/>
+    <path d="M17 48H79" stroke="#F4F4E9"/>
+    <path d="M17 73H27C43 73 44 59 59 59H79" stroke="#76D5BE"/>
+  </g>
+  <path d="M65 22V74" stroke="#142D3B" stroke-width="7" stroke-linecap="round"/>
+  <path d="M65 25V71" stroke="#B0DCD8" stroke-width="3" stroke-linecap="round"/>
+</svg>
