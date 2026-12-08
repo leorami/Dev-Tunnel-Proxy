@@ -329,3 +329,52 @@ class AdaptiveApplications(unittest.TestCase):
                 self.assertLessEqual(box["x"] + box["width"], width + 1)
             self.assertTrue(page.locator(".app-card").first.is_visible())
             self.session.close_page()
+
+    def test_compact_workspace_details_and_level_are_visibly_discoverable(self):
+        for width, theme in ((320, "light"), (390, "dark")):
+            page = self.open(application_fixture(), width, 800, theme)
+            legend = page.locator("#detailLevel legend")
+            box = legend.bounding_box()
+            self.assertIsNotNone(box)
+            self.assertGreater(box["width"], 40)
+            self.assertGreater(box["height"], 10)
+            self.assertTrue(page.locator("#workspaceMeta > summary").is_visible())
+            page.locator("#workspaceMeta > summary").click()
+            self.assertIn("Last scan", page.locator("#workspaceScanMeta").inner_text())
+            self.assertIn("Proxy URL", page.locator("#workspaceScanMeta").inner_text())
+            self.assertIn("not live health", page.locator("#workspaceScanMeta").inner_text())
+            self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), width + 1)
+            page.locator("#workspaceMeta > summary").click()
+            self.assertTrue(page.locator("#conflictSummary").is_visible())
+            self.assertTrue(page.locator(".app-card").first.is_visible())
+            self.session.close_page()
+
+    def test_status_calliope_open_has_visible_consent_and_keyboard_return(self):
+        for width, height, theme in ((1365, 900, "light"), (390, 844, "dark"), (320, 800, "light")):
+            page = self.open(application_fixture(), width, height, theme)
+            self.assertTrue(page.locator("#aiDrawer").evaluate("el => el.inert"))
+            page.locator("#calliopeOpen").click()
+            page.wait_for_function("""() => {
+                const drawer = document.querySelector('#aiDrawer');
+                if (drawer.classList.contains('collapsed') || drawer.inert ||
+                    drawer.getAnimations().some(a => a.playState === 'running')) return false;
+                const fits = el => {
+                    const r = el.getBoundingClientRect();
+                    return r.width > 0 && r.height > 0 && r.left >= -1 && r.top >= -1 &&
+                        r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1;
+                };
+                const consent = document.querySelector('#aiLocalModelConsent');
+                const r = consent.getBoundingClientRect();
+                return fits(drawer) && fits(consent) &&
+                    fits(document.querySelector('#aiLocalModelDisclosure')) &&
+                    fits(document.querySelector('#aiQuery')) &&
+                    document.elementFromPoint(r.x+r.width/2, r.y+r.height/2) === consent;
+            }""", timeout=5000)
+            self.assertEqual(page.evaluate("document.activeElement.id"), "aiQuery")
+            self.assertFalse(page.locator("#aiLocalModelConsent").is_checked())
+            page.keyboard.press("Escape")
+            self.assertTrue(page.locator("#aiDrawer").evaluate("el => el.inert"))
+            self.assertEqual(page.evaluate("document.activeElement.id"), "calliopeOpen")
+            self.assertEqual(page.locator("#calliopeOpen").get_attribute("aria-pressed"), "false")
+            self.assertEqual(self.session.non_get(), [])
+            self.session.close_page()

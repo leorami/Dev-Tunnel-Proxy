@@ -609,7 +609,7 @@
       @media(max-width:899px){
         body[data-page="status"] #appsCard .appsHeader{margin:0}
         body[data-page="status"] .detail-level{flex:1 1 100%;padding:0;position:relative}
-        body[data-page="status"] .detail-level legend{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+        body[data-page="status"] .detail-level legend{font-size:12px;padding:0 4px}
         body[data-page="status"] .detail-level label{flex:1 1 0;justify-content:center;padding:0 4px}
       }
       body[data-page="status"] .appsHeader .field{display:flex;flex-wrap:wrap;gap:6px;margin:0;align-items:center;min-width:0}
@@ -638,11 +638,14 @@
         body[data-page="status"] #conflictCard .card-header-row{flex-wrap:nowrap}
         body[data-page="status"] #conflictCard .header-actions .btn{padding:8px 10px}
         body[data-page="status"] .overviewCard{margin-bottom:8px;padding:8px 12px}
-        body[data-page="status"] #workspaceMeta{display:none}
+        body[data-page="status"] #workspaceMeta{display:block}
+        body[data-page="status"] #workspaceScanMeta .chip{max-width:100%;overflow-wrap:anywhere;flex-wrap:wrap}
         body[data-page="status"] #applicationEvidence{margin:6px 0}
       }
       body[data-page="status"] .app-secondary-controls{margin:0}
-      body[data-page="status"] .app-secondary-controls>summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
+      body[data-page="status"] .app-secondary-controls>summary{min-height:44px;display:flex;align-items:center;gap:8px;cursor:pointer}
+      body[data-page="status"] .app-secondary-controls>summary::before{content:"";width:7px;height:7px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg);margin-inline:3px}
+      body[data-page="status"] .app-secondary-controls[open]>summary::before{transform:rotate(45deg)}
       body[data-page="status"] #conflictCard .card-header-row{margin-bottom:8px;gap:8px}
       body[data-page="status"] #conflictCard .card-title{font-size:16px;line-height:1.25;letter-spacing:0}
       body[data-page="status"] #conflictCard .card-subtitle{font-size:12px;line-height:1.4}
@@ -688,6 +691,9 @@
         body[data-page="status"] .content{padding-inline:8px}
         body[data-page="status"] .container{padding-inline:4px}
         body[data-page="status"] #appsCard .card-header-row{flex-wrap:wrap}
+        body[data-page="status"] #appsCard > .card-header-row .header-main{flex:1 1 140px;min-width:0}
+        body[data-page="status"] #appsCard > .card-header-row .header-action{flex:0 0 auto;max-width:100%}
+        body[data-page="status"] #appsCard > .card-header-row{gap:6px}
         body[data-page="status"] #appsCard .appsHeader .toolbar{align-items:stretch}
         body[data-page="status"] #appsCard .app-search-field{flex-basis:100%}
         body[data-page="status"] #apps[data-layout="applications"] .app-card{padding:12px}
@@ -705,6 +711,16 @@
         box-shadow: none;
       }
       body > header { box-shadow: none; }
+      /* Keep the actual Status drawer inside the viewport, even after resize. */
+      #aiDrawer.ai-drawer{box-sizing:border-box;top:calc(var(--headerH,64px) + 12px);bottom:12px;height:auto;max-height:none}
+      #aiDrawer .ai-content{overflow-y:auto;overflow-x:hidden}
+      #aiDrawer .ai-chat{min-height:80px}
+      #aiDrawer .ai-header{flex-wrap:wrap;gap:6px}
+      @media(max-width:768px){
+        #aiDrawer.ai-drawer{left:8px;right:8px;width:auto;border-radius:12px}
+        #aiDrawer.ai-drawer.collapsed{transform:translateY(calc(100% + 24px))}
+        #aiDrawer .ai-content{padding:8px;gap:6px}
+      }
     </style>
   </head>
   <body data-page="status">
@@ -753,7 +769,7 @@
           </details>
         </div>
         
-        <div class="ai-drawer collapsed" id="aiDrawer">
+        <div class="ai-drawer collapsed" id="aiDrawer" inert aria-hidden="true" role="region" aria-label="Calliope assistance">
           <!-- Healing History Panel -->
           <div class="healing-history" id="healingHistory">
             <h3>
@@ -3406,53 +3422,55 @@
         document.getElementById('apps').textContent = 'Error: '+err.message;
       });
 
-      // Fallback: ensure Calliope tab toggles drawer even if other init fails
-      try{
-        document.addEventListener('click', function(e){
-          try{
-            const tabEl = e.target && (e.target.closest && e.target.closest('#calliopeOpen'));
-            if (!tabEl) return;
-            e.preventDefault();
-            e.stopPropagation();
-            const drawer = document.getElementById('aiDrawer');
-            if (!drawer) return;
-            const isCollapsed = drawer.classList.contains('collapsed');
-            if (isCollapsed){
-              drawer.classList.remove('collapsed');
-              document.body.classList.add('ai-open');
-              // Save state
-              try { localStorage.setItem('dtpCalliopeOpen', 'true'); } catch {}
-              // Position drawer correctly when opening
-              setTimeout(() => {
-                const headers = document.querySelectorAll('header');
-                let header = null;
-                for (const h of headers) {
-                  const style = getComputedStyle(h);
-                  if (style.display !== 'none' && style.visibility !== 'hidden') {
-                    header = h;
-                    break;
-                  }
-                }
-                const topGap = 16;
-                const h = (header && header.offsetHeight) ? header.offsetHeight : 72;
-                const top = h + topGap;
-                drawer.style.top = top + 'px';
-                drawer.style.height = `calc(100vh - ${top + topGap}px)`;
-              }, 50);
-            } else {
-              drawer.classList.add('collapsed');
-              document.body.classList.remove('ai-open');
-              // Save state
-              try { localStorage.setItem('dtpCalliopeOpen', 'false'); } catch {}
-            }
-            // Update button state
-            const nowOpen = !drawer.classList.contains('collapsed');
-            tabEl.classList.toggle('active', nowOpen);
-            tabEl.setAttribute('aria-pressed', String(nowOpen));
-            tabEl.setAttribute('title', nowOpen ? 'Close Calliope' : 'Open Calliope');
-          }catch{}
-        }, true);
-      }catch{}
+      // Status owns its existing drawer and keeps every programmatic open in sync.
+      // No model invocation or consent change is part of opening the drawer.
+      (function bindStatusDrawer(){
+        const drawer = document.getElementById('aiDrawer');
+        if (!drawer) return;
+        const opener = () => document.querySelector('body > header #calliopeOpen');
+        function syncDrawer(){
+          const open = !drawer.classList.contains('collapsed');
+          const button = opener();
+          if (!open && drawer.contains(document.activeElement) && button) button.focus({preventScroll:true});
+          drawer.inert = !open;
+          if (open) drawer.removeAttribute('aria-hidden');
+          else drawer.setAttribute('aria-hidden','true');
+          document.body.classList.toggle('ai-open',open);
+          if (button){
+            button.classList.toggle('active',open);
+            button.setAttribute('aria-pressed',String(open));
+            button.setAttribute('aria-controls','aiDrawer');
+            button.setAttribute('title',open ? 'Close Calliope' : 'Open Calliope');
+          }
+        }
+        const observer = new MutationObserver(syncDrawer);
+        observer.observe(drawer,{attributes:true,attributeFilter:['class']});
+        syncDrawer();
+        function setOpen(open){
+          measureStickyHeights();
+          drawer.classList.toggle('collapsed',!open);
+          syncDrawer();
+          try { localStorage.setItem('dtpCalliopeOpen',String(open)); } catch {}
+          if (open) document.getElementById('aiQuery')?.focus({preventScroll:true});
+          else opener()?.focus({preventScroll:true});
+        }
+        // Capture the Status header action once; the shared shell's handler
+        // serves the other pages. Other explicit Diagnose/help paths are retained.
+        document.addEventListener('click',function(event){
+          const button = event.target && event.target.closest && event.target.closest('#calliopeOpen');
+          if (!button) return;
+          event.preventDefault();
+          event.stopPropagation();
+          setOpen(drawer.classList.contains('collapsed'));
+        },true);
+        document.addEventListener('keydown',function(event){
+          if (event.key !== 'Escape' || drawer.classList.contains('collapsed')) return;
+          if (!drawer.contains(document.activeElement) && document.activeElement !== opener()) return;
+          if (event.defaultPrevented) return;
+          event.preventDefault();
+          setOpen(false);
+        });
+      })();
 
       // Controls wiring
       (function initControls(){
@@ -5379,23 +5397,7 @@ docker exec dev-proxy nginx -t && docker exec dev-proxy nginx -s reload`;
               btn.setAttribute('aria-pressed', 'true');
               btn.setAttribute('title', 'Close Calliope');
             });
-            // Position drawer correctly
-            setTimeout(() => {
-              const headers = document.querySelectorAll('header');
-              let header = null;
-              for (const h of headers) {
-                const style = getComputedStyle(h);
-                if (style.display !== 'none' && style.visibility !== 'hidden') {
-                  header = h;
-                  break;
-                }
-              }
-              const topGap = 16;
-              const h = (header && header.offsetHeight) ? header.offsetHeight : 72;
-              const top = h + topGap;
-              drawer.style.top = top + 'px';
-              drawer.style.height = `calc(100vh - ${top + topGap}px)`;
-            }, 100);
+            measureStickyHeights();
           }
         } catch {}
 
