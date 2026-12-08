@@ -602,6 +602,16 @@
       body[data-page="status"] #appsCard .header-action{gap:7px;min-height:44px;flex-shrink:0}
       body[data-page="status"] #appsCard .appsHeader{padding:0;border:0;box-shadow:none;background:transparent;margin:12px 0 8px}
       body[data-page="status"] .appsHeader .toolbar{display:flex;flex-wrap:wrap;gap:10px;width:100%;align-items:flex-end}
+      body[data-page="status"] .detail-level{border:1px solid var(--border);border-radius:12px;margin:0;padding:6px 8px 8px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-width:0;max-width:100%;color:var(--text)}
+      body[data-page="status"] .detail-level legend{font-size:12px;font-weight:600;padding:0 4px}
+      body[data-page="status"] .detail-level label{min-height:44px;display:inline-flex;align-items:center;gap:6px;padding:0 10px;border:1px solid var(--border);border-radius:8px;background:var(--panel);max-width:100%}
+      body[data-page="status"] .detail-level input{width:16px;height:16px;min-height:16px;margin:0;flex:0 0 auto}
+      @media(max-width:899px){
+        body[data-page="status"] #appsCard .appsHeader{margin:0}
+        body[data-page="status"] .detail-level{flex:1 1 100%;padding:0;position:relative}
+        body[data-page="status"] .detail-level legend{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+        body[data-page="status"] .detail-level label{flex:1 1 0;justify-content:center;padding:0 4px}
+      }
       body[data-page="status"] .appsHeader .field{display:flex;flex-wrap:wrap;gap:6px;margin:0;align-items:center;min-width:0}
       body[data-page="status"] .appsHeader .field label{width:100%;font-size:12px;font-weight:600}
       body[data-page="status"] .appsHeader :is(input,select,button){min-height:44px;max-width:100%;font:inherit}
@@ -668,7 +678,9 @@
       body[data-page="status"] .app-card-actions{flex-direction:row;align-items:center;justify-content:flex-end;gap:8px}
       body[data-page="status"] .app-card-actions .btn{width:auto;min-height:44px;display:inline-flex;align-items:center;justify-content:center;box-shadow:none}
       body[data-page="status"] .app-technical{border-top:1px solid var(--border);margin:0;padding-top:5px;overflow-wrap:anywhere}
-      body[data-page="status"] :is(.app-technical,.app-infrastructure,.app-ungrouped) > summary{min-height:44px;cursor:pointer;padding:10px 3px;font-weight:600;color:var(--lnk)}
+      body[data-page="status"] :is(.app-technical,.app-view-evidence,.app-infrastructure,.app-ungrouped) > summary{min-height:44px;cursor:pointer;padding:10px 3px;font-weight:600;color:var(--lnk)}
+      body[data-page="status"] .app-view-evidence{border-top:1px solid var(--border);margin:0;overflow-wrap:anywhere}
+      body[data-page="status"] .app-card-provenance{margin:0;font:12px/1.5 ui-monospace,monospace;color:var(--muted);overflow-wrap:anywhere}
       body[data-page="status"] #apps[data-layout="applications"] > :is(.app-infrastructure,.app-ungrouped,.app-view-unavailable){grid-column:1/-1;min-width:0}
       body[data-page="status"] #appsCard :is(button,a,input,select,summary):focus-visible{outline:2px solid var(--lnk);outline-offset:3px}
       @media(max-width:899px){body[data-page="status"] #apps[data-layout="applications"]{grid-template-columns:minmax(0,1fr)}}
@@ -837,6 +849,12 @@
     
             <div class="card appsHeader">
             <div class="toolbar">
+              <fieldset class="detail-level" id="detailLevel">
+                <legend>Detail level</legend>
+                <label><input type="radio" name="detailLevel" value="essentials" checked /> Essentials</label>
+                <label><input type="radio" name="detailLevel" value="builder" /> Builder</label>
+                <label><input type="radio" name="detailLevel" value="advanced" /> Advanced</label>
+              </fieldset>
               <details class="app-secondary-controls">
                 <summary>Sort and group</summary>
                 <div class="field">
@@ -1027,7 +1045,7 @@
       function loadPrefs(){
         try{ return JSON.parse(localStorage.getItem('statusPrefs')||'{}'); }catch{ return {}; }
       }
-      function savePrefs(p){ localStorage.setItem('statusPrefs', JSON.stringify(p||{})); }
+      function savePrefs(p){ try { localStorage.setItem('statusPrefs', JSON.stringify(p||{})); } catch (error) {} }
       
       // Route Promotions - with server sync
       function loadPromotionsLocal(){
@@ -2605,6 +2623,24 @@
         return '';
       }
 
+      const openedByUser = new Set();
+      function rememberDisclosure(route, node){
+        const summary = node.querySelector('summary');
+        if (!summary) return;
+        // Only a real summary click is a user choice. Opening for search or
+        // Advanced is presentation and must not stick after that reason is gone.
+        summary.addEventListener('click', () => {
+          setTimeout(() => {
+            if (node.open) {
+              openedByUser.add(route);
+              node.dataset.userOpen = '1';
+            } else {
+              openedByUser.delete(route);
+              delete node.dataset.userOpen;
+            }
+          }, 0);
+        });
+      }
       function renderApplicationFirst(appsEl, routes, meta, promotions, targetsArr, filterVal, sortMode){
         const unavailable = () => {
           const note = document.createElement('p');
@@ -2621,6 +2657,8 @@
         try { projected = project(routes); } catch (error) { projected = null; }
         if (!projected || projected.ok !== true) return unavailable();
         appsEl.dataset.layout = 'applications';
+        const detailLevel = preferences && (preferences.detailLevel === 'builder' || preferences.detailLevel === 'advanced') ? preferences.detailLevel : 'essentials';
+        appsEl.dataset.detailLevel = detailLevel;
         const summaryWrap = document.getElementById('summaryChips');
         if (summaryWrap) {
           summaryWrap.querySelectorAll('[data-app-metric]').forEach(node => node.remove());
@@ -2719,14 +2757,25 @@
             open.setAttribute('aria-label', 'Open ' + (card.name || card.route));
             actions.appendChild(open);
           }
+          const reveal = Boolean(forceOpen) || openedByUser.has(card.route);
+          const controls = [card.route, ...card.details.map(item => item.route)];
+          const row = meta[card.route] || {};
+          const provenance = document.createElement('p');
+          provenance.className = 'app-card-provenance';
+          provenance.textContent = 'Source ' + (row.sourceFile || 'unknown.conf') + ' · upstream ' + (row.upstream || 'upstream not recorded');
+          provenance.hidden = detailLevel !== 'advanced';
           const details = document.createElement('details');
           details.className = 'app-technical';
-          if (forceOpen) details.open = true;
           const summary = document.createElement('summary');
-          summary.textContent = 'Technical details (' + (1 + card.details.length) + ')';
+          const more = 'Technical details (' + (1 + card.details.length) + ')';
+          summary.dataset.more = more;
+          summary.textContent = detailLevel === 'essentials' ? 'View evidence' : more;
           details.appendChild(summary);
-          const controls = [card.route, ...card.details.map(item => item.route)];
           controls.forEach(route => details.appendChild(createRouteCard({route, source: sourceBase(route)}, targetsArr, routes, meta, promotions)));
+          if (forceOpen) details.dataset.forceOpen = '1';
+          if (openedByUser.has(card.route)) details.dataset.userOpen = '1';
+          if (reveal || detailLevel === 'advanced') details.open = true;
+          rememberDisclosure(card.route, details);
           article.appendChild(heading);
           if (issue) {
             const note = document.createElement('p');
@@ -2734,7 +2783,10 @@
             note.textContent = issue;
             article.appendChild(note);
           }
-          article.append(evidence, actions, details);
+          article.append(provenance, actions);
+          if (detailLevel === 'essentials') details.insertBefore(evidence, summary.nextSibling);
+          else article.appendChild(evidence);
+          article.appendChild(details);
           return article;
         };
         let shown = 0;
@@ -2792,7 +2844,7 @@
       }
 
       let applicationRebuildSerial = 0;
-      async function rebuildApps(){
+      async function rebuildApps(options){
         const serial = ++applicationRebuildSerial;
         const routes = routesData;
         const appsEl = document.getElementById('apps');
@@ -2800,8 +2852,10 @@
         const targets = Object.keys(routes.summary||{});
         const meta = routes.metadata || {};
         
-        // Load promotions once at the start
-        const promotions = await loadPromotions();
+        // A presentation change reuses the report already on the page.
+        const promotions = options && options.fetch === false
+          ? (promotedRoots || loadPromotionsLocal())
+          : await loadPromotions();
         if (serial !== applicationRebuildSerial || routes !== routesData) return;
         appsEl.textContent = '';
         delete appsEl.dataset.layout;
@@ -3417,6 +3471,34 @@
           const pref = (preferences.sortMode==='manual') ? 'status' : (preferences.sortMode||'status');
           sortEl.value = pref;
           sortEl.addEventListener('change',(e)=>{ preferences.sortMode=e.target.value; savePrefs(preferences); rebuildApps(); setTimeout(() => { applyMasonryLayout(); try { if (typeof window.toggleCalliopeAffordances === 'function') window.toggleCalliopeAffordances(true); } catch(e) {} }, 100); });
+        }
+        const detailField = document.getElementById('detailLevel');
+        if (detailField){
+          const storedLevel = preferences && (preferences.detailLevel === 'builder' || preferences.detailLevel === 'advanced') ? preferences.detailLevel : 'essentials';
+          const storedInput = detailField.querySelector('input[value="' + storedLevel + '"]');
+          if (storedInput) storedInput.checked = true;
+          detailField.addEventListener('change', (event) => {
+            const value = event.target && event.target.value;
+            const level = value === 'builder' || value === 'advanced' ? value : 'essentials';
+            preferences.detailLevel = level;
+            savePrefs(preferences);
+            const apps = document.getElementById('apps');
+            if (apps) apps.dataset.detailLevel = level;
+            document.querySelectorAll('#apps > .app-card').forEach((card) => {
+              const details = card.querySelector(':scope > .app-technical');
+              const summary = details && details.querySelector('summary');
+              const evidence = card.querySelector('.app-card-evidence');
+              const provenance = card.querySelector(':scope > .app-card-provenance');
+              if (!details || !summary || !evidence) return;
+              if (level === 'essentials') details.insertBefore(evidence, summary.nextSibling);
+              else card.insertBefore(evidence, details);
+              if (provenance) provenance.hidden = level !== 'advanced';
+              summary.textContent = level === 'essentials' ? 'View evidence' : (summary.dataset.more || 'Technical details');
+              const user = details.dataset.userOpen === '1';
+              const forced = details.dataset.forceOpen === '1';
+              details.open = level === 'advanced' || user || forced;
+            });
+          });
         }
         if (filterEl){
           if (preferences.filter) filterEl.value=preferences.filter;

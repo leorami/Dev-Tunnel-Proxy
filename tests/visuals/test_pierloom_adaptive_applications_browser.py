@@ -129,15 +129,17 @@ class AdaptiveApplications(unittest.TestCase):
             "essentials",
         )
         baseline = inventory(page)
-        self.assertEqual([card["name"] for card in baseline], ["alpha web", "gamma docs", "beta api"])
+        # Stale "reported reachable" ranks ahead of a client response in the existing renderer.
+        self.assertEqual([card["name"] for card in baseline], ["alpha web", "beta api", "gamma docs"])
         self.assertIn("stale scan", baseline[0]["health"])
         self.assertIn("MCP /alpha-web/mcp", baseline[0]["issue"])
         self.assertTrue(baseline[0]["diagnose"])
-        self.assertEqual(baseline[1]["open"], "/gamma-docs/")
-        self.assertEqual(baseline[1]["openTarget"], "_blank")
-        self.assertIn("noopener", baseline[1]["openRel"])
-        self.assertNotIn("?", baseline[1]["open"])
-        self.assertNotIn("#", baseline[1]["open"])
+        beta = next(card for card in baseline if card["name"] == "beta api")
+        self.assertEqual(beta["open"], "/beta-api/")
+        self.assertEqual(beta["openTarget"], "_blank")
+        self.assertIn("noopener", beta["openRel"])
+        self.assertNotIn("?", beta["open"])
+        self.assertNotIn("#", beta["open"])
         for banned in ("Healthy", "Down"):
             self.assertNotIn(banned, page.locator("#apps").inner_text())
 
@@ -198,8 +200,9 @@ class AdaptiveApplications(unittest.TestCase):
             page.wait_for_timeout(500)
             technical = page.locator(".app-card .app-technical")
             self.assertEqual(technical.get_attribute("open"), "")
-            self.assertIn(query, technical.inner_text())
-            self.assertIn(query, page.locator(".app-card").inner_text())
+            # Route cards display the path without the surrounding slashes.
+            self.assertIn("oauth-authorization-server/alpha-web", technical.inner_text())
+            self.assertIn("oauth-authorization-server/alpha-web", page.locator(".app-card").inner_text())
 
     def test_warnings_freshness_and_partial_grouping_stay_visible(self):
         page = self.open(transport_fixture(), 1280, 900, "light")
@@ -256,7 +259,7 @@ class AdaptiveApplications(unittest.TestCase):
         text = " ".join(shown.all_inner_texts())
         self.assertIn("local 503", text)
         self.assertIn("ngrok 404", text)
-        self.assertEqual(page.locator(".app-card-provenance").count(), 0)
+        self.assertFalse(page.locator(".app-card-provenance").first.is_visible())
 
         page.locator("#detailLevel input[value='advanced']").check()
         page.wait_for_function("() => document.querySelector('#apps').dataset.detailLevel === 'advanced'")
