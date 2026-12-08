@@ -200,13 +200,37 @@ def main() -> None:
         page.locator(".dialog-btn-cancel").click()
         session.close_page()
 
-        page = session.open("/status/status.html", 1365, 900, "light")
-        page.wait_for_selector("#calliopeOpen", timeout=8000)
-        page.locator("#calliopeOpen").click()
-        page.wait_for_selector("#aiLocalModelConsent", timeout=8000)
-        page.evaluate("() => { document.documentElement.dataset.captureName = 'consent-desktop' }")
-        shoot(page, out, source, "/status/status.html", 1365, 900, "light", frames)
-        session.close_page()
+        for name, width, height, theme in (
+            ("consent-desktop", 1365, 900, "light"),
+            ("consent-mobile-dark", 390, 844, "dark"),
+            ("consent-compact-light", 320, 800, "light"),
+        ):
+            page = session.open("/status/status.html", width, height, theme)
+            page.wait_for_selector(".app-card", timeout=8000)
+            page.locator("#calliopeOpen").click()
+            # A mounted checkbox can be offscreen during the drawer transition.
+            # Require an actual visible, unobstructed, settled consent state.
+            page.wait_for_function("""() => {
+                const drawer = document.querySelector('#aiDrawer');
+                if (drawer.classList.contains('collapsed') || drawer.inert ||
+                    drawer.getAnimations().some(a => a.playState === 'running')) return false;
+                const fits = el => {
+                    const r = el.getBoundingClientRect();
+                    return r.width > 0 && r.height > 0 && r.left >= -1 && r.top >= -1 &&
+                        r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1;
+                };
+                const consent = document.querySelector('#aiLocalModelConsent');
+                const r = consent.getBoundingClientRect();
+                return !consent.checked && fits(drawer) && fits(consent) &&
+                    fits(document.querySelector('#aiLocalModelDisclosure')) &&
+                    fits(document.querySelector('#aiQuery')) &&
+                    document.elementFromPoint(r.x+r.width/2, r.y+r.height/2) === consent;
+            }""", timeout=8000)
+            if session.non_get():
+                raise RuntimeError("opening consent unexpectedly sent a write")
+            page.evaluate("(name) => { document.documentElement.dataset.captureName = name }", name)
+            shoot(page, out, source, "/status/status.html", width, height, theme, frames)
+            session.close_page()
 
         page = session.open("/status/status.html", 390, 844, "light")
         page.wait_for_selector("#settingsCard", timeout=8000)
