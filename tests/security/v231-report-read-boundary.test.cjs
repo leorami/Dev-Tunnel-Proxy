@@ -237,3 +237,45 @@ test('reports/read HTTP boundary requires authentication and does not echo a pat
     fs.rmSync(scratch, { recursive: true, force: true });
   }
 });
+
+/* Actual Reports handler excerpt, no filesystem deletion or live transport. */
+function retentionFixture() {
+  const html=fs.readFileSync(path.join(ROOT,'status/reports.html'),'utf8');
+  const region=html.slice(html.indexOf('async function refreshReportList('),html.indexOf("document.getElementById('prune7').onclick"));
+  const fields=new Map(), confirms=[], calls=[], requests=[], notices=[], selections=[], loads=[];
+  const field=id=>{if(!fields.has(id)) fields.set(id,{disabled:false,textContent:'',setAttribute(){},classList:{add(){},remove(){}}});return fields.get(id);};
+  const vm=require('node:vm');
+  const context=vm.createContext({
+    currentPage:1,selectedNames:['health-a.json'],selectedEpoch:0,
+    document:{getElementById:field,querySelectorAll:()=>[]},
+    window:{DTP:{config:{apiPath:s=>s},showDialog(opts){if(opts.type==='confirm')return new Promise(resolve=>confirms.push(resolve));notices.push(opts.message);return Promise.resolve();},showToast(s){notices.push(s);}}},
+    api(endpoint,opts){calls.push({endpoint,opts});return new Promise((resolve,reject)=>requests.push({resolve,reject}));},
+    load(page){loads.push(page);return Promise.resolve('populated');},
+    refreshSelection(){selections.push('invalidated');return Promise.resolve();}
+  });
+  vm.runInContext(region,context);
+  return {field,confirms,calls,requests,notices,selections,loads,run:()=>vm.runInContext("prune({olderThanDays:7},'Confirm','legacy success')",context)};
+}
+test('Reports retention permits only one confirmation and cancel sends no write', async()=>{
+  const f=retentionFixture(), first=f.run(), second=f.run();
+  assert.equal(f.confirms.length,1);
+  f.confirms[0](false); await Promise.all([first,second]);
+  assert.equal(f.calls.length,0);assert.equal(f.field('prune7').disabled,false);
+});
+test('Reports retention reports only the server deletion count, invalidates selection, and prevents duplicate in-flight writes',async()=>{
+  const f=retentionFixture(), task=f.run();f.confirms[0](true);await new Promise(setImmediate); // Flush cross-realm promise assimilation before asserting transport.
+  assert.equal(f.calls.length,1);await f.run();assert.equal(f.calls.length,1);
+  f.requests[0].resolve({ok:true,deletedCount:1,deleted:['synthetic/health-a.json']});await task;
+  assert.match(f.field('reportCleanupStatus').textContent,/Server reported 1 report deleted/);
+  assert.equal(f.field('prune7').disabled,false);assert.ok(f.selections.length>=1);assert.equal(f.loads[0],1);
+});
+test('Reports retention lost or malformed response is uncertain and locks further same-page cleanup',async()=>{
+  for(const response of [null,{ok:false},{ok:true,deletedCount:2,deleted:[]}]){
+    const f=retentionFixture(), task=f.run();f.confirms[0](true);await new Promise(setImmediate); // Flush cross-realm promise assimilation before asserting transport.
+    if(response===null)f.requests[0].reject(new Error('network'));else f.requests[0].resolve(response);
+    await task;assert.match(f.field('reportCleanupStatus').textContent,/Result unknown/);
+    assert.equal(f.field('prune7').disabled,true);assert.ok(f.selections.length>=1);
+    await f.run();assert.equal(f.calls.length,1);assert.equal(f.confirms.length,1);
+    assert.equal(f.loads.length,0);
+  }
+});
