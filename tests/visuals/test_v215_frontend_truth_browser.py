@@ -368,7 +368,7 @@ class FrontendTruthBrowser(unittest.TestCase):
         page.wait_for_function(
             """() => {
               const observed = document.getElementById('observed-health');
-              return !!observed && observed.textContent && observed.textContent.trim() !== '—';
+              return !!observed && ['complete','partial','unavailable'].includes(document.querySelector('main').dataset.healthState);
             }""",
             timeout=8000,
         )
