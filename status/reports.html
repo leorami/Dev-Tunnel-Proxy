@@ -509,11 +509,11 @@
 
       document.getElementById('prune7').onclick = () => prune(
         { olderThanDays: 7 },
-        'Delete saved report files last modified more than 7 days ago? Protected latest aliases and the index are kept. Deletion cannot be undone and does not change live health.'
+        'Delete saved report files older than 7 days (based on file modification time)? Protected latest aliases and the index are kept. Deletion cannot be undone and does not change live health.'
       );
       document.getElementById('prune30').onclick = () => prune(
         { olderThanDays: 30 },
-        'Delete saved report files last modified more than 30 days ago? Protected latest aliases and the index are kept. Deletion cannot be undone and does not change live health.'
+        'Delete saved report files older than 30 days (based on file modification time)? Protected latest aliases and the index are kept. Deletion cannot be undone and does not change live health.'
       );
       document.getElementById('pruneAllButLatest').onclick = () => prune(
         { keepLatestPerKind: true },
