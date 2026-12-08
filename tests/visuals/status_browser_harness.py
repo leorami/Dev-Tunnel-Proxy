@@ -119,6 +119,9 @@ class StatusBrowser:
         self.status_generated_at = None
         self.hold_once = []
         self.held_routes = []
+        # None denies every POST, including route review. A test may set a
+        # responder for the one existing create-route call and nothing else.
+        self.create_route_responder = None
 
     def open(
         self,
@@ -134,6 +137,7 @@ class StatusBrowser:
         status_at: str | None = None,
         hold_once: tuple[str, ...] = (),
         ready: str = "header",
+        extra_init: str = "",
     ):
         self.close_page()
         self.traffic = []
@@ -159,6 +163,8 @@ class StatusBrowser:
             "localStorage.setItem('dtpTheme', %s); localStorage.setItem('dtpCalliopeOpen', 'false');"
             % json.dumps(theme)
         )
+        if extra_init:
+            self.context.add_init_script(extra_init)
         self.page = self.context.new_page()
         self.page.route("**/*", self._handle)
         self.page.goto(FIXTURE_ORIGIN + path, wait_until="domcontentloaded", timeout=25000)
@@ -236,6 +242,25 @@ class StatusBrowser:
             record["outcome"] = "local-notification-probe"
             self.traffic.append(record)
             route.abort()
+            return
+        if (
+            fixture
+            and request.method == "POST"
+            and (parsed.path or "/") == "/devproxy/api/apps/create-route"
+            and self.create_route_responder is not None
+        ):
+            raw = request.post_data or ""
+            try:
+                body = json.loads(raw) if raw else None
+            except json.JSONDecodeError:
+                body = None
+            status, payload = self.create_route_responder(body)
+            if not isinstance(payload, dict):
+                payload = {"ok": False}
+            record["outcome"] = "fulfill"
+            record["body"] = body
+            self.traffic.append(record)
+            route.fulfill(status=int(status), content_type="application/json", body=_json(payload))
             return
         if not fixture or request.method not in ("GET", "HEAD"):
             if fixture and request.method not in ("GET", "HEAD"):
