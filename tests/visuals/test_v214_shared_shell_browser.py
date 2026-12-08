@@ -381,7 +381,7 @@ class SharedShellBrowser(unittest.TestCase):
             """() => {
               const overall = document.getElementById('observed-health')
                 || document.getElementById('overall-status');
-              return !!overall && overall.textContent && overall.textContent.trim() !== '—';
+              return !!overall && ['complete','partial','unavailable'].includes(document.querySelector('main').dataset.healthState);
             }""",
             timeout=8000,
         )

@@ -169,6 +169,19 @@ def main() -> None:
             shoot(page, out, source, path, width, height, theme, frames)
             session.close_page()
 
+        for name, width, height, theme, health, routes in (
+            ("health-evidence-desktop-light", 1365, 900, "light", "ok", "report"),
+            ("health-evidence-partial-mobile-dark", 390, 844, "dark", "malformed", "negative"),
+        ):
+            page = session.open("/status/health.html", width, height, theme, health=health, routes=routes)
+            expected = "complete" if health == "ok" else "partial"
+            page.wait_for_function("(expected) => document.querySelector('main').dataset.healthState === expected", arg=expected)
+            if session.non_get():
+                raise RuntimeError("health evidence capture made a write")
+            page.evaluate("(name) => { document.documentElement.dataset.captureName = name }", name)
+            shoot(page, out, source, "/status/health.html", width, height, theme, frames)
+            session.close_page()
+
         page = session.open("/status/reports.html", 1365, 900, "light", ready="header", reports="pair")
         page.wait_for_selector("[data-report-catalog='populated']", timeout=8000)
         page.locator('[data-report-name="health-synthetic.json"]').click()

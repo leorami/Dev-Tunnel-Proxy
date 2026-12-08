@@ -21,11 +21,14 @@ test('health report-read path does not instruct a scan or invent the current tim
   assert.doesNotMatch(health, /scanApps/);
   assert.doesNotMatch(health, /smart-build\.sh/);
   // Browser check completion has its own clock; historical report times must never use it.
-  assert.match(health, /const observedAt = new Date\(\)\.toISOString\(\)/);
-  assert.match(health, /observedTime\.dateTime = observedAt/);
-  assert.match(health, /const when = reportedTime\(routesObject \? routes\.generatedAt : '', evidenceNow\)/);
-  assert.match(health, /getElementById\('scan-time'\)\.textContent = when/);
-  assert.match(health, /getElementById\('status-report-time'\)\.textContent = reportedTime\(healthRecord\(report\) \? report\.generatedAt : null\)/);
+  assert.match(health, /const at = new Date\(\)\.toISOString\(\)/);
+  assert.match(health, /field\('observed-at'\)\.dateTime = at/);
+  assert.match(health, /text\('observed-at', at\)/);
+  assert.match(health, /const when = reportedTime\(doc \? doc\.generatedAt : null,now\)/);
+  assert.match(health, /text\('scan-time',when\)/);
+  assert.match(health, /const when = reportedTime\(doc \? doc\.generatedAt : null\)/);
+  assert.match(health, /text\('status-report-time', when\)/);
+  assert.doesNotMatch(health, /text\('(?:scan-time|status-report-time)',\s*at\)/);
   assert.doesNotMatch(health, /No conflicts/);
   assert.match(health, /Last scan only; not live health/);
   assert.match(health, /id="observed-health"/);
