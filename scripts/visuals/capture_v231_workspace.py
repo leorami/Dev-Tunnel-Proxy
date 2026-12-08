@@ -157,6 +157,12 @@ def main() -> None:
             page = session.open(path, width, height, theme, ready=ready, reports="empty")
             if path.endswith("status.html"):
                 page.wait_for_selector(".app-card", timeout=8000)
+            if path.endswith("login.html"):
+                page.wait_for_function("() => !document.querySelector('#submitBtn').disabled && !document.querySelector('#password').disabled && document.querySelector('#error').hidden")
+                if not any(t["path"] == "/assets/login-redirect-policy.js" and t["outcome"] == "fulfill" for t in session.traffic):
+                    raise RuntimeError("login capture missing exact policy script")
+                if session.non_get():
+                    raise RuntimeError("login capture unexpectedly submitted credentials")
             if open_menu:
                 page.locator("button[aria-controls='workspace-nav']").click()
             page.evaluate("(name) => { document.documentElement.dataset.captureName = name }", name)
