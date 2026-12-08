@@ -25,3 +25,7 @@ Perform the metadata rename only at a safe coordination boundary after accountin
 ## Next visual integration
 
 Use the mark consistently across welcome/sign-in, application shell, favicon, repository social image and documentation. Preserve the approved application-first IA, keyboard/mobile accessibility, workflows and auth behavior. Actual source and original desktop/mobile light/dark evidence are required before claiming the rebrand is installed. Do not use synthetic screenshots as current product evidence.
+
+### Public entry candidate (2026-12-08)
+
+The first runtime-source branding slice changes only the existing welcome and administrator sign-in documents. The approved mark's geometry is embedded as decorative SVG with an adjacent accessible wordmark, because those two HTML documents already participate in workspace custody and the legacy icon files do not need to be overwritten or added to the current release manifest. The browser regression compares graphical element attributes against the canonical SVG; the form, redirect script, link destinations, public/private boundary and license URLs are unchanged. Welcome uses the approved primary promise and qualified routing language. Favicon and authenticated shell remain deliberately on the old identity until their separate integrated asset qualification; no claim of full installed rebrand. No runtime or production activation authority.

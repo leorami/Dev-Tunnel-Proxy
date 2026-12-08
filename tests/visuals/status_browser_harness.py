@@ -294,6 +294,12 @@ class StatusBrowser:
         route.fulfill(status=200, content_type=content_type, body=body)
 
     def _response(self, path: str, query: str = "") -> tuple[str, bytes] | None:
+        # Serve the exact production login policy alias; never simulate an authenticated session.
+        if path == "/assets/login-redirect-policy.js":
+            target = _status_file(self.repo, "/status/assets/login-redirect-policy.js")
+            return (_content_type(target), target.read_bytes()) if target is not None else None
+        if path == "/admin/check":
+            return "application/json", _json({"authenticated": False})
         target = _status_file(self.repo, path)
         if target is not None:
             return _content_type(target), target.read_bytes()

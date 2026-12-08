@@ -115,6 +115,35 @@ class PublicEntryExperienceTests(unittest.TestCase):
         self.assertFalse([r for r in self.traffic if r[2] in ("/status","/reports","/health","/routes.json","/status.json")])
         self.assert_no_external()
 
+    def test_pierloom_identity_preserves_public_entry_and_exact_mark(self):
+        source = (ROOT / "docs/brand/pierloom-mark.svg").read_text(encoding="utf-8")
+        # Public documents embed the approved geometry to keep the staged
+        # entrypoint self-contained; compare the actual graphical elements.
+        for path in ("/", LOGIN):
+            for theme in ("light", "dark"):
+                with self.subTest(path=path, theme=theme):
+                    page = self.open(path, 320, 640, theme)
+                    brand = page.get_by_role("link", name="pierloom", exact=True)
+                    expect(brand).to_be_visible()
+                    expect(brand).to_have_attribute("href", "/")
+                    self.assertIn("Pierloom", page.title())
+                    mark = brand.locator("svg")
+                    expect(mark).to_have_attribute("aria-hidden", "true")
+                    expect(mark).to_have_attribute("focusable", "false")
+                    matches = mark.evaluate("""(node, source) => {
+                        const approved = new DOMParser().parseFromString(source, 'image/svg+xml').documentElement;
+                        const visual = el => [...el.children].filter(child => !['title','desc'].includes(child.localName))
+                            .map(child => [child.localName, [...child.attributes].map(a => [a.name,a.value]).sort(), visual(child)]);
+                        return approved.getAttribute('viewBox') === node.getAttribute('viewBox')
+                            && JSON.stringify(visual(approved)) === JSON.stringify(visual(node));
+                    }""", source)
+                    self.assertTrue(matches, "approved mark geometry drift")
+                    if path == "/":
+                        expect(page.get_by_role("heading", name="One domain. Many apps.", exact=True)).to_be_visible()
+                    else:
+                        expect(page.get_by_role("heading", name="Admin Login", exact=True)).to_be_visible()
+                    self.assert_no_external()
+
     def test_both_pages_reflow_with_visible_primary_control_and_system_theme(self):
         for theme in ("light","dark"):
             for width,height in ((320,640),(390,844),(1365,900)):

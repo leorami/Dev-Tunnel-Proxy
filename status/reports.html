@@ -103,6 +103,7 @@
             <button id="pruneAllButLatest" class="danger" type="button">Keep Latest Only</button>
           </div>
         </details>
+        <p id="reportCleanupStatus" class="scope-note" role="status" aria-live="polite" style="margin-top:10px">Review the retention rule before deleting saved reports.</p>
       </section>
     </div>
 
@@ -449,36 +450,74 @@
         status.classList.remove('is-error');
       }
 
-      async function prune(body, confirmMessage, success){
-        const confirmed = await window.DTP.showDialog({
-          type: 'confirm',
-          title: 'Prune reports',
-          message: confirmMessage
-        });
-        if (!confirmed) return;
+      // This is an interaction guard, not an authorization or server transaction receipt.
+      let prunePhase = 'idle';
+      const pruneButtons = ['prune7', 'prune30', 'pruneAllButLatest'];
+      function setPrunePhase(phase, message){
+        prunePhase = phase;
+        pruneButtons.forEach(id => { document.getElementById(id).disabled = phase !== 'idle'; });
+        document.getElementById('reportCleanupStatus').textContent = message;
+      }
+      function invalidateCleanupSelection(){
+        selectedNames = [];
+        document.querySelectorAll('[data-report-name]').forEach(button => button.setAttribute('aria-pressed','false'));
+        refreshSelection(); // Empty selection clears raw text/comparison and advances the read epoch.
+      }
+
+      async function prune(body, confirmMessage){
+        if (prunePhase !== 'idle') return;
+        setPrunePhase('confirming', 'Review the cleanup rule before confirming.');
+        let confirmed = false;
         try {
-          await api(window.DTP.config.apiPath('reports/prune'), { method:'POST', body: JSON.stringify(body) });
-          window.DTP.showToast(success, 'success');
-          load(1);
+          confirmed = await window.DTP.showDialog({
+            type: 'confirm',
+            title: 'Prune reports',
+            message: confirmMessage
+          });
         } catch (e) {
-          window.DTP.showDialog({ title: 'Prune failed', message: 'The report cleanup was not applied.' });
+          setPrunePhase('idle', 'Confirmation unavailable. No cleanup request was sent.');
+          return;
         }
+        if (confirmed !== true) {
+          setPrunePhase('idle', 'Cleanup canceled. No cleanup request was sent.');
+          return;
+        }
+        setPrunePhase('submitting', 'Cleanup requested. Do not repeat while the result is pending.');
+        invalidateCleanupSelection();
+        let result;
+        try {
+          result = await api(window.DTP.config.apiPath('reports/prune'), { method:'POST', body: JSON.stringify(body) });
+          if (!result || result.ok !== true || !Number.isSafeInteger(result.deletedCount) ||
+              result.deletedCount < 0 || !Array.isArray(result.deleted) ||
+              result.deleted.length !== result.deletedCount || result.deleted.some(name => typeof name !== 'string')) {
+            throw new Error('cleanup_receipt_unconfirmed');
+          }
+        } catch (e) {
+          invalidateCleanupSelection();
+          setPrunePhase('uncertain', 'Result unknown. Re-read the report list to investigate. Do not repeat cleanup; the request may have changed saved reports. Selection cleared; inspect reports again. Further cleanup is unavailable on this page.');
+          return;
+        }
+        invalidateCleanupSelection();
+        const count = result.deletedCount;
+        const message = 'Server reported ' + count + (count === 1 ? ' report deleted.' : ' reports deleted.') +
+          ' This does not prove every eligible file was removed. Selection cleared; inspect reports again.';
+        let outcome;
+        try { outcome = await load(1); } catch (e) { outcome = 'failed'; }
+        setPrunePhase('idle', message + (['populated','partial','empty'].includes(outcome)
+          ? ' Report list re-read.' : ' Report list could not be confirmed; re-read it before drawing conclusions.'));
       }
 
       document.getElementById('prune7').onclick = () => prune(
         { olderThanDays: 7 },
-        'Delete saved reports older than 7 days? Latest aliases are kept. This does not change live health.',
-        'Reports older than 7 days pruned'
+        'Delete saved report files older than 7 days (based on file modification time)? Protected latest aliases and the index are kept. Deletion cannot be undone and does not change live health.'
       );
       document.getElementById('prune30').onclick = () => prune(
         { olderThanDays: 30 },
-        'Delete saved reports older than 30 days? Latest aliases are kept. This does not change live health.',
-        'Reports older than 30 days pruned'
+        'Delete saved report files older than 30 days (based on file modification time)? Protected latest aliases and the index are kept. Deletion cannot be undone and does not change live health.'
       );
       document.getElementById('pruneAllButLatest').onclick = () => prune(
         { keepLatestPerKind: true },
-        'Delete saved reports except the latest of each kind? This cannot be undone and does not change live health.',
-        'Kept latest reports only'
+        'Delete older saved health and scan reports, keeping the latest per supported kind and protected aliases? Deletion cannot be undone and does not change live health.'
       );
 
       load(1);
