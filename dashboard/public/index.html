@@ -787,8 +787,8 @@
     <div class="modal-overlay" id="routeModal">
       <div class="modal">
         <div class="modal-header">
-          <h2>Create Route</h2>
-          <p class="modal-subtitle">Preview a config without installing. Create Route installs only when Install now is checked.</p>
+          <h2>Connect an application</h2>
+          <p class="modal-subtitle">Connect an application by reviewing its address first. Nothing is installed during review.</p>
           <button class="modal-close" id="closeRouteModal" aria-label="Close">×</button>
         </div>
         <div class="modal-body">
@@ -808,15 +808,15 @@
             </div>
           </div>
           <div class="input-group">
-            <label for="routeName">Config Name (.conf)</label>
+            <label for="routeName">Application name (config file)</label>
             <input type="text" id="routeName" placeholder="constitution-timeline" />
           </div>
           <div class="input-group">
-            <label for="routeBase">Base Path</label>
+            <label for="routeBase">Application path</label>
             <input type="text" id="routeBase" placeholder="/constitution/" />
           </div>
           <div class="input-group">
-            <label for="routeUpstream">Upstream URL</label>
+            <label for="routeUpstream">Where your app is running (upstream URL)</label>
             <input type="text" id="routeUpstream" placeholder="http://web:5173" />
           </div>
           <div class="input-group">
@@ -824,17 +824,18 @@
             <label class="checkbox-row"><input type="checkbox" id="routeRedirect" checked /> Add /path → /path/ redirect</label>
             <label class="checkbox-row"><input type="checkbox" id="routeWebsockets" checked /> Enable WebSocket headers</label>
             <label class="checkbox-row"><input type="checkbox" id="routePrefixHeader" checked /> Send X-Forwarded-Prefix</label>
-            <label class="checkbox-row"><input type="checkbox" id="routeInstall" checked /> Install now (writes to apps/)</label>
+            <label class="checkbox-row"><input type="checkbox" id="routeInstall" disabled aria-describedby="routeReviewMessage" /> Install this reviewed route (may expose it through the existing tunnel)</label>
           </div>
           </div>
+          <p id="routeReviewMessage" role="status" aria-live="polite" style="margin:12px 0;color:var(--muted)">Review the connection before installation is available.</p>
           <div class="btn-group" id="routeDownloadRow" style="display:none; justify-content:flex-start; margin-top:12px;">
             <a id="routeDownload" class="btn" href="#" download>Download config</a>
             <span id="routeDownloadMeta" style="color:var(--muted);font-size:12px;"></span>
           </div>
         </div>
         <div class="modal-footer">
-          <button id="btnPreviewRoute">Preview config</button>
-          <button id="btnCreateRoute" class="primary">Create Route</button>
+          <button type="button" id="btnPreviewRoute" class="primary">Review connection</button>
+          <button type="button" id="btnCreateRoute" disabled>Install reviewed route</button>
         </div>
       </div>
     </div>
@@ -1110,45 +1111,117 @@
         }
       }
       
-      // Route creator
-      document.getElementById('btnCreateRoute').onclick = async () => {
-        try {
-          const installFlag = document.getElementById('routeInstall').checked;
-          const payload = collectRoutePayload(installFlag);
-          if (!payload.name || !payload.basePath || !payload.upstream) {
-            showError(new Error('Please provide name, base path, and upstream'));
-            return;
-          }
-          showLoading(installFlag ? 'Creating and installing route...' : 'Generating config...');
-          const res = await post('apps/create-route', payload);
-          showRouteResult(res);
-          setRouteDownload(res.config, res.installed || `${payload.name || 'route'}.conf`);
-        } catch (e) {
-          showError(e);
-          setRouteDownload(null);
-        }
-      };
-      
+      // Route creator — review is a UI intent boundary, never server authorization.
+      const routeField = id => document.getElementById(id);
+      const routeInputIds = ['routeName','routeBase','routeUpstream','routeRedirect','routeWebsockets','routePrefixHeader','routePreset','btnApplyPreset'];
+      let routeReviewGeneration = 0;
+      let reviewedRouteDraft = null;
+      let routeInstalling = false;
+      let routeInstallUncertain = false;
+      const routeMessage = text => { routeField('routeReviewMessage').textContent = text; };
+      function exactRouteReview() {
+        return reviewedRouteDraft !== null && reviewedRouteDraft === JSON.stringify(collectRoutePayload(false));
+      }
+      function syncRouteReview() {
+        const available = !routeInstalling && !routeInstallUncertain && exactRouteReview();
+        const consent = routeField('routeInstall');
+        consent.disabled = !available;
+        if (!available) consent.checked = false;
+        routeField('btnCreateRoute').disabled = !available || !consent.checked;
+      }
+      function invalidateRouteReview(message) {
+        routeReviewGeneration += 1;
+        reviewedRouteDraft = null;
+        routeField('routeInstall').checked = false;
+        routeField('btnPreviewRoute').disabled = routeInstalling;
+        setRouteDownload(null);
+        syncRouteReview();
+        if (message) routeMessage(message);
+      }
+      function uncertainRouteMessage() {
+        return 'Installation outcome is uncertain. Check the current routes and reload this page before retrying. No automatic retry.';
+      }
+      for (const id of routeInputIds) {
+        routeField(id).addEventListener('input', () => invalidateRouteReview(routeInstallUncertain ? uncertainRouteMessage() : 'Connection changed. Review it again.'));
+        routeField(id).addEventListener('change', () => invalidateRouteReview(routeInstallUncertain ? uncertainRouteMessage() : 'Connection changed. Review it again.'));
+      }
+      routeField('routeInstall').addEventListener('change', syncRouteReview);
+
       document.getElementById('btnPreviewRoute').onclick = async () => {
+        if (routeInstalling) return;
+        invalidateRouteReview();
+        const generation = routeReviewGeneration;
+        const payload = collectRoutePayload(false);
+        if (!payload.name || !payload.basePath || !payload.upstream) {
+          routeMessage('Enter an application name, path and running address first.');
+          return;
+        }
+        const draft = JSON.stringify(payload);
+        routeField('btnPreviewRoute').disabled = true;
+        routeMessage('Reviewing the connection. Nothing is being installed.');
         try {
-          const payload = collectRoutePayload(false);
-          if (!payload.name || !payload.basePath || !payload.upstream) {
-            showError(new Error('Please provide name, base path, and upstream'));
-            return;
-          }
           showLoading('Building preview...');
           const res = await post('apps/create-route', payload);
+          if (generation !== routeReviewGeneration) return;
+          if (draft !== JSON.stringify(collectRoutePayload(false))) {
+            invalidateRouteReview('Connection changed. Review it again.');
+            return;
+          }
+          if (!res || res.ok !== true || res.installed !== null || typeof res.config !== 'string' || !res.config.trim() ||
+              typeof res.basePath !== 'string' || typeof res.upstream !== 'string') {
+            throw new Error('A non-installing connection preview was not confirmed.');
+          }
+          reviewedRouteDraft = draft;
           showRouteResult(res);
-          setRouteDownload(res.config, `${payload.name || 'route'}.conf`);
+          setRouteDownload(res.config, payload.name + '.conf');
+          routeMessage(routeInstallUncertain ? uncertainRouteMessage() :
+            'Review ready: ' + res.basePath + ' → ' + res.upstream + '. No route installed. Check the installation option only if this connection and its possible exposure are intended.');
+          syncRouteReview();
         } catch (e) {
+          if (generation !== routeReviewGeneration) return;
+          invalidateRouteReview(routeInstallUncertain ? uncertainRouteMessage() : 'Review unavailable. Nothing was authorized for installation.');
+          showError(e);
+        } finally {
+          if (generation === routeReviewGeneration) routeField('btnPreviewRoute').disabled = false;
+        }
+      };
+
+      document.getElementById('btnCreateRoute').onclick = async () => {
+        if (routeInstalling || routeInstallUncertain) return;
+        const installFlag = routeField('routeInstall').checked;
+        if (!installFlag || !exactRouteReview()) {
+          invalidateRouteReview('Review the current connection and explicitly choose installation first.');
+          return;
+        }
+        const payload = collectRoutePayload(installFlag);
+        routeInstalling = true;
+        invalidateRouteReview('Installing the reviewed route. Do not retry while this is in progress.');
+        routeInputIds.forEach(id => { routeField(id).disabled = true; });
+        try {
+          showLoading('Installing reviewed route...');
+          const res = await post('apps/create-route', payload);
+          if (!res || res.ok !== true || typeof res.installed !== 'string' || !res.installed) throw new Error('Installation was not confirmed.');
+          showRouteResult(res);
+          setRouteDownload(res.config, res.installed);
+          routeMessage('Server reported the configuration installed. Check route reachability separately.');
+        } catch (e) {
+          routeInstallUncertain = true;
+          routeMessage(uncertainRouteMessage());
           showError(e);
           setRouteDownload(null);
+        } finally {
+          routeInstalling = false;
+          routeInputIds.forEach(id => { routeField(id).disabled = false; });
+          routeField('btnPreviewRoute').disabled = false;
+          syncRouteReview();
         }
       };
 
       document.getElementById('btnApplyPreset').onclick = () => {
-        const key = document.getElementById('routePreset').value;
+        if (routeInstalling) return;
+        const key = routeField('routePreset').value;
         applyPreset(key);
+        invalidateRouteReview(routeInstallUncertain ? uncertainRouteMessage() : 'Preset applied. Review the connection before installing.');
       };
 
       const routeModal = document.getElementById('routeModal');
@@ -1156,9 +1229,13 @@
       const closeRouteModalBtn = document.getElementById('closeRouteModal');
 
       function openRouteModal(){
+        if (routeInstalling) return;
+        invalidateRouteReview(routeInstallUncertain ? uncertainRouteMessage() : 'Review the connection before installation is available.');
         if (routeModal){ routeModal.classList.add('open'); }
       }
       function closeRouteModal(){
+        if (routeInstalling) return;
+        invalidateRouteReview();
         if (routeModal){ routeModal.classList.remove('open'); }
       }
 
@@ -1169,6 +1246,7 @@
           if (e.target === routeModal){ closeRouteModal(); }
         });
       }
+      syncRouteReview();
       
       // Check Route — bounded authenticated ai/audit only; never claim repair.
       function showRouteCheckObservation(res) {

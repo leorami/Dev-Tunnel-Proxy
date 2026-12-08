@@ -757,7 +757,7 @@ cmd_test_unit() {
 
   if [ $test_result -eq 0 ]; then
     run_test_with_progress "V162 secure Dashboard truthful Check Route (no blocked Heal/Reindex)" \
-      "node --test '$ROOT_DIR/tests/security/v162-secure-dashboard-truthful-actions.test.cjs'" || test_result=1
+      "node --test '$ROOT_DIR/tests/security/v162-secure-dashboard-truthful-actions.test.cjs' '$ROOT_DIR/tests/security/pierloom-route-review.test.cjs'" || test_result=1
   fi
 
   if [ $test_result -eq 0 ]; then
