@@ -149,7 +149,7 @@
           <div class="label">Proxy liveness</div>
           <p class="value" id="observed-health" role="status">—</p>
           <div class="row"><div class="label">Browser check ended</div><time class="value" id="observed-at">—</time></div>
-          <p id="liveness-note">This only says whether /health.json responded. It is not upstream or application health.</p>
+          <p id="liveness-note">This describes the recognized response from /health.json. It is not upstream or application health.</p>
         </section>
         <section class="card" id="routes-report-card" data-evidence-state="pending" aria-labelledby="routes-report-title">
           <h2 id="routes-report-title">Last scan report</h2>
@@ -316,7 +316,7 @@
             if (conflictLabel === 'Unknown') reasons.push('Conflict count on that scan is not a usable number.');
             if (!names.length) reasons.push('Historical target names are unknown.');
           }
-          const kind = !result.ok ? 'unavailable' : reasons.length ? 'partial' : 'available';
+          const kind = !result.ok || !doc ? 'unavailable' : reasons.length ? 'partial' : 'available';
           lane('routes-report-card',kind);
           text('report-available', kind === 'available' ? 'Available' : kind === 'partial' ? 'Incomplete' : 'Unavailable');
           text('scan-time',when);
@@ -324,7 +324,7 @@
           text('scan-conflicts',conflictLabel);
           field('scan-conflicts').className = 'value' + (!knownTime || conflictLabel === 'Unknown' ? '' : count > 0 ? ' err' : ' ok');
           text('targets', names.length ? names.join(', ') : 'Unknown');
-          text('routes-json',result.ok ? JSON.stringify(result.value,null,2) : 'Unavailable');
+          text('routes-json',result.ok && doc ? JSON.stringify(result.value,null,2) : 'Unavailable');
           return {kind,reasons,read:result.ok};
         };
         const outcomes = await Promise.all([endpoint(),snapshot(),scan()]);
