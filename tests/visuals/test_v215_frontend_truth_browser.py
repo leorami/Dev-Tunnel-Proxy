@@ -164,6 +164,53 @@ class FrontendTruthBrowser(unittest.TestCase):
         self.assertNotIn("health re-read", feedback["text"].lower())
         self.assertTrue(feedback["error"], feedback)
 
+    def test_health_partial_documents_are_not_success_and_explain_each_missing_field(self):
+        for theme, width, snapshot in (("light", 320, b"{}"), ("dark", 390, b'"unexpected"'), ("light", 1365, b"null")):
+            with self.subTest(theme=theme, width=width):
+                page = self.session.open(PAGES["health"], width, 844, theme,
+                    hold_once=("/status.json", "/routes.json"))
+                page.wait_for_function("() => document.querySelector('#observed-health').textContent === 'Proxy responding'")
+                self.assertEqual(self.session.release_held("/status.json", body=snapshot), 1)
+                self.assertEqual(self.session.release_held("/routes.json", body=b"{}"), 1)
+                page.wait_for_function("() => document.querySelector('main').dataset.healthState === 'partial'")
+                self.assertEqual(page.locator("#report-available").inner_text(), "Incomplete")
+                feedback = page.locator("#health-read-summary").inner_text().lower()
+                for term in ("snapshot", "scan time", "conflict count", "target"):
+                    self.assertIn(term, feedback)
+                self.assertIn("incomplete", feedback)
+                self.assertEqual(page.locator("#scan-conflicts").inner_text(), "Unknown")
+                self.assertEqual(page.locator("#status-source").inner_text(), "/status.json")
+                self.assertEqual(self.session.non_get(), [])
+                self.assertEqual(self.session.external(), [])
+                self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), width + 1)
+
+    def test_health_endpoint_is_independent_and_stale_snapshot_cannot_overwrite_new_read(self):
+        page = self.session.open(PAGES["health"], 390, 844, "dark",
+            hold_once=("/status.json",))
+        page.wait_for_function("() => document.querySelector('#observed-health').textContent === 'Proxy responding'")
+        page.wait_for_function("() => document.querySelector('#report-available').textContent === 'Available'")
+        self.assertEqual(page.locator("#status-report-time").inner_text(), "Reading…")
+        self.assertEqual(page.locator("main").get_attribute("data-health-state"), "pending")
+        self._click_refresh(page)
+        page.wait_for_function("() => document.querySelector('main').dataset.healthState === 'complete'")
+        self.assertEqual(self.session.release_held("/status.json", body=b'{"ngrok":"stale.invalid","generatedAt":"2020-01-01T00:00:00Z"}'), 1)
+        page.wait_for_timeout(200)
+        self.assertNotIn("stale.invalid", page.locator("#ngrok-url").inner_text())
+        self.assertEqual(page.locator("#status-source").inner_text(), "/status.json")
+        self.assertEqual(self.session.non_get(), [])
+
+    def test_health_fallback_identifies_actual_source_without_treating_read_as_liveness(self):
+        page = self.session.open(PAGES["health"], 390, 844, "light",
+            hold_once=("/status.json", "/health.json"))
+        self.assertEqual(self.session.release_held("/status.json", body=b'{}', status=503), 1)
+        self.assertEqual(self.session.release_held("/health.json", body=b'{"status":"unavailable"}'), 1)
+        page.wait_for_function("() => document.querySelector('main').dataset.healthState === 'complete'")
+        self.assertEqual(page.locator("#observed-health").inner_text(), "Proxy not ok")
+        self.assertEqual(page.locator("#status-source").inner_text(), "/.artifacts/reports/health-latest.json")
+        self.assertIn("not a health verdict", page.locator("#health-read-summary").inner_text())
+        self.assertEqual(self.session.non_get(), [])
+        self.assertEqual(self.session.external(), [])
+
     def test_genuine_empty_catalog_is_distinct_from_malformed_success(self):
         empty = self.session.open(PAGES["reports"], 390, 844, "light", reports="empty")
         self._wait_reports(empty)
