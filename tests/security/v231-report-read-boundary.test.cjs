@@ -263,7 +263,7 @@ test('Reports retention permits only one confirmation and cancel sends no write'
   assert.equal(f.calls.length,0);assert.equal(f.field('prune7').disabled,false);
 });
 test('Reports retention reports only the server deletion count, invalidates selection, and prevents duplicate in-flight writes',async()=>{
-  const f=retentionFixture(), task=f.run();f.confirms[0](true);await Promise.resolve();
+  const f=retentionFixture(), task=f.run();f.confirms[0](true);await new Promise(setImmediate); // Flush cross-realm promise assimilation before asserting transport.
   assert.equal(f.calls.length,1);await f.run();assert.equal(f.calls.length,1);
   f.requests[0].resolve({ok:true,deletedCount:1,deleted:['synthetic/health-a.json']});await task;
   assert.match(f.field('reportCleanupStatus').textContent,/Server reported 1 report deleted/);
@@ -271,7 +271,7 @@ test('Reports retention reports only the server deletion count, invalidates sele
 });
 test('Reports retention lost or malformed response is uncertain and locks further same-page cleanup',async()=>{
   for(const response of [null,{ok:false},{ok:true,deletedCount:2,deleted:[]}]){
-    const f=retentionFixture(), task=f.run();f.confirms[0](true);await Promise.resolve();
+    const f=retentionFixture(), task=f.run();f.confirms[0](true);await new Promise(setImmediate); // Flush cross-realm promise assimilation before asserting transport.
     if(response===null)f.requests[0].reject(new Error('network'));else f.requests[0].resolve(response);
     await task;assert.match(f.field('reportCleanupStatus').textContent,/Result unknown/);
     assert.equal(f.field('prune7').disabled,true);assert.ok(f.selections.length>=1);
