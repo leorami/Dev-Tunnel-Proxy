@@ -21,11 +21,11 @@ function fixture() {
   get('routeName').value = 'sample';
   get('routeBase').value = '/sample/';
   get('routeUpstream').value = 'http://web:3000';
-  const collect = install => ({name:get('routeName').value,basePath:get('routeBase').value,upstream:get('routeUpstream').value,options:{install,websockets:get('routeWebsockets').checked}});
-  vm.runInNewContext(region, {
-    document:{getElementById:get}, collectRoutePayload:collect,
+  const collector = html.slice(html.indexOf('function collectRoutePayload('), html.indexOf('function showRouteResult('));
+  vm.runInNewContext(collector + region, {
+    document:{getElementById:get},
     post(endpoint,payload){calls.push({endpoint,payload}); return new Promise((resolve,reject)=>pending.push({resolve,reject}));},
-    showError(){}, showLoading(){}, showRouteResult(){}, setRouteDownload(){}, applyPreset(){}
+    showError(){}, showLoading(){}, showRouteResult(){}, setRouteDownload(){}, applyPreset(){get('routeName').value='preset';}
   });
   return {get,calls,pending,preview:()=>get('btnPreviewRoute').onclick(),install:()=>get('btnCreateRoute').onclick()};
 }
@@ -77,4 +77,29 @@ test('ambiguous install result consumes review and cannot automatically retry', 
   f.get('routeInstall').checked=true; f.get('routeInstall').emit('change');
   const i=f.install(); f.pending[1].reject(new Error('network')); await i;
   f.get('routeInstall').checked=true; await f.install(); assert.equal(f.calls.length,2);
+});
+test('all form fields and options are bound to the review; preset and close consume it', async () => {
+  for (const id of ['routeName','routeBase','routeUpstream','routeRedirect','routeWebsockets','routePrefixHeader']) {
+    const f=fixture(); const p=f.preview(); f.pending[0].resolve(previewResponse); await p;
+    f.get('routeInstall').checked=true; f.get('routeInstall').emit('change');
+    if (id === 'routeName' || id === 'routeBase' || id === 'routeUpstream') f.get(id).value += 'x';
+    else f.get(id).checked = !f.get(id).checked;
+    await f.install(); assert.equal(f.calls.length,1);
+  }
+  for (const id of ['btnApplyPreset','closeRouteModal']) {
+    const f=fixture(); const p=f.preview(); f.pending[0].resolve(previewResponse); await p;
+    f.get('routeInstall').checked=true; f.get('routeInstall').emit('change');
+    if (id === 'btnApplyPreset') f.get(id).onclick();
+    else f.get(id).emit('click');
+    assert.equal(f.get('routeInstall').checked,false);
+    await f.install(); assert.equal(f.calls.length,1);
+  }
+});
+test('unknown installation outcome blocks even a subsequent successful preview in the same page', async () => {
+  const f=fixture(); const p=f.preview(); f.pending[0].resolve(previewResponse); await p;
+  f.get('routeInstall').checked=true; f.get('routeInstall').emit('change');
+  const i=f.install(); f.pending[1].resolve({ok:true,installed:null}); await i;
+  const next=f.preview(); f.pending[2].resolve(previewResponse); await next;
+  assert.equal(f.get('routeInstall').disabled,true);
+  f.get('routeInstall').checked=true; await f.install(); assert.equal(f.calls.length,3);
 });
