@@ -131,6 +131,27 @@ def main() -> None:
             ("login-light", "/status/login.html", 1365, 900, "light", False),
             ("login-dark", "/status/login.html", 390, 844, "dark", False),
         ]
+        adaptive = [
+            ("adaptive-essentials-desktop-light", "essentials", 1365, 900, "light"),
+            ("adaptive-builder-desktop-light", "builder", 1365, 900, "light"),
+            ("adaptive-advanced-desktop-dark", "advanced", 1365, 900, "dark"),
+            ("adaptive-essentials-mobile-dark", "essentials", 390, 844, "dark"),
+            ("adaptive-builder-mobile-light", "builder", 390, 844, "light"),
+            ("adaptive-advanced-compact-light", "advanced", 320, 800, "light"),
+        ]
+        for name, level, width, height, theme in adaptive:
+            page = session.open("/status/status.html", width, height, theme, ready="header")
+            page.wait_for_selector(".app-card", timeout=8000)
+            if level != "essentials":
+                page.locator(f"#detailLevel input[value='{level}']").check()
+                page.wait_for_function(
+                    "(level) => document.querySelector('#apps').dataset.detailLevel === level",
+                    arg=level,
+                )
+            page.evaluate("(name) => { document.documentElement.dataset.captureName = name }", name)
+            shoot(page, out, source, "/status/status.html", width, height, theme, frames)
+            session.close_page()
+
         for name, path, width, height, theme, open_menu in shots:
             ready = "dom" if "index.html" in path or "login.html" in path else ("dashboard" if path.startswith("/dashboard") else "header")
             page = session.open(path, width, height, theme, ready=ready, reports="empty")

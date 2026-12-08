@@ -229,7 +229,9 @@
       "tests/visuals/test_v231_integrated_workspace_browser.py",
       "tests/visuals/test_public_entry_experience.py",
       "tests/visuals/test_monitoring_settings_browser.py",
-      "tests/visuals/test_verified_public_login_artifact.py"
+      "tests/visuals/test_verified_public_login_artifact.py",
+      "tests/visuals/test_pierloom_adaptive_applications_browser.py",
+      "tests/visuals/test_pierloom_route_review_browser.py"
     ],
     "blocked-capability": [
       {
