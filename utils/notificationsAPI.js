@@ -39,26 +39,45 @@ function validStore(value) {
       (Array.isArray(bucket.notifications) && bucket.notifications.every(isRecord))));
 }
 
+const ABSENT_REVISION = '"pierloom-absent"';
+
+function storeRevision(raw) {
+  return '"pierloom-' + crypto.createHash('sha256').update(raw).digest('hex') + '"';
+}
+
+function serializeStore(store) {
+  return JSON.stringify(store, null, 2) + '\n';
+}
+
 function readStore() {
   let raw;
   try {
-    raw = fs.readFileSync(STORE_PATH, 'utf8');
+    raw = fs.readFileSync(STORE_PATH);
   } catch (error) {
-    if (error.code === 'ENOENT') return {state:'absent', store:{routes:{}}};
+    if (error.code === 'ENOENT') return {state:'absent', store:{routes:{}}, revision:ABSENT_REVISION};
     throw new Error('Notification store unavailable');
   }
   try {
     const store = JSON.parse(raw);
     if (!validStore(store)) throw new Error('Invalid store');
-    return {state:'present', store};
+    return {state:'present', store, revision:storeRevision(raw)};
   } catch {
     throw new Error('Notification store unavailable');
   }
 }
 
-function writeStore(obj) {
+function writeStore(obj, expectedRevision) {
   if (!validStore(obj)) throw Object.assign(new Error('Invalid notification store'), {status:400});
+  // Legacy clients do not send If-Match yet. Conditional clients must bind
+  // their exact reviewed content to this synchronous single-process writer.
+  if (expectedRevision !== undefined && (typeof expectedRevision !== 'string' ||
+      !/^"pierloom-(?:absent|[a-f0-9]{64})"$/.test(expectedRevision))) {
+    throw Object.assign(new Error('Invalid store revision'), {status:400});
+  }
   const observed = readStore();
+  if (expectedRevision !== undefined && expectedRevision !== observed.revision) {
+    throw Object.assign(new Error('Notification store revision changed'), {status:412});
+  }
   let existing = null;
   try {
     existing = fs.lstatSync(STORE_PATH);
@@ -79,7 +98,7 @@ function writeStore(obj) {
       const created = fs.fstatSync(fd);
       if (created.uid !== existing.uid || created.gid !== existing.gid) fs.fchownSync(fd, existing.uid, existing.gid);
     }
-    fs.writeFileSync(fd, JSON.stringify(obj, null, 2) + '\n', 'utf8');
+    fs.writeFileSync(fd, serializeStore(obj), 'utf8');
     if (existing) fs.fchmodSync(fd, existing.mode & 0o777);
     fs.fsyncSync(fd);
     const closing = fd;
@@ -126,7 +145,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/devproxy/api/notifications') {
       if (req.method === 'GET') {
         const observed = readStore();
-        return sendJson(res, 200, observed.store, {'X-Pierloom-Store-State': observed.state});
+        return sendJson(res, 200, observed.store, {'X-Pierloom-Store-State': observed.state, ETag: observed.revision});
       }
 
       if (req.method === 'POST') {
@@ -135,8 +154,8 @@ const server = http.createServer(async (req, res) => {
         try { payload = raw ? JSON.parse(raw) : {}; } catch (_) {
           return sendJson(res, 400, { error: 'Invalid JSON' });
         }
-        const stored = writeStore(payload);
-        return sendJson(res, 200, stored);
+        const stored = writeStore(payload, req.headers['if-match']);
+        return sendJson(res, 200, stored, {'X-Pierloom-Store-State':'present', ETag:storeRevision(serializeStore(stored))});
       }
 
       res.writeHead(405, { 'Allow': 'GET, POST' });
@@ -149,7 +168,8 @@ const server = http.createServer(async (req, res) => {
 
     return sendJson(res, 404, { error: 'Not found' });
   } catch (err) {
-    if (err?.status === 400) return sendJson(res, 400, { error: 'Invalid notification store' });
+    if (err?.status === 400) return sendJson(res, 400, { error: 'Invalid notification store or revision' });
+    if (err?.status === 412) return sendJson(res, 412, { error: 'Notification store revision changed' });
     return sendJson(res, 500, { error: 'Notification store unavailable' });
   }
 });
