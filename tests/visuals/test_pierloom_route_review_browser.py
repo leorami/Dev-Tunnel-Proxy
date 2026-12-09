@@ -191,3 +191,50 @@ class RouteReviewBrowser(unittest.TestCase):
         self.assertTrue(page.locator("#routeInstall").is_disabled())
         self.assertTrue(page.locator("#btnCreateRoute").is_disabled())
         self.assertEqual(self.session.external(), [])
+
+
+    def test_preview_evidence_is_scoped_and_cleared_on_edit(self):
+        page = self.open()
+        script = Script()
+        self.session.create_route_responder = script
+        prior = page.locator("#output").inner_text()
+        badge = page.locator("#statusBadge").inner_text()
+        self.fill(page)
+        self.preview(page)
+        self.assertEqual(page.locator("#output").inner_text(), prior)
+        self.assertEqual(page.locator("#statusBadge").inner_text(), badge)
+        page.locator("#routePreviewEvidence > summary").click()
+        self.assertIn(PREVIEW["config"].strip(), page.locator("#routePreviewText").inner_text())
+        page.locator("#routeBase").fill("/changed/")
+        self.assertTrue(page.locator("#routePreviewEvidence").is_hidden())
+        self.assertEqual(page.locator("#routePreviewText").text_content(), "")
+        self.assertTrue(page.locator("#routeDownloadRow").is_hidden())
+        self.assertTrue(page.locator("#routeInstall").is_disabled())
+        self.assertEqual(len(script.posts), 1)
+        self.assertEqual(script.install_count(), 0)
+        self.assertEqual(self.session.external(), [])
+
+    def test_dialog_keyboard_and_compact_viewport(self):
+        self.session = StatusBrowser(ROOT, self.browser)
+        page = self.session.open("/dashboard/#create-route", 320, 640, "dark", ready="dashboard")
+        dialog = page.get_by_role("dialog", name="Connect an application")
+        dialog.wait_for(timeout=8000)
+        self.assertEqual(page.evaluate("document.activeElement.id"), "routeName")
+        self.assertTrue(page.evaluate("document.querySelector('body > header').inert && document.querySelector('.container').inert"))
+        self.assertTrue(dialog.evaluate("""el => {
+            const r = el.getBoundingClientRect();
+            const f = el.querySelector('.modal-footer').getBoundingClientRect();
+            return r.top >= 0 && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight &&
+                f.top >= r.top && f.bottom <= r.bottom;
+        }"""))
+        page.locator("#closeRouteModal").focus()
+        page.keyboard.press("Shift+Tab")
+        self.assertEqual(page.evaluate("document.activeElement.id"), "btnPreviewRoute")
+        page.keyboard.press("Tab")
+        self.assertEqual(page.evaluate("document.activeElement.id"), "closeRouteModal")
+        page.keyboard.press("Escape")
+        self.assertTrue(dialog.is_hidden())
+        self.assertEqual(page.evaluate("document.activeElement.id"), "openRouteModal")
+        self.assertFalse(page.evaluate("document.querySelector('body > header').inert || document.querySelector('.container').inert"))
+        self.assertEqual(self.session.non_get(), [])
+        self.assertEqual(self.session.external(), [])

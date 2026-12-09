@@ -16,6 +16,7 @@ from playwright.sync_api import sync_playwright
 
 from tests.visuals.status_browser_harness import FIXTURE_ORIGIN, StatusBrowser
 from tests.visuals.test_v222_calliope_consent_browser import diagnosis_order_fixture
+from tests.visuals.test_pierloom_route_review_browser import Script, PREVIEW
 
 
 def png_size(data: bytes) -> tuple[int, int]:
@@ -169,6 +170,32 @@ def main() -> None:
             page.evaluate("(name) => { document.documentElement.dataset.captureName = name }", name)
             shoot(page, out, source, path, width, height, theme, frames)
             session.close_page()
+
+        for name, width, height, theme in (
+            ("connect-reviewed-desktop-light", 1365, 900, "light"),
+            ("connect-reviewed-mobile-dark", 390, 844, "dark"),
+        ):
+            page = session.open("/dashboard/#create-route", width, height, theme, ready="dashboard")
+            page.wait_for_selector("#routeModal.open", timeout=8000)
+            script = Script()
+            session.create_route_responder = script
+            prior = page.locator("#output").inner_text()
+            page.locator("#routeName").fill("sample-app")
+            page.locator("#routeBase").fill("/sample/")
+            page.locator("#routeUpstream").fill("http://sample.invalid:3000")
+            page.locator("#btnPreviewRoute").click()
+            page.wait_for_function("() => document.querySelector('#routeReviewMessage').textContent.includes('No route installed')", timeout=8000)
+            page.locator("#routePreviewEvidence > summary").click()
+            page.locator("#routePreviewText").scroll_into_view_if_needed()
+            if (PREVIEW["config"].strip() not in page.locator("#routePreviewText").inner_text()
+                    or page.locator("#output").inner_text() != prior
+                    or not page.locator("#btnCreateRoute").is_disabled()
+                    or len(script.posts) != 1 or script.install_count() or session.external()):
+                raise RuntimeError("connection evidence capture failed")
+            page.evaluate("(name) => { document.documentElement.dataset.captureName = name }", name)
+            shoot(page, out, source, "/dashboard/#create-route", width, height, theme, frames)
+            session.close_page()
+            session.create_route_responder = None
 
         for name, width, height, theme, health, routes in (
             ("health-evidence-desktop-light", 1365, 900, "light", "ok", "report"),
