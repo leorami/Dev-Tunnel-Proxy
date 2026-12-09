@@ -81,7 +81,7 @@
           <div class="pagination" id="pagination-controls"></div>
         </section>
         <div>
-          <section class="card" id="reportSelected" data-report-selected="">
+          <section class="card" id="reportSelected" data-report-selected="" data-report-phase="empty">
             <h2>Selected report</h2>
             <p data-report-inspection>No report selected. Choose a name in the catalog to inspect that saved observation.</p>
             <pre class="report-text" data-report-text hidden></pre>
@@ -315,6 +315,7 @@
         const pre = panel.querySelector('[data-report-text]');
         if (selectedNames.length === 0) {
           panel.setAttribute('data-report-selected', '');
+          panel.setAttribute('data-report-phase', 'empty');
           inspection.textContent = 'No report selected. Choose a name in the catalog to inspect that saved observation.';
           pre.textContent = '';
           pre.hidden = true;
@@ -323,10 +324,12 @@
         }
         const names = selectedNames.slice();
         panel.setAttribute('data-report-selected', names[names.length - 1]);
+        panel.setAttribute('data-report-phase', 'pending');
         inspection.textContent = 'Reading ' + names[names.length - 1] + '…';
         pre.textContent = '';
         pre.hidden = true;
         paintComparison({available:false, reason:'Reading selected saved reports. Comparison pending.'});
+        document.getElementById('reportComparison').setAttribute('data-report-comparison', 'pending');
         const reads = [];
         for (const name of names) {
           try {
@@ -347,10 +350,12 @@
         panel.setAttribute('data-report-selected', selectedNames[selectedNames.length - 1]);
         const shown = reads[reads.length - 1];
         if (shown.error) {
+          panel.setAttribute('data-report-phase', 'unavailable');
           inspection.textContent = shown.name + ' could not be read (' + shown.error + '). Nothing was changed.';
           pre.textContent = '';
           pre.hidden = true;
         } else {
+          panel.setAttribute('data-report-phase', 'ready');
           const observedValue = coherentObserved(shown);
           const observed = observedValue ? 'Observation ' + formatUtc(observedValue) + ' · exact ' + exactUtc(observedValue) : 'Observation time unavailable';
           inspection.textContent = shown.name + ' · ' + (shown.kind || kindOf(shown.name)) + ' · File modified ' + formatUtc(Number(shown.fileModifiedMs != null ? shown.fileModifiedMs : shown.mtimeMs)) + ' · ' + observed;
@@ -407,9 +412,10 @@
           const total = state.total;
           tbody.textContent = '';
           setCatalog(state.kind);
-          document.querySelector('[data-report-note]').textContent = '';
+          const note = document.querySelector('[data-report-note]');
+          note.textContent = recovery > 0 ? 'That page is outside the catalog. Returned to page one. Nothing was changed.' : '';
           if (state.kind === 'partial') {
-            document.querySelector('[data-report-note]').textContent = 'Partial catalog. Some report names could not be read. Nothing was invented for them.';
+            note.textContent += (note.textContent ? ' ' : '') + 'Partial catalog. Some report names could not be read. Nothing was invented for them.';
           }
           items.forEach((item) => {
             const name = String(item && item.name != null ? item.name : '');
