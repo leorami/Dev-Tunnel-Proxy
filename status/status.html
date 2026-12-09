@@ -4085,17 +4085,20 @@
         bd.appendChild(modal);
         document.body.appendChild(bd);
 
-        // Build issues list
+        // Historical scan evidence is not a fresh probe or browser verdict.
         const issues = [];
         for (const t of targets){
           const info = (routes.summary?.[t]||{})[routeKey];
-          if (!info) continue;
-          const status = info.status||0;
-          if (!(status>=200 && status<300)) issues.push(`${t}: HTTP ${status}`);
-          // Note: API conflict detection removed
+          if (!info) { issues.push(`${t}: missing scan evidence`); continue; }
+          const status = info.status;
+          if (!Number.isInteger(status) || status < 100 || status > 599) {
+            issues.push(`${t}: HTTP response unavailable`);
+          } else {
+            issues.push(`${t}: HTTP ${status} (reported scan)`);
+          }
           if (info.websocket && !info.websocket.ok) issues.push(`${t}: websocket upgrade failed`);
         }
-        if (!issues.length) issues.push('No obvious issues detected.');
+        if (!issues.length) issues.push('No scan targets measured. Evidence unavailable.');
         const issueList = document.createElement('ul');
         for (const issue of issues){
           const item = document.createElement('li');
@@ -4854,6 +4857,9 @@ docker exec dev-proxy nginx -t && docker exec dev-proxy nginx -s reload`;
           if (summary.redirectFollowed === true || summary.healingPerformed === true) return null;
           if (!calliopeIsAllowlistedRoute(summary.route)) return null;
           if (!Number.isInteger(summary.status) || summary.status < 100 || summary.status > 599) return null;
+          const green = summary.status >= 200 && summary.status < 300;
+          if ((result.code === 'LOCAL_HTTP_OK') !== green) return null;
+          if (typeof summary.reachable === 'boolean' && summary.reachable !== green) return null;
           return {
             route: summary.route,
             status: summary.status,
@@ -5254,18 +5260,21 @@ docker exec dev-proxy nginx -t && docker exec dev-proxy nginx -s reload`;
         }catch{}
 
         // Only session-gated fixed-host HEAD observations, never audit-and-heal.
-        let diagnosisInFlight = new Set();
+        const diagnosisInFlight = new Map();
+        let latestDiagnosis = null;
         async function runCalliopeHealth(routeKey){
           const route = typeof routeKey==='string' ? routeKey.trim() : '';
-          // Coalesce repeated clicks for the same route; never silently drop
-          // a different route's observation while the first is pending.
-          if (diagnosisInFlight.has(route)) return;
-          diagnosisInFlight.add(route);
+          const epoch = chatEpoch;
+          // Deduplicate only within the current view; a stale completion cannot
+          // delete a newer request or claim the user's selected route.
+          const key = JSON.stringify([epoch, route]);
+          const existing = diagnosisInFlight.get(key);
+          const request = existing || {};
+          latestDiagnosis = request;
+          lastVerifiedRouteObservation = null;
           try { delete window.__pendingDiagnoseRoute; } catch {}
           ensureAiOpen();
           chatEngaged = true;
-          const epoch = chatEpoch;
-          const thinking = appendThinking();
           const chip = document.getElementById('aiHealingStatus');
           const label = document.getElementById('aiHealingStatusLabel');
           const changeStatus = (state, title) => {
@@ -5276,9 +5285,7 @@ docker exec dev-proxy nginx -t && docker exec dev-proxy nginx -s reload`;
             if (label) label.textContent = title;
           };
           let reply = 'Local-only observation unavailable. No repair was attempted.';
-          let observationVerified = false;
-          // A new Diagnose replaces any prior route context (A→B keeps B only).
-          lastVerifiedRouteObservation = null;
+          let verifiedObservation = null;
           // Local table keeps this function self-contained for extracted harnesses.
           const semanticLocal = {
             idle: { label: 'Local-only', className: 'status-ready' },
@@ -5287,11 +5294,12 @@ docker exec dev-proxy nginx -t && docker exec dev-proxy nginx -s reload`;
             review: { label: 'Review available', className: 'status-coding' },
             unavailable: { label: 'Needs attention', className: 'status-offline' }
           };
+          changeStatus(semanticLocal.checking.className, semanticLocal.checking.label);
+          if (existing) return;
+          diagnosisInFlight.set(key, request);
+          const thinking = appendThinking();
           try{
-            changeStatus(semanticLocal.checking.className, semanticLocal.checking.label);
-            const valid = route.length>1 && route.length<=256 && route[0]==='/' &&
-              Array.from(route).every(ch=>'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._~/-'.includes(ch)) &&
-              !route.includes('//') && !route.includes('/./') && !route.includes('/../');
+            const valid = calliopeIsAllowlistedRoute(route);
             if (!valid){
               reply = 'Choose a supported application route to observe. No changes were made.';
             } else {
@@ -5302,19 +5310,20 @@ docker exec dev-proxy nginx -t && docker exec dev-proxy nginx -s reload`;
               });
               const result = await response.json().catch(()=>null);
               const status = result && result.summary && result.summary.status;
-              const parsed = response.ok ? parseVerifiedAuditObservation(result) : null;
+              const candidate = response.ok ? parseVerifiedAuditObservation(result) : null;
+              // The server preserves the exact relative route. Never relabel a
+              // different observation with the route requested by the user.
+              const parsed = candidate && candidate.route === route ? candidate : null;
               if (result && (result.healingPerformed===true || result.routeModified===true)){
                 reply = 'Unexpected action flags: observation is unverified and no repair is claimed.';
               } else if (response.ok && result && result.code==='LOCAL_HTTP_OK' &&
                          Number.isInteger(status) && status>=200 && status<300 && parsed){
-                observationVerified = true;
-                lastVerifiedRouteObservation = retainVerifiedObservation(null, parsed);
+                verifiedObservation = retainVerifiedObservation(null, parsed);
                 reply = 'Route ' + route + ': local HTTP HEAD returned ' + status +
                   ' (reachable). Browser behavior is not verified. No repair was attempted.';
               } else if (response.ok && result && result.code==='LOCAL_HTTP_NOT_GREEN' &&
                          Number.isInteger(status) && parsed){
-                observationVerified = true;
-                lastVerifiedRouteObservation = retainVerifiedObservation(null, parsed);
+                verifiedObservation = retainVerifiedObservation(null, parsed);
                 reply = 'Route ' + route + ': local HTTP HEAD returned ' + status +
                   ' (not green). Redirects were not followed. No repair was attempted.';
               } else if (response.status===401 || response.status===403){
@@ -5329,14 +5338,12 @@ docker exec dev-proxy nginx -t && docker exec dev-proxy nginx -s reload`;
               'Health remains unverified; no changes were made.';
           }finally{
             thinking.remove();
-            diagnosisInFlight.delete(route);
-            if (epoch === chatEpoch){
-              const otherRoutePending = diagnosisInFlight.size > 0;
+            diagnosisInFlight.delete(key);
+            if (epoch === chatEpoch && latestDiagnosis === request){
+              lastVerifiedRouteObservation = verifiedObservation;
               let terminalKind = 'unavailable';
-              if (otherRoutePending) terminalKind = 'checking';
-              else if (observationVerified && lastVerifiedRouteObservation &&
-                       lastVerifiedRouteObservation.code === 'LOCAL_HTTP_NOT_GREEN') terminalKind = 'not_green';
-              else if (observationVerified) terminalKind = 'idle';
+              if (verifiedObservation && verifiedObservation.code === 'LOCAL_HTTP_NOT_GREEN') terminalKind = 'not_green';
+              else if (verifiedObservation) terminalKind = 'idle';
               // Conflict Help Me / reviewable follow-up context surfaces Review available.
               try{
                 const conflictCard = document.getElementById('conflictCard');
@@ -5349,8 +5356,6 @@ docker exec dev-proxy nginx -t && docker exec dev-proxy nginx -s reload`;
               const terminal = semanticLocal[terminalKind] || semanticLocal.unavailable;
               changeStatus(terminal.className, terminal.label);
               appendBubble('assistant', reply);
-            } else {
-              lastVerifiedRouteObservation = null;
             }
           }
         }
