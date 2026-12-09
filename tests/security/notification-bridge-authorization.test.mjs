@@ -110,3 +110,41 @@ test('runtime/UI integration never directly expose unauthenticated macOS operati
  assert.match(ui,/sessionStorage/);
  assert.doesNotMatch(ui,/localStorage\.setItem\(['"]notifBridgeToken/);
 });
+
+/** Read the actual bridge helper without loading the server or touching launchd. */
+const engineLabel = 'com.leorami.devtunnelproxy.notifications';
+const launchRows = (...rows) => ['PID\tStatus\tLabel', ...rows, ''].join('\n');
+const launchCases = [
+  ['exact running engine', launchRows('123\t0\t'+engineLabel), true],
+  ['loaded but stopped engine', launchRows('-\t1\t'+engineLabel), false],
+  ['running bridge only', launchRows('124\t0\t'+engineLabel+'.bridge'), false],
+  ['missing engine', launchRows(), false],
+  ['malformed engine PID', launchRows('x\t0\t'+engineLabel), 'throws'],
+  ['duplicate engine identity', launchRows('123\t0\t'+engineLabel,'124\t0\t'+engineLabel), 'throws'],
+  ['unrecognized output', 'unexpected\n123\t0\t'+engineLabel, 'throws'],
+  ['failed query', null, 'throws'],
+];
+for (const [name, output, expected] of launchCases) {
+  test('launchd evidence: '+name, () => {
+    const server = readFileSync(new URL('../../macos/notifications-bridge.js', import.meta.url), 'utf8');
+    const start = server.indexOf('function isLaunchAgentRunning()');
+    const end = server.indexOf('function getLaunchAgentStatus()', start);
+    assert.ok(start >= 0 && end > start);
+    const evaluate = new Function('LABEL', 'execSync', 'spawnSync',
+      server.slice(start, end)+'\nreturn isLaunchAgentRunning();');
+    const legacy = () => {
+      if (output === null) throw Error('failed query');
+      const matches = output.split('\n').filter(line => line.includes(engineLabel));
+      if (!matches.length) throw Error('no match');
+      return matches.join('\n');
+    };
+    const observe = (command, args, options) => {
+      assert.equal(command, '/bin/launchctl');
+      assert.deepEqual(args, ['list']);
+      assert.equal(options.encoding, 'utf8');
+      return {status: output === null ? 1 : 0, stdout: output || ''};
+    };
+    if (expected === 'throws') assert.throws(() => evaluate(engineLabel, legacy, observe), /LaunchAgent status unavailable/);
+    else assert.equal(evaluate(engineLabel, legacy, observe), expected);
+  });
+}
