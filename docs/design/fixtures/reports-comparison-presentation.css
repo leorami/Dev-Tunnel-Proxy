@@ -1,0 +1,27 @@
+/* Scoped to Reports content, not shared immutable assets. */
+body[data-page="reports"] .container {
+  --muted: #a8bad5;
+}
+:root[data-theme="light"] body[data-page="reports"] .container {
+  --muted: #465875;
+}
+body[data-page="reports"] #reportComparison { min-width: 0; }
+body[data-page="reports"] .comparison-note { color: var(--muted); margin: 0 0 12px; font-size: .875rem; overflow-wrap: anywhere; }
+body[data-page="reports"] .comparison-evidence { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 10px; }
+body[data-page="reports"] .comparison-observation { min-width: 0; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 12px; overflow-wrap: anywhere; }
+body[data-page="reports"] .comparison-kicker { font-size: .75rem; color: var(--muted); margin: 0 0 6px; }
+body[data-page="reports"] .comparison-name { font: 600 .8125rem/1.5 ui-monospace, monospace; margin: 0 0 12px; overflow-wrap: anywhere; }
+body[data-page="reports"] .comparison-fields { margin: 0; }
+body[data-page="reports"] .comparison-fields dt { font-size: .75rem; color: var(--muted); margin-top: 10px; }
+body[data-page="reports"] .comparison-fields dd { margin: 2px 0 0; font-size: .875rem; }
+body[data-page="reports"] .comparison-status { font-weight: 700; }
+@media (forced-colors: active) {
+  body[data-page="reports"] .comparison-observation { border-color: CanvasText; }
+}
+/* Avoid stretching a short catalog to the height of its evidence inspector. */
+body[data-page="reports"] .reports-layout > #reportCatalog { align-self: start; }
+@media (min-width: 360px) {
+  body[data-page="reports"] .comparison-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2.2fr); gap: 8px 10px; align-items: baseline; }
+  body[data-page="reports"] .comparison-fields dt,
+  body[data-page="reports"] .comparison-fields dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+}
