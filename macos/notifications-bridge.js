@@ -158,17 +158,43 @@ function isLaunchAgentInstalled() {
 }
 
 function isLaunchAgentRunning() {
+  // launchctl list includes loaded jobs without a running process ("-")
+  // and the separate notifications.bridge job. Neither proves engine liveness.
+  // A failed or unrecognizable read must not become a negative observation.
+  const unavailable = () => new Error('LaunchAgent status unavailable');
+  let result;
   try {
-    const result = execSync(`launchctl list | grep ${LABEL}`, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-    return result.trim().length > 0;
+    result = spawnSync('/bin/launchctl', ['list'], {
+      encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 3000, maxBuffer: 1024 * 1024,
+    });
   } catch {
-    return false;
+    throw unavailable();
   }
+  if (result.error || result.status !== 0 || typeof result.stdout !== 'string') {
+    throw unavailable();
+  }
+  const lines = result.stdout.trim().split(/\r?\n/);
+  if (!/^PID\s+Status\s+Label$/.test(lines.shift() || '')) throw unavailable();
+  const matches = lines.map(line => line.trim().split(/\s+/))
+    .filter(fields => fields[fields.length - 1] === LABEL);
+  if (matches.length === 0) return false;
+  if (matches.length !== 1) throw unavailable();
+  const [pid, status, label] = matches[0];
+  if (matches[0].length !== 3 || label !== LABEL || !/^-?\d+$/.test(status)) {
+    throw unavailable();
+  }
+  if (pid === '-') return false;
+  if (!/^[1-9]\d*$/.test(pid) || !Number.isSafeInteger(Number(pid))) throw unavailable();
+  return true;
 }
 
 function getLaunchAgentStatus() {
   const engineInstalled = isLaunchAgentInstalled();
-  const engineRunning = engineInstalled && isLaunchAgentRunning();
+  const engineRunning = isLaunchAgentRunning();
+  // An orphaned running job is not a confirmed uninstalled engine. Do not
+  // offer a maintenance decision based on an incoherent snapshot.
+  if (!engineInstalled && engineRunning) throw new Error('LaunchAgent status unavailable');
   
   // Check bridge status (self)
   const BRIDGE_LABEL = 'com.leorami.devtunnelproxy.notifications.bridge';
