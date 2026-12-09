@@ -380,9 +380,10 @@ class StatusBrowser:
                 return b"{}"
             return _json({"ok": True, "items": [], "pagination": {"total": 0}})
         if mode == "paged":
+            start = (int(page) - 1) * 10
             items = [
                 {"name": f"health-synthetic-{index}.json", "size": 128, "mtimeMs": 1762144381466}
-                for index in range(10)
+                for index in range(start, min(start + 10, 15))
             ]
             return _json({"ok": True, "items": items, "pagination": {"total": 15}})
         if mode == "populated":
@@ -444,12 +445,20 @@ class StatusBrowser:
         }.get(name)
         if body is None:
             return _json({"ok": False, "error": "report_not_found"})
+        # Match the actual reports-read.cjs success receipt, not an earlier
+        # abbreviated fixture. Bare content still has no observation time.
+        modified = 1762057981466 if name in (
+            "health-synthetic-older.json", "health-bare-b.json"
+        ) else 1761960000000 if name == "scan-apps-synthetic.json" else 1762144381466
         return _json({
             "ok": True,
             "name": name,
+            "kind": "scan-apps" if name.startswith("scan-apps-") else "health-json",
             "text": body,
             "truncated": False,
-            "mtimeMs": 1762144381466,
+            "mtimeMs": modified,
+            "fileModifiedMs": modified,
+            "observedAt": json.loads(body).get("generatedAt"),
         })
 
     def stamped_route_reads(self) -> list[dict]:

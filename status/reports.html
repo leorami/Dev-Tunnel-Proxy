@@ -81,7 +81,7 @@
           <div class="pagination" id="pagination-controls"></div>
         </section>
         <div>
-          <section class="card" id="reportSelected" data-report-selected="">
+          <section class="card" id="reportSelected" data-report-selected="" data-report-phase="empty">
             <h2>Selected report</h2>
             <p data-report-inspection>No report selected. Choose a name in the catalog to inspect that saved observation.</p>
             <pre class="report-text" data-report-text hidden></pre>
@@ -122,14 +122,15 @@
         if (!data || data.ok !== true || !Array.isArray(data.items) || !data.pagination) return { kind: 'malformed' };
         const total = data.pagination.total;
         if (!safeTotal(total) || data.items.length > total || data.items.length > itemsPerPage) return { kind: 'malformed' };
-        if (!data.items.every((item) => item && typeof item === 'object' && !Array.isArray(item))) return { kind: 'malformed' };
+        if (!data.items.every((item) => item && typeof item === 'object' && !Array.isArray(item) && typeof item.name === 'string' && item.name.length > 0)) return { kind: 'malformed' };
+        if (new Set(data.items.map(item => item.name)).size !== data.items.length) return { kind: 'malformed' };
         if (!Number.isSafeInteger(page) || page < 1) return { kind: 'malformed' };
         const start = (page - 1) * itemsPerPage;
         if (page > 1 && start >= total) return { kind: 'out-of-range', total: total };
         if (start + data.items.length > total) return { kind: 'malformed' };
-        if (total === 0 && page === 1 && data.items.length === 0) return { kind: 'empty', total: total };
-        if (data.items.length === 0) return { kind: 'malformed' };
         if (data.incomplete === true) return { kind: 'partial', total: total, items: data.items };
+        if (total === 0 && page === 1 && data.items.length === 0) return { kind: 'empty', total: total };
+        if (data.items.length !== Math.min(itemsPerPage, total - start)) return { kind: 'malformed' };
         return { kind: 'populated', total: total, items: data.items };
       }
 
@@ -154,6 +155,7 @@
         const tbody = document.getElementById('rows');
         tbody.textContent = '';
         setCatalog(kind);
+        document.querySelector('[data-report-note]').textContent = '';
         const tr = document.createElement('tr');
         const td = document.createElement('td');
         td.colSpan = 4;
@@ -193,7 +195,7 @@
         if (/^health-.+\.json$/.test(name)) return 'health-json';
         if (/^health-.+\.md$/.test(name)) return 'health-md';
         if (/^scan-apps-.+\.json$/.test(name)) return 'scan-apps';
-        if (/latest\./.test(name)) return 'alias';
+        if (['health-latest.json','health-latest.md','scan-apps-latest.json'].includes(name)) return 'alias';
         return 'other';
       }
 
@@ -212,7 +214,19 @@
       }
 
       function validObserved(value){
-        return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value) && Number.isFinite(Date.parse(value));
+        if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value)) return false;
+        const ms = Date.parse(value);
+        return Number.isFinite(ms) && new Date(ms).toISOString().slice(0,19) === value.slice(0,19);
+      }
+
+      function coherentObserved(item){
+        if (!validObserved(item?.observedAt)) return null;
+        try {
+          const data = JSON.parse(item.text);
+          if (!data || typeof data !== 'object' || Array.isArray(data) || !validObserved(data.generatedAt)) return null;
+          const reported = new Date(data.generatedAt).toISOString();
+          return reported === new Date(item.observedAt).toISOString() ? reported : null;
+        } catch { return null; }
       }
 
       function compareClient(left, right){
@@ -231,13 +245,13 @@
         const b = parsed(right);
         if (!a.available) return a;
         if (!b.available) return b;
-        if (a.kind === 'other' || a.kind !== b.kind) {
+        if (!['health-json','scan-apps'].includes(a.kind) || a.kind !== b.kind) {
           return { available: false, reason: 'comparison unavailable: reports are not like-for-like' };
         }
-        const timeA = validObserved(a.data.generatedAt) ? a.data.generatedAt : null;
-        const timeB = validObserved(b.data.generatedAt) ? b.data.generatedAt : null;
-        const targetA = typeof a.data.target === 'string' && a.data.target.trim() ? a.data.target : null;
-        const targetB = typeof b.data.target === 'string' && b.data.target.trim() ? b.data.target : null;
+        const timeA = coherentObserved(left);
+        const timeB = coherentObserved(right);
+        const targetA = typeof a.data.target === 'string' && a.data.target.trim() && a.data.target.length <= 300 ? a.data.target : null;
+        const targetB = typeof b.data.target === 'string' && b.data.target.trim() && b.data.target.length <= 300 ? b.data.target : null;
         if (!timeA || !timeB) return { available: false, reason: 'comparison unavailable: observation time was not reported' };
         if (!targetA || !targetB) return { available: false, reason: 'comparison unavailable: target was not reported' };
         const statusOk = (value) => value === 'ok' || value === 'error' || value === 'warn';
@@ -280,6 +294,20 @@
         text.textContent = lines.join('\n');
       }
 
+      function readableReportName(name){
+        return typeof name === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,180}$/.test(name) &&
+          !['health-latest.json','health-latest.md','scan-apps-latest.json'].includes(name);
+      }
+
+      function validReadReceipt(name, data){
+        if (!readableReportName(name) || !data || data.ok !== true || data.name !== name ||
+            data.kind !== kindOf(name) || typeof data.text !== 'string' || data.truncated !== false) return false;
+        const ms = data.fileModifiedMs ?? data.mtimeMs;
+        return typeof ms === 'number' && Number.isFinite(ms) && ms >= 0 &&
+          Number.isFinite(new Date(ms).getTime()) &&
+          (data.fileModifiedMs == null || data.mtimeMs == null || data.fileModifiedMs === data.mtimeMs);
+      }
+
       async function refreshSelection(){
         const epoch = ++selectedEpoch;
         const panel = document.getElementById('reportSelected');
@@ -287,19 +315,29 @@
         const pre = panel.querySelector('[data-report-text]');
         if (selectedNames.length === 0) {
           panel.setAttribute('data-report-selected', '');
+          panel.setAttribute('data-report-phase', 'empty');
           inspection.textContent = 'No report selected. Choose a name in the catalog to inspect that saved observation.';
           pre.textContent = '';
           pre.hidden = true;
           paintComparison(null);
           return;
         }
+        const names = selectedNames.slice();
+        panel.setAttribute('data-report-selected', names[names.length - 1]);
+        panel.setAttribute('data-report-phase', 'pending');
+        inspection.textContent = 'Reading ' + names[names.length - 1] + '…';
+        pre.textContent = '';
+        pre.hidden = true;
+        paintComparison({available:false, reason:'Reading selected saved reports. Comparison pending.'});
+        document.getElementById('reportComparison').setAttribute('data-report-comparison', 'pending');
         const reads = [];
-        for (const name of selectedNames) {
+        for (const name of names) {
           try {
+            if (!readableReportName(name)) { reads.push({name,error:'report_name_rejected'}); continue; }
             const data = await api(`${window.DTP.config.apiPath('reports/read')}?name=${encodeURIComponent(name)}`);
             if (epoch !== selectedEpoch) return;
-            if (!data || data.ok !== true) {
-              reads.push({ name, error: (data && data.error) || 'report_unreadable' });
+            if (!validReadReceipt(name, data)) {
+              reads.push({ name, error: 'report_unreadable' });
             } else {
               reads.push(data);
             }
@@ -312,17 +350,13 @@
         panel.setAttribute('data-report-selected', selectedNames[selectedNames.length - 1]);
         const shown = reads[reads.length - 1];
         if (shown.error) {
+          panel.setAttribute('data-report-phase', 'unavailable');
           inspection.textContent = shown.name + ' could not be read (' + shown.error + '). Nothing was changed.';
           pre.textContent = '';
           pre.hidden = true;
         } else {
-          let observedValue = validObserved(shown.observedAt) ? shown.observedAt : null;
-          if (!observedValue) {
-            try {
-              const parsed = JSON.parse(String(shown.text || ''));
-              if (parsed && validObserved(parsed.generatedAt)) observedValue = parsed.generatedAt;
-            } catch { /* the report text is not JSON */ }
-          }
+          panel.setAttribute('data-report-phase', 'ready');
+          const observedValue = coherentObserved(shown);
           const observed = observedValue ? 'Observation ' + formatUtc(observedValue) + ' · exact ' + exactUtc(observedValue) : 'Observation time unavailable';
           inspection.textContent = shown.name + ' · ' + (shown.kind || kindOf(shown.name)) + ' · File modified ' + formatUtc(Number(shown.fileModifiedMs != null ? shown.fileModifiedMs : shown.mtimeMs)) + ' · ' + observed;
           pre.hidden = false;
@@ -336,6 +370,7 @@
       }
 
       function toggleSelected(name){
+        if (!readableReportName(name)) return;
         if (selectedNames.includes(name)) selectedNames = selectedNames.filter((item) => item !== name);
         else selectedNames = selectedNames.concat(name).slice(-2);
         document.querySelectorAll('[data-report-name]').forEach((button) => {
@@ -377,8 +412,10 @@
           const total = state.total;
           tbody.textContent = '';
           setCatalog(state.kind);
+          const note = document.querySelector('[data-report-note]');
+          note.textContent = recovery > 0 ? 'That page is outside the catalog. Returned to page one. Nothing was changed.' : '';
           if (state.kind === 'partial') {
-            document.querySelector('[data-report-note]').textContent = 'Partial catalog. Some report names could not be read. Nothing was invented for them.';
+            note.textContent += (note.textContent ? ' ' : '') + 'Partial catalog. Some report names could not be read. Nothing was invented for them.';
           }
           items.forEach((item) => {
             const name = String(item && item.name != null ? item.name : '');
@@ -392,7 +429,13 @@
             button.setAttribute('aria-pressed', selectedNames.includes(name) ? 'true' : 'false');
             button.textContent = nameTd.textContent;
             nameTd.replaceChildren(button);
-            button.addEventListener('click', () => toggleSelected(name));
+            if (readableReportName(name)) {
+              button.addEventListener('click', () => toggleSelected(name));
+            } else {
+              button.disabled = true;
+              button.textContent += ' (metadata only)';
+              button.removeAttribute('aria-pressed');
+            }
             nameTd.appendChild(button);
             const kindTd = document.createElement('td');
             kindTd.textContent = kindOf(name);
@@ -413,8 +456,10 @@
             tbody.appendChild(row);
           });
           const start = (page - 1) * itemsPerPage + 1;
-          const end = Math.min(page * itemsPerPage, total);
-          document.getElementById('pagination-info').textContent = `Showing ${start}-${end} of ${total} reports`;
+          const end = start + items.length - 1;
+          document.getElementById('pagination-info').textContent = state.kind === 'partial'
+            ? `${items.length} returned ${items.length === 1 ? 'entry' : 'entries'} on this page · ${total} reported total`
+            : `Showing ${start}-${end} of ${total} reports`;
           const totalPages = Math.ceil(total / itemsPerPage) || 0;
           const controls = document.getElementById('pagination-controls');
           controls.textContent = '';
