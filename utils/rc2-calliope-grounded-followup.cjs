@@ -63,6 +63,7 @@ function normalizeObservation(candidate) {
   if (!isAllowlistedRoute(route)) return null;
   if (!Number.isInteger(status) || status < 100 || status > 599) return null;
   if (code !== 'LOCAL_HTTP_OK' && code !== 'LOCAL_HTTP_NOT_GREEN') return null;
+  if ((code === 'LOCAL_HTTP_OK') !== (status >= 200 && status < 300)) return null;
   if (mode !== 'LOCAL_HTTP_HEAD_ONLY') return null;
   if (candidate.healingPerformed === true || candidate.routeModified === true) return null;
   if (candidate.redirectFollowed === true) return null;
