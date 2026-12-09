@@ -30,6 +30,61 @@ def ask_reply(mode, answer, used_ai, outcome):
     }
 
 
+def diagnosis_order_fixture(page):
+    """Intercept only the existing audit endpoint; exercise the actual Status handler."""
+    held = {}
+    posted = []
+    def handle(route):
+        request = route.request
+        parsed = urlparse(request.url)
+        if (parsed.scheme, parsed.hostname, parsed.path, request.method) != (
+            "https", FIXTURE_HOST, "/devproxy/api/ai/audit", "POST"
+        ):
+            route.fallback()
+            return
+        body = json.loads(request.post_data or "{}")
+        key = body["url"]
+        if body != {"url": key} or key not in ("/alpha-web/", "/beta-api/") or key in held:
+            route.abort()
+            raise AssertionError("unexpected or duplicate audit")
+        posted.append(key)
+        held[key] = route
+
+    def finish(key, status):
+        held.pop(key).fulfill(status=200, content_type="application/json", body=json.dumps({
+            "ok": 200 <= status < 300,
+            "code": "LOCAL_HTTP_OK" if 200 <= status < 300 else "LOCAL_HTTP_NOT_GREEN",
+            "routeModified": False,
+            "summary": {"route": key, "status": status, "mode": "LOCAL_HTTP_HEAD_ONLY",
+                        "reachable": 200 <= status < 300, "redirectFollowed": False,
+                        "healingPerformed": False, "browserAudited": False},
+        }))
+
+    page.wait_for_function("() => typeof window.runCalliopeHealth === 'function'", timeout=8000)
+    page.route("**/*", handle)
+    page.evaluate("() => { void window.runCalliopeHealth('/alpha-web/'); void window.runCalliopeHealth('/beta-api/'); }")
+    page.wait_for_function("() => document.querySelectorAll('#aiChat .thinking').length === 2", timeout=8000)
+    # Pump the synchronous Playwright event loop while both requests are held.
+    for _ in range(80):
+        if len(held) == 2:
+            break
+        page.wait_for_timeout(50)
+    if set(held) != {"/alpha-web/", "/beta-api/"}:
+        raise AssertionError("both explicit route observations were not dispatched")
+    finish("/beta-api/", 503)
+    page.wait_for_function("() => document.querySelector('#aiChat').innerText.includes('503')", timeout=8000)
+    finish("/alpha-web/", 200)
+    page.wait_for_function("() => !document.querySelector('#aiChat .thinking')", timeout=8000)
+    chat = page.locator("#aiChat").inner_text()
+    if "/beta-api/" not in chat or "/alpha-web/" in chat:
+        raise AssertionError("older observation displaced or appeared after selected route")
+    if page.locator("#aiHealingStatusLabel").inner_text() not in ("Needs attention", "Review available"):
+        raise AssertionError("selected 503 did not own the status label")
+    if page.locator("#aiLocalModelConsent").is_checked():
+        raise AssertionError("observation opted into model")
+    return posted
+
+
 class ConsentBrowser(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -196,3 +251,20 @@ class ConsentBrowser(unittest.TestCase):
             self.assertTrue(first.locator("#aiLocalModelConsent").is_checked())
         finally:
             other.close_page()
+
+
+    def test_diagnosis_selected_route_survives_late_response(self):
+        for width, theme in ((1280, "light"), (390, "dark")):
+            self.session.close_page()
+            page = self._open("status", width, theme)
+            posted = diagnosis_order_fixture(page)
+            self.assertCountEqual(posted, ["/alpha-web/", "/beta-api/"])
+            page.locator("#aiQuery").fill("please repair")
+            page.locator("#aiSendBtn").click()
+            page.wait_for_function("() => document.querySelector('#aiChat').innerText.includes('Grounded on the last verified')", timeout=8000)
+            chat = page.locator("#aiChat").inner_text()
+            self.assertIn("/beta-api/", chat)
+            self.assertNotIn("/alpha-web/", chat)
+            self.assertIn("503", chat)
+            self.assertFalse(self.session.non_get(), "grounded follow-up must not reach Ask or repair endpoints")
+            self._shot(page, f"status-{width}-{theme}-diagnosis-context.png")
