@@ -56,11 +56,13 @@ function readStore() {
 }
 
 function writeStore(obj) {
+  if (!validStore(obj)) throw Object.assign(new Error('Invalid notification store'), {status:400});
+  // A corrupt or inaccessible prior store is not an empty baseline.
+  // This is a read-before-write guard, not a revision-bound CAS.
+  readStore();
   ensureDir(path.dirname(STORE_PATH));
-  const safe = (obj && typeof obj === 'object') ? obj : { routes: {} };
-  if (!safe.routes || typeof safe.routes !== 'object') safe.routes = {};
-  fs.writeFileSync(STORE_PATH, JSON.stringify(safe, null, 2) + '\n', 'utf8');
-  return safe;
+  fs.writeFileSync(STORE_PATH, JSON.stringify(obj, null, 2) + '\n', 'utf8');
+  return obj;
 }
 
 function sendJson(res, status, obj, evidence = {}) {
@@ -118,6 +120,7 @@ const server = http.createServer(async (req, res) => {
 
     return sendJson(res, 404, { error: 'Not found' });
   } catch (err) {
+    if (err?.status === 400) return sendJson(res, 400, { error: 'Invalid notification store' });
     return sendJson(res, 500, { error: 'Notification store unavailable' });
   }
 });
