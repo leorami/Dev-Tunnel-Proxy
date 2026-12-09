@@ -271,14 +271,14 @@ for (const [name, raw, expected] of [
     const start=src.indexOf('function ensureDir(');
     const end=src.indexOf('function writeStore(',start);
     assert.ok(start>=0&&end>start);
-    const read= new Function('fs','STORE_PATH',src.slice(start,end)+'\nreturn readStore();');
+    const read= new Function('fs','STORE_PATH','crypto',src.slice(start,end)+'\nreturn readStore();');
     const fs={readFileSync:()=>{
       if(raw==='ENOENT'||raw==='EACCES')throw Object.assign(Error('private path'),{code:raw});
       return raw;
     }};
-    if(expected==='throws')assert.throws(()=>read(fs,'/synthetic/store'),/Notification store unavailable/);
+    if(expected==='throws')assert.throws(()=>read(fs,'/synthetic/store',require('node:crypto')),/Notification store unavailable/);
     else {
-      const result=read(fs,'/synthetic/store');
+      const result=read(fs,'/synthetic/store',require('node:crypto'));
       assert.equal(result.state,expected);
       assert.deepEqual(result.store,expected==='absent'?{routes:{}}:JSON.parse(raw));
     }
@@ -298,14 +298,19 @@ for (const [name, prior, candidate, expected] of [
     const src=readFileSync(new URL('../../utils/notificationsAPI.js',import.meta.url),'utf8');
     const start=src.indexOf('function ensureDir('), end=src.indexOf('function sendJson(',start);
     assert.ok(start>=0&&end>start);
-    const evaluate=new Function('fs','STORE_PATH','path',src.slice(start,end)+'\nreturn writeStore;');
+    const evaluate=new Function('fs','STORE_PATH','path','crypto',src.slice(start,end)+'\nreturn writeStore;');
     let writes=0, directories=0, reads=0, stored=null;
+    const stat={isFile:()=>true,mode:0o100600,uid:501,gid:20};
     const fs={
       readFileSync:()=>{reads++;if(prior==='ENOENT'||prior==='EACCES')throw Object.assign(Error('private path'),{code:prior});return prior;},
-      mkdirSync:()=>{directories++;},
-      writeFileSync:(_p,raw)=>{writes++;stored=JSON.parse(raw);}
+      lstatSync:()=>{if(prior==='ENOENT')throw Object.assign(Error('missing'),{code:'ENOENT'});return stat;},
+      fstatSync:()=>stat,mkdirSync:()=>{directories++;},
+      openSync:()=>7, fchmodSync:()=>{}, fchownSync:()=>{},
+      writeFileSync:(_p,raw)=>{writes++;stored=JSON.parse(raw);},
+      fsyncSync:()=>{},closeSync:()=>{},renameSync:()=>{},unlinkSync:()=>{}
     };
-    const write=evaluate(fs,'/synthetic/store',{dirname:()=>'/synthetic'});
+    const write=evaluate(fs,'/synthetic/store',{dirname:()=>'/synthetic',join:(...p)=>p.join('/'),basename:()=> 'store'},
+      {...require('node:crypto'),randomBytes:()=>({toString:()=> 'synthetic_nonce'})});
     if(expected){
       assert.deepEqual(write(candidate),candidate);
       assert.deepEqual(stored,candidate);
@@ -318,3 +323,127 @@ for (const [name, prior, candidate, expected] of [
     }
   });
 }
+
+/* Atomic replacement acceptance. Stub filesystem, no actual host operations. */
+for (const [name, failAt, expected] of [
+  ['complete replacement', null, true],
+  ['stage write failed', 'write', false],
+  ['stage flush failed', 'fsync', false],
+  ['rename failed', 'rename', false],
+  ['unavailable definition', 'symlink', false],
+]) {
+  test('notification atomic replacement: '+name, () => {
+    const src=readFileSync(new URL('../../utils/notificationsAPI.js',import.meta.url),'utf8');
+    const start=src.indexOf('function ensureDir('),end=src.indexOf('function sendJson(',start);
+    const evaluate=new Function('fs','STORE_PATH','path','crypto',src.slice(start,end)+'\nreturn writeStore;');
+    const original='{"routes":{}}';
+    const next={routes:{x:{notifications:[{id:'n1'}]}}};
+    let current=original,stage=null,renames=0,opened=false,closed=false,flushed=false;
+    const stat={isFile:()=>failAt!=='symlink',mode:0o100640,uid:501,gid:20};
+    const fs={
+      readFileSync:()=>current,lstatSync:()=>stat,fstatSync:()=>stat,mkdirSync:()=>{},
+      openSync:(p,flags,mode)=>{assert.ok(p!=='/synthetic/store');assert.equal(flags,'wx');assert.equal(mode,0o600);opened=true;return 7;},
+      fchmodSync:()=>{},fchownSync:()=>{},
+      writeFileSync:(p,raw)=>{if(failAt==='write')throw Error('write');if(p===7)stage=raw;else current=raw;},
+      fsyncSync:()=>{if(failAt==='fsync')throw Error('fsync');flushed=true;},
+      closeSync:()=>{closed=true;},
+      renameSync:()=>{if(failAt==='rename')throw Error('rename');assert.ok(closed&&flushed);renames++;current=stage;stage=null;},
+      unlinkSync:()=>{stage=null;}
+    };
+    const path={dirname:()=>'/synthetic',join:(...p)=>p.join('/'),basename:()=> 'store'};
+    const crypto={...require('node:crypto'),randomBytes:()=>({toString:()=> 'synthetic_nonce'})};
+    const write=evaluate(fs,'/synthetic/store',path,crypto);
+    if(expected){assert.deepEqual(write(next),next);assert.deepEqual(JSON.parse(current),next);assert.equal(renames,1);}
+    else{assert.throws(()=>write(next));assert.equal(current,original);assert.equal(renames,0);}
+    if(failAt!=='symlink'){assert.ok(opened);assert.ok(closed);}
+    assert.equal(stage,null);
+  });
+}
+
+test('conditional notification writes compare the reviewed revision inside the synchronous writer', () => {
+  const src=readFileSync(new URL('../../utils/notificationsAPI.js',import.meta.url),'utf8');
+  const start=src.indexOf('function ensureDir('),end=src.indexOf('function sendJson(',start);
+  const evaluate=new Function('fs','STORE_PATH','path','crypto',src.slice(start,end)+'\nreturn {readStore,writeStore};');
+  let current=null,stage=null,renames=0,opens=0;
+  const stat={isFile:()=>true,mode:0o100600,uid:501,gid:20};
+  const fs={
+    readFileSync:()=>{if(current===null)throw Object.assign(Error('missing'),{code:'ENOENT'});return current;},
+    lstatSync:()=>{if(current===null)throw Object.assign(Error('missing'),{code:'ENOENT'});return stat;},
+    mkdirSync:()=>{},openSync:()=>{opens++;return 7;},fstatSync:()=>stat,fchmodSync:()=>{},fchownSync:()=>{},
+    writeFileSync:(fd,raw)=>{stage=raw;},fsyncSync:()=>{},closeSync:()=>{},unlinkSync:()=>{stage=null;},
+    renameSync:()=>{renames++;current=stage;stage=null;}
+  };
+  const path={dirname:()=>'/synthetic',join:(...p)=>p.join('/'),basename:()=> 'store'};
+  const c=require('node:crypto');
+  const api=evaluate(fs,'/synthetic/store',path,c);
+  const absent=api.readStore().revision;
+  assert.match(absent,/^"pierloom-absent"$/);
+  api.writeStore({routes:{}},absent);
+  const first=api.readStore().revision;
+  assert.match(first,/^"pierloom-[a-f0-9]{64}"$/);
+  assert.notEqual(first,absent);
+  const a={routes:{a:{notifications:[]}}}, b={routes:{b:{notifications:[]}}};
+  api.writeStore(a,first);
+  const after=api.readStore().revision;
+  assert.notEqual(after,first);
+  assert.throws(()=>api.writeStore(b,first),e=>e.status===412);
+  assert.throws(()=>api.writeStore(b,'*'),e=>e.status===400);
+  assert.throws(()=>api.writeStore(b,''),e=>e.status===400);
+  assert.equal(opens,2);
+  assert.equal(renames,2);
+  assert.deepEqual(api.readStore().store,a);
+  assert.equal(api.readStore().revision,after);
+  api.writeStore(b,after);
+  assert.deepEqual(api.readStore().store,b);
+});
+
+test('notification store HTTP receipts and conditional writes on a disposable native filesystem', async () => {
+  const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),crypto=require('node:crypto');
+  const {EventEmitter}=require('node:events');
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pierloom-rule-receipt-'));
+  try {
+    const target=path.join(dir,'store.json');
+    const src=readFileSync(new URL('../../utils/notificationsAPI.js',import.meta.url),'utf8');
+    const start=src.indexOf('function ensureDir('),end=src.indexOf('server.listen(',start);
+    assert.ok(start>=0&&end>start);
+    const handler=new Function('http','fs','path','crypto','STORE_PATH',src.slice(start,end)+'\nreturn server;')(
+      {createServer:fn=>fn},fs,path,crypto,target);
+    async function request(method,body,revision) {
+      const req=Object.assign(new EventEmitter(),{method,url:'/devproxy/api/notifications',headers:revision===undefined?{}:{'if-match':revision}});
+      let status,headers,result;
+      const done=handler(req,{writeHead:(s,h)=>{status=s;headers=h;},end:raw=>{result=JSON.parse(raw);}});
+      if(method==='POST'){req.emit('data',JSON.stringify(body));req.emit('end');}
+      await done;
+      return {status,headers,result};
+    }
+    const missing=await request('GET');
+    assert.equal(missing.status,200);
+    assert.equal(missing.headers['X-Pierloom-Store-State'],'absent');
+    assert.equal(missing.headers.ETag,'"pierloom-absent"');
+    assert.equal(fs.existsSync(target),false);
+    const initial=await request('POST',{routes:{}},missing.headers.ETag);
+    assert.equal(initial.status,200);
+    assert.equal(initial.headers['X-Pierloom-Store-State'],'present');
+    assert.equal(initial.headers.ETag,'"pierloom-'+crypto.createHash('sha256').update(fs.readFileSync(target)).digest('hex')+'"');
+    fs.chmodSync(target,0o640);
+    const tabA=await request('GET'),tabB=await request('GET');
+    assert.equal(tabA.headers.ETag,tabB.headers.ETag);
+    const a={routes:{a:{notifications:[{id:'n1',futureField:'retained'}]}},extension:true};
+    const b={routes:{b:{notifications:[]}}};
+    const saved=await request('POST',a,tabA.headers.ETag);
+    assert.equal(saved.status,200);
+    assert.notEqual(saved.headers.ETag,tabA.headers.ETag);
+    const stale=await request('POST',b,tabB.headers.ETag);
+    assert.equal(stale.status,412);
+    assert.equal((await request('POST',b,'*')).status,400);
+    assert.deepEqual((await request('GET')).result,a);
+    assert.equal(fs.statSync(target).mode&0o777,0o640);
+    assert.deepEqual(fs.readdirSync(dir),['store.json']);
+    const retry=await request('POST',b,saved.headers.ETag);
+    assert.equal(retry.status,200);
+    assert.deepEqual((await request('GET')).result,b);
+    // Existing client compatibility is deliberate until the Status UI is migrated.
+    assert.equal((await request('POST',a)).status,200);
+    assert.deepEqual((await request('GET')).result,a);
+  } finally { fs.rmSync(dir,{recursive:true,force:true}); }
+});
