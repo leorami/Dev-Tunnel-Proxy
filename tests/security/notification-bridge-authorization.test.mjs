@@ -396,3 +396,54 @@ test('conditional notification writes compare the reviewed revision inside the s
   api.writeStore(b,after);
   assert.deepEqual(api.readStore().store,b);
 });
+
+test('notification store HTTP receipts and conditional writes on a disposable native filesystem', async () => {
+  const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),crypto=require('node:crypto');
+  const {EventEmitter}=require('node:events');
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pierloom-rule-receipt-'));
+  try {
+    const target=path.join(dir,'store.json');
+    const src=readFileSync(new URL('../../utils/notificationsAPI.js',import.meta.url),'utf8');
+    const start=src.indexOf('function ensureDir('),end=src.indexOf('server.listen(',start);
+    assert.ok(start>=0&&end>start);
+    const handler=new Function('http','fs','path','crypto','STORE_PATH',src.slice(start,end)+'\nreturn server;')(
+      {createServer:fn=>fn},fs,path,crypto,target);
+    async function request(method,body,revision) {
+      const req=Object.assign(new EventEmitter(),{method,url:'/devproxy/api/notifications',headers:revision===undefined?{}:{'if-match':revision}});
+      let status,headers,result;
+      const done=handler(req,{writeHead:(s,h)=>{status=s;headers=h;},end:raw=>{result=JSON.parse(raw);}});
+      if(method==='POST'){req.emit('data',JSON.stringify(body));req.emit('end');}
+      await done;
+      return {status,headers,result};
+    }
+    const missing=await request('GET');
+    assert.equal(missing.status,200);
+    assert.equal(missing.headers['X-Pierloom-Store-State'],'absent');
+    assert.equal(missing.headers.ETag,'"pierloom-absent"');
+    assert.equal(fs.existsSync(target),false);
+    const initial=await request('POST',{routes:{}},missing.headers.ETag);
+    assert.equal(initial.status,200);
+    assert.equal(initial.headers['X-Pierloom-Store-State'],'present');
+    assert.equal(initial.headers.ETag,'"pierloom-'+crypto.createHash('sha256').update(fs.readFileSync(target)).digest('hex')+'"');
+    fs.chmodSync(target,0o640);
+    const tabA=await request('GET'),tabB=await request('GET');
+    assert.equal(tabA.headers.ETag,tabB.headers.ETag);
+    const a={routes:{a:{notifications:[{id:'n1',futureField:'retained'}]}},extension:true};
+    const b={routes:{b:{notifications:[]}}};
+    const saved=await request('POST',a,tabA.headers.ETag);
+    assert.equal(saved.status,200);
+    assert.notEqual(saved.headers.ETag,tabA.headers.ETag);
+    const stale=await request('POST',b,tabB.headers.ETag);
+    assert.equal(stale.status,412);
+    assert.equal((await request('POST',b,'*')).status,400);
+    assert.deepEqual((await request('GET')).result,a);
+    assert.equal(fs.statSync(target).mode&0o777,0o640);
+    assert.deepEqual(fs.readdirSync(dir),['store.json']);
+    const retry=await request('POST',b,saved.headers.ETag);
+    assert.equal(retry.status,200);
+    assert.deepEqual((await request('GET')).result,b);
+    // Existing client compatibility is deliberate until the Status UI is migrated.
+    assert.equal((await request('POST',a)).status,200);
+    assert.deepEqual((await request('GET')).result,a);
+  } finally { fs.rmSync(dir,{recursive:true,force:true}); }
+});
