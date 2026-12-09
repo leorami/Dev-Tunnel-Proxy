@@ -713,7 +713,7 @@
           <div class="card-main">
             <div>
               <h2 style="margin:0 0 6px 0">Create Route</h2>
-              <p style="margin:0;">Preview a base-path friendly config, optionally install it when you check Install now, and download the file.</p>
+              <p style="margin:0;">Review the application's address and proposed configuration. Download it or explicitly choose installation after review.</p>
             </div>
             <div class="actions">
               <button id="openRouteModal" class="primary">New route</button>
@@ -785,10 +785,10 @@
     
     <!-- Route Creator Modal -->
     <div class="modal-overlay" id="routeModal">
-      <div class="modal">
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="routeModalTitle" aria-describedby="routeModalDescription">
         <div class="modal-header">
-          <h2>Connect an application</h2>
-          <p class="modal-subtitle">Connect an application by reviewing its address first. Nothing is installed during review.</p>
+          <h2 id="routeModalTitle">Connect an application</h2>
+          <p class="modal-subtitle" id="routeModalDescription">Connect an application by reviewing its address first. Nothing is installed during review.</p>
           <button class="modal-close" id="closeRouteModal" aria-label="Close">×</button>
         </div>
         <div class="modal-body">
@@ -828,6 +828,10 @@
           </div>
           </div>
           <p id="routeReviewMessage" role="status" aria-live="polite" style="margin:12px 0;color:var(--muted)">Review the connection before installation is available.</p>
+          <details id="routePreviewEvidence" hidden style="margin:12px 0;min-width:0">
+            <summary>Review generated configuration</summary>
+            <pre id="routePreviewText" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;margin:8px 0;font-size:12px"></pre>
+          </details>
           <div class="btn-group" id="routeDownloadRow" style="display:none; justify-content:flex-start; margin-top:12px;">
             <a id="routeDownload" class="btn" href="#" download>Download config</a>
             <span id="routeDownloadMeta" style="color:var(--muted);font-size:12px;"></span>
@@ -1129,8 +1133,21 @@
         if (!available) consent.checked = false;
         routeField('btnCreateRoute').disabled = !available || !consent.checked;
       }
+      function clearRoutePreviewEvidence() {
+        routeField('routePreviewText').textContent = '';
+        routeField('routePreviewEvidence').hidden = true;
+        routeField('routePreviewEvidence').open = false;
+      }
+      function renderRoutePreviewEvidence(data) {
+        const meta = {...data};
+        const snippet = meta.config;
+        delete meta.config;
+        routeField('routePreviewText').textContent = JSON.stringify(meta, null, 2) + '\n\n# Generated config\n' + snippet;
+        routeField('routePreviewEvidence').hidden = false;
+      }
       function invalidateRouteReview(message) {
         routeReviewGeneration += 1;
+        clearRoutePreviewEvidence();
         reviewedRouteDraft = null;
         routeField('routeInstall').checked = false;
         routeField('btnPreviewRoute').disabled = routeInstalling;
@@ -1160,7 +1177,7 @@
         routeField('btnPreviewRoute').disabled = true;
         routeMessage('Reviewing the connection. Nothing is being installed.');
         try {
-          showLoading('Building preview...');
+          // A review belongs to this modal/draft, not the shared tool panel.
           const res = await post('apps/create-route', payload);
           if (generation !== routeReviewGeneration) return;
           if (draft !== JSON.stringify(collectRoutePayload(false))) {
@@ -1172,7 +1189,7 @@
             throw new Error('A non-installing connection preview was not confirmed.');
           }
           reviewedRouteDraft = draft;
-          showRouteResult(res);
+          renderRoutePreviewEvidence(res);
           setRouteDownload(res.config, payload.name + '.conf');
           routeMessage(routeInstallUncertain ? uncertainRouteMessage() :
             'Review ready: ' + res.basePath + ' → ' + res.upstream + '. No route installed. Check the installation option only if this connection and its possible exposure are intended.');
@@ -1180,7 +1197,6 @@
         } catch (e) {
           if (generation !== routeReviewGeneration) return;
           invalidateRouteReview(routeInstallUncertain ? uncertainRouteMessage() : 'Review unavailable. Nothing was authorized for installation.');
-          showError(e);
         } finally {
           if (generation === routeReviewGeneration) routeField('btnPreviewRoute').disabled = false;
         }
