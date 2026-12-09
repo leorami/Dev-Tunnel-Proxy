@@ -17,13 +17,14 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('node:crypto');
 
 const PORT = Number(process.env.NOTIFICATIONS_API_PORT || 3002);
 const ARTIFACT_DIR = process.env.NOTIFICATIONS_ARTIFACT_DIR || path.join(process.cwd(), '.artifacts');
 const STORE_PATH = process.env.NOTIFICATIONS_STORE_PATH || path.join(ARTIFACT_DIR, 'route-notifications.json');
 
 function ensureDir(p) {
-  try { fs.mkdirSync(p, { recursive: true }); } catch (_) {}
+  fs.mkdirSync(p, { recursive: true });
 }
 
 function isRecord(value) {
@@ -57,12 +58,40 @@ function readStore() {
 
 function writeStore(obj) {
   if (!validStore(obj)) throw Object.assign(new Error('Invalid notification store'), {status:400});
-  // A corrupt or inaccessible prior store is not an empty baseline.
-  // This is a read-before-write guard, not a revision-bound CAS.
-  readStore();
-  ensureDir(path.dirname(STORE_PATH));
-  fs.writeFileSync(STORE_PATH, JSON.stringify(obj, null, 2) + '\n', 'utf8');
-  return obj;
+  const observed = readStore();
+  let existing = null;
+  try {
+    existing = fs.lstatSync(STORE_PATH);
+    if (!existing.isFile() || observed.state !== 'present') throw new Error('Inconsistent store');
+  } catch (error) {
+    if (error.code !== 'ENOENT' || observed.state !== 'absent') {
+      throw new Error('Notification store unavailable');
+    }
+  }
+  const dir = path.dirname(STORE_PATH);
+  ensureDir(dir);
+  const staged = path.join(dir, '.' + path.basename(STORE_PATH) + '.' + crypto.randomBytes(16).toString('hex') + '.tmp');
+  let fd = null, owned = false;
+  try {
+    fd = fs.openSync(staged, 'wx', 0o600);
+    owned = true;
+    if (existing) {
+      const created = fs.fstatSync(fd);
+      if (created.uid !== existing.uid || created.gid !== existing.gid) fs.fchownSync(fd, existing.uid, existing.gid);
+    }
+    fs.writeFileSync(fd, JSON.stringify(obj, null, 2) + '\n', 'utf8');
+    if (existing) fs.fchmodSync(fd, existing.mode & 0o777);
+    fs.fsyncSync(fd);
+    const closing = fd;
+    fd = null;
+    fs.closeSync(closing);
+    fs.renameSync(staged, STORE_PATH);
+    owned = false;
+    return obj;
+  } finally {
+    if (fd !== null) { try { fs.closeSync(fd); } catch {} }
+    if (owned) { try { fs.unlinkSync(staged); } catch {} }
+  }
 }
 
 function sendJson(res, status, obj, evidence = {}) {
