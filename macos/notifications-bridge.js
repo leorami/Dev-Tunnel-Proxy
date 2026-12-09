@@ -191,7 +191,10 @@ function isLaunchAgentRunning() {
 
 function getLaunchAgentStatus() {
   const engineInstalled = isLaunchAgentInstalled();
-  const engineRunning = engineInstalled && isLaunchAgentRunning();
+  const engineRunning = isLaunchAgentRunning();
+  // An orphaned running job is not a confirmed uninstalled engine. Do not
+  // offer a maintenance decision based on an incoherent snapshot.
+  if (!engineInstalled && engineRunning) throw new Error('LaunchAgent status unavailable');
   
   // Check bridge status (self)
   const BRIDGE_LABEL = 'com.leorami.devtunnelproxy.notifications.bridge';
