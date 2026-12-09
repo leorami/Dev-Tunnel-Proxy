@@ -63,5 +63,12 @@ async function run(html) {
 module.exports={run};
 if(require.main===module){
   const fs=require('node:fs');
-  run(fs.readFileSync(process.argv[2]||'status/reports.html','utf8')).then(result=>{console.log(JSON.stringify(result,null,2));process.exitCode=result.failed?1:0;},error=>{console.error(error);process.exitCode=2;});
+  const path=require('node:path');
+  const test=require('node:test');
+  const assert=require('node:assert/strict');
+  test('actual Reports evidence renderer: all committed regression checks',async()=>{
+    const result=await run(fs.readFileSync(path.resolve(__dirname,'../../status/reports.html'),'utf8'));
+    assert.equal(result.checks.length,15,'all acceptance checks must execute');
+    for(const check of result.checks) assert.equal(check.pass,true,check.name+': '+JSON.stringify(check.actual));
+  });
 }
