@@ -318,3 +318,39 @@ for (const [name, prior, candidate, expected] of [
     }
   });
 }
+
+/* Atomic replacement acceptance. Stub filesystem, no actual host operations. */
+for (const [name, failAt, expected] of [
+  ['complete replacement', null, true],
+  ['stage write failed', 'write', false],
+  ['stage flush failed', 'fsync', false],
+  ['rename failed', 'rename', false],
+  ['unavailable definition', 'symlink', false],
+]) {
+  test('notification atomic replacement: '+name, () => {
+    const src=readFileSync(new URL('../../utils/notificationsAPI.js',import.meta.url),'utf8');
+    const start=src.indexOf('function ensureDir('),end=src.indexOf('function sendJson(',start);
+    const evaluate=new Function('fs','STORE_PATH','path','crypto',src.slice(start,end)+'\nreturn writeStore;');
+    const original='{"routes":{}}';
+    const next={routes:{x:{notifications:[{id:'n1'}]}}};
+    let current=original,stage=null,renames=0,opened=false,closed=false,flushed=false;
+    const stat={isFile:()=>failAt!=='symlink',mode:0o100640,uid:501,gid:20};
+    const fs={
+      readFileSync:()=>current,lstatSync:()=>stat,fstatSync:()=>stat,mkdirSync:()=>{},
+      openSync:(p,flags,mode)=>{assert.ok(p!=='/synthetic/store');assert.equal(flags,'wx');assert.equal(mode,0o600);opened=true;return 7;},
+      fchmodSync:()=>{},fchownSync:()=>{},
+      writeFileSync:(p,raw)=>{if(failAt==='write')throw Error('write');if(p===7)stage=raw;else current=raw;},
+      fsyncSync:()=>{if(failAt==='fsync')throw Error('fsync');flushed=true;},
+      closeSync:()=>{closed=true;},
+      renameSync:()=>{if(failAt==='rename')throw Error('rename');assert.ok(closed&&flushed);renames++;current=stage;stage=null;},
+      unlinkSync:()=>{stage=null;}
+    };
+    const path={dirname:()=>'/synthetic',join:(...p)=>p.join('/'),basename:()=> 'store'};
+    const crypto={randomBytes:()=>({toString:()=> 'synthetic_nonce'})};
+    const write=evaluate(fs,'/synthetic/store',path,crypto);
+    if(expected){assert.deepEqual(write(next),next);assert.deepEqual(JSON.parse(current),next);assert.equal(renames,1);}
+    else{assert.throws(()=>write(next));assert.equal(current,original);assert.equal(renames,0);}
+    if(failAt!=='symlink'){assert.ok(opened);assert.ok(closed);}
+    assert.equal(stage,null);
+  });
+}
