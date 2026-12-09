@@ -271,14 +271,14 @@ for (const [name, raw, expected] of [
     const start=src.indexOf('function ensureDir(');
     const end=src.indexOf('function writeStore(',start);
     assert.ok(start>=0&&end>start);
-    const read= new Function('fs','STORE_PATH',src.slice(start,end)+'\nreturn readStore();');
+    const read= new Function('fs','STORE_PATH','crypto',src.slice(start,end)+'\nreturn readStore();');
     const fs={readFileSync:()=>{
       if(raw==='ENOENT'||raw==='EACCES')throw Object.assign(Error('private path'),{code:raw});
       return raw;
     }};
-    if(expected==='throws')assert.throws(()=>read(fs,'/synthetic/store'),/Notification store unavailable/);
+    if(expected==='throws')assert.throws(()=>read(fs,'/synthetic/store',require('node:crypto')),/Notification store unavailable/);
     else {
-      const result=read(fs,'/synthetic/store');
+      const result=read(fs,'/synthetic/store',require('node:crypto'));
       assert.equal(result.state,expected);
       assert.deepEqual(result.store,expected==='absent'?{routes:{}}:JSON.parse(raw));
     }
@@ -310,7 +310,7 @@ for (const [name, prior, candidate, expected] of [
       fsyncSync:()=>{},closeSync:()=>{},renameSync:()=>{},unlinkSync:()=>{}
     };
     const write=evaluate(fs,'/synthetic/store',{dirname:()=>'/synthetic',join:(...p)=>p.join('/'),basename:()=> 'store'},
-      {randomBytes:()=>({toString:()=> 'synthetic_nonce'})});
+      {...require('node:crypto'),randomBytes:()=>({toString:()=> 'synthetic_nonce'})});
     if(expected){
       assert.deepEqual(write(candidate),candidate);
       assert.deepEqual(stored,candidate);
@@ -351,7 +351,7 @@ for (const [name, failAt, expected] of [
       unlinkSync:()=>{stage=null;}
     };
     const path={dirname:()=>'/synthetic',join:(...p)=>p.join('/'),basename:()=> 'store'};
-    const crypto={randomBytes:()=>({toString:()=> 'synthetic_nonce'})};
+    const crypto={...require('node:crypto'),randomBytes:()=>({toString:()=> 'synthetic_nonce'})};
     const write=evaluate(fs,'/synthetic/store',path,crypto);
     if(expected){assert.deepEqual(write(next),next);assert.deepEqual(JSON.parse(current),next);assert.equal(renames,1);}
     else{assert.throws(()=>write(next));assert.equal(current,original);assert.equal(renames,0);}
