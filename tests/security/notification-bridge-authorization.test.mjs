@@ -253,6 +253,28 @@ test('definition evidence: loaded but stopped orphan is not known absent', () =>
     /LaunchAgent status unavailable/);
 });
 
+/* Adapt existing synthetic filesystem fixtures to separate read descriptors
+ * from staging descriptors. Native filesystem cases verify the actual flags. */
+function withReadDescriptor(fs) {
+  const fd = 99;
+  let raw;
+  return {
+    ...fs,
+    constants: require('node:fs').constants,
+    openSync(p, flags, ...args) {
+      if (typeof flags !== 'number') return fs.openSync(p, flags, ...args);
+      raw = fs.readFileSync(p);
+      return fd;
+    },
+    fstatSync(n) {
+      if (n === fd) return fs.lstatSync ? fs.lstatSync('/synthetic/store') : {isFile:()=>true};
+      return fs.fstatSync(n);
+    },
+    readFileSync(n) { return n === fd ? raw : fs.readFileSync(n); },
+    closeSync(n) { if (n !== fd) return fs.closeSync(n); },
+  };
+}
+
 /* Store contract: actual API helpers only, no listener or host files. */
 for (const [name, raw, expected] of [
   ['missing definition', 'ENOENT', 'absent'],
@@ -276,9 +298,9 @@ for (const [name, raw, expected] of [
       if(raw==='ENOENT'||raw==='EACCES')throw Object.assign(Error('private path'),{code:raw});
       return raw;
     }};
-    if(expected==='throws')assert.throws(()=>read(fs,'/synthetic/store',require('node:crypto')),/Notification store unavailable/);
+    if(expected==='throws')assert.throws(()=>read(withReadDescriptor(fs),'/synthetic/store',require('node:crypto')),/Notification store unavailable/);
     else {
-      const result=read(fs,'/synthetic/store',require('node:crypto'));
+      const result=read(withReadDescriptor(fs),'/synthetic/store',require('node:crypto'));
       assert.equal(result.state,expected);
       assert.deepEqual(result.store,expected==='absent'?{routes:{}}:JSON.parse(raw));
     }
@@ -309,7 +331,7 @@ for (const [name, prior, candidate, expected] of [
       writeFileSync:(_p,raw)=>{writes++;stored=JSON.parse(raw);},
       fsyncSync:()=>{},closeSync:()=>{},renameSync:()=>{},unlinkSync:()=>{}
     };
-    const write=evaluate(fs,'/synthetic/store',{dirname:()=>'/synthetic',join:(...p)=>p.join('/'),basename:()=> 'store'},
+    const write=evaluate(withReadDescriptor(fs),'/synthetic/store',{dirname:()=>'/synthetic',join:(...p)=>p.join('/'),basename:()=> 'store'},
       {...require('node:crypto'),randomBytes:()=>({toString:()=> 'synthetic_nonce'})});
     if(expected){
       assert.deepEqual(write(candidate),candidate);
@@ -352,7 +374,7 @@ for (const [name, failAt, expected] of [
     };
     const path={dirname:()=>'/synthetic',join:(...p)=>p.join('/'),basename:()=> 'store'};
     const crypto={...require('node:crypto'),randomBytes:()=>({toString:()=> 'synthetic_nonce'})};
-    const write=evaluate(fs,'/synthetic/store',path,crypto);
+    const write=evaluate(withReadDescriptor(fs),'/synthetic/store',path,crypto);
     if(expected){assert.deepEqual(write(next),next);assert.deepEqual(JSON.parse(current),next);assert.equal(renames,1);}
     else{assert.throws(()=>write(next));assert.equal(current,original);assert.equal(renames,0);}
     if(failAt!=='symlink'){assert.ok(opened);assert.ok(closed);}
@@ -375,7 +397,7 @@ test('conditional notification writes compare the reviewed revision inside the s
   };
   const path={dirname:()=>'/synthetic',join:(...p)=>p.join('/'),basename:()=> 'store'};
   const c=require('node:crypto');
-  const api=evaluate(fs,'/synthetic/store',path,c);
+  const api=evaluate(withReadDescriptor(fs),'/synthetic/store',path,c);
   const absent=api.readStore().revision;
   assert.match(absent,/^"pierloom-absent"$/);
   api.writeStore({routes:{}},absent);
