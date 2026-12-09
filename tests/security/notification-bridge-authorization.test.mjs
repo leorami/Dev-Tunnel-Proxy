@@ -148,3 +148,31 @@ for (const [name, output, expected] of launchCases) {
     else assert.equal(evaluate(engineLabel, legacy, observe), expected);
   });
 }
+
+for (const [name, installed, running, expected] of [
+  ['absent plist and absent process', false, false, false],
+  ['installed but stopped', true, false, false],
+  ['installed and running', true, true, true],
+  ['running orphan with missing plist', false, true, 'throws'],
+  ['unobservable engine with missing plist', false, 'throws', 'throws'],
+]) {
+  test('launchd evidence: '+name, () => {
+    const server = readFileSync(new URL('../../macos/notifications-bridge.js', import.meta.url), 'utf8');
+    const start = server.indexOf('function getLaunchAgentStatus()');
+    const end = server.indexOf('function installLaunchAgent()', start);
+    assert.ok(start >= 0 && end > start);
+    const evaluate = new Function('isLaunchAgentInstalled','isLaunchAgentRunning','fs','path','os','LABEL','PLIST_PATH','ROOT_DIR',
+      server.slice(start, end)+'\nreturn getLaunchAgentStatus();');
+    let reads = 0;
+    const observe = () => {
+      reads++;
+      if (running === 'throws') throw Error('LaunchAgent status unavailable');
+      return running;
+    };
+    const invoke = () => evaluate(() => installed, observe, {existsSync:()=>false},
+      {join:(...parts)=>parts.join('/')}, {homedir:()=>'/synthetic'}, engineLabel, '/synthetic/engine.plist', '/synthetic');
+    if (expected === 'throws') assert.throws(invoke, /LaunchAgent status unavailable/);
+    else assert.equal(invoke().engine.running, expected);
+    assert.equal(reads, 1, 'a missing plist must not suppress the process observation');
+  });
+}
