@@ -284,3 +284,37 @@ for (const [name, raw, expected] of [
     }
   });
 }
+
+for (const [name, prior, candidate, expected] of [
+  ['invalid root rejected', '{"routes":{}}', [], false],
+  ['missing routes rejected', '{"routes":{}}', {}, false],
+  ['invalid route bucket rejected', '{"routes":{}}', {routes:{x:null}}, false],
+  ['corrupt prior retained', '{broken', {routes:{}}, false],
+  ['denied prior retained', 'EACCES', {routes:{}}, false],
+  ['valid existing store replacement', '{"routes":{}}', {routes:{x:{notifications:[{id:'n1',futureField:1}]}},futureField:true}, true],
+  ['missing prior may be initialized', 'ENOENT', {routes:{}}, true],
+]) {
+  test('notification store write evidence: '+name, () => {
+    const src=readFileSync(new URL('../../utils/notificationsAPI.js',import.meta.url),'utf8');
+    const start=src.indexOf('function ensureDir('), end=src.indexOf('function sendJson(',start);
+    assert.ok(start>=0&&end>start);
+    const evaluate=new Function('fs','STORE_PATH','path',src.slice(start,end)+'\nreturn writeStore;');
+    let writes=0, directories=0, reads=0, stored=null;
+    const fs={
+      readFileSync:()=>{reads++;if(prior==='ENOENT'||prior==='EACCES')throw Object.assign(Error('private path'),{code:prior});return prior;},
+      mkdirSync:()=>{directories++;},
+      writeFileSync:(_p,raw)=>{writes++;stored=JSON.parse(raw);}
+    };
+    const write=evaluate(fs,'/synthetic/store',{dirname:()=>'/synthetic'});
+    if(expected){
+      assert.deepEqual(write(candidate),candidate);
+      assert.deepEqual(stored,candidate);
+      assert.equal(writes,1);
+      assert.equal(reads,1);
+    }else{
+      assert.throws(()=>write(candidate),/Invalid notification store|Notification store unavailable/);
+      assert.equal(writes,0);
+      assert.equal(directories,0);
+    }
+  });
+}
