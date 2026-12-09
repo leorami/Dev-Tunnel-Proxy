@@ -151,24 +151,58 @@ end run
 
 function isLaunchAgentInstalled() {
   try {
-    return fs.existsSync(PLIST_PATH);
-  } catch {
-    return false;
+    if (!fs.lstatSync(PLIST_PATH).isFile()) {
+      throw new Error('LaunchAgent definition unavailable');
+    }
+    return true;
+  } catch (error) {
+    if (error.code === 'ENOENT') return false;
+    throw new Error('LaunchAgent definition unavailable');
   }
 }
 
 function isLaunchAgentRunning() {
+  return readLaunchAgentJob().running;
+}
+
+function readLaunchAgentJob() {
+  // launchctl list includes loaded jobs without a running process ("-")
+  // and the separate notifications.bridge job. Neither proves engine liveness.
+  // A failed or unrecognizable read must not become a negative observation.
+  const unavailable = () => new Error('LaunchAgent status unavailable');
+  let result;
   try {
-    const result = execSync(`launchctl list | grep ${LABEL}`, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-    return result.trim().length > 0;
+    result = spawnSync('/bin/launchctl', ['list'], {
+      encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 3000, maxBuffer: 1024 * 1024,
+    });
   } catch {
-    return false;
+    throw unavailable();
   }
+  if (result.error || result.status !== 0 || typeof result.stdout !== 'string') {
+    throw unavailable();
+  }
+  const lines = result.stdout.trim().split(/\r?\n/);
+  if (!/^PID\s+Status\s+Label$/.test(lines.shift() || '')) throw unavailable();
+  const matches = lines.map(line => line.trim().split(/\s+/))
+    .filter(fields => fields[fields.length - 1] === LABEL);
+  if (matches.length === 0) return {loaded:false, running:false};
+  if (matches.length !== 1) throw unavailable();
+  const [pid, status, label] = matches[0];
+  if (matches[0].length !== 3 || label !== LABEL || !/^-?\d+$/.test(status)) {
+    throw unavailable();
+  }
+  if (pid === '-') return {loaded:true, running:false};
+  if (!/^[1-9]\d*$/.test(pid) || !Number.isSafeInteger(Number(pid))) throw unavailable();
+  return {loaded:true, running:true};
 }
 
 function getLaunchAgentStatus() {
   const engineInstalled = isLaunchAgentInstalled();
-  const engineRunning = engineInstalled && isLaunchAgentRunning();
+  const engineJob = readLaunchAgentJob();
+  const engineRunning = engineJob.running;
+  // A loaded job without a definition is inconsistent even if stopped.
+  if (!engineInstalled && engineJob.loaded) throw new Error('LaunchAgent status unavailable');
   
   // Check bridge status (self)
   const BRIDGE_LABEL = 'com.leorami.devtunnelproxy.notifications.bridge';
@@ -273,20 +307,30 @@ function installLaunchAgent() {
 }
 
 function uninstallLaunchAgent() {
-  if (!fs.existsSync(PLIST_PATH)) {
+  if (!isLaunchAgentInstalled()) {
     throw new Error('LaunchAgent is not installed');
   }
 
-  // Unload the agent
-  try {
-    execSync(`launchctl unload "${PLIST_PATH}"`, { encoding: 'utf8' });
-  } catch (e) {
-    // Continue even if unload fails (might not be loaded)
+  // A stopped but loaded job still owns its launchd definition. Never
+  // remove the plist after a rejected unload or an unobservable job read.
+  if (readLaunchAgentJob().loaded) {
+    const result = spawnSync('/bin/launchctl', ['unload', PLIST_PATH], {
+      encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 10000, maxBuffer: 1024 * 1024,
+    });
+    if (result.error || result.status !== 0) {
+      throw new Error('LaunchAgent unload not confirmed; definition retained');
+    }
   }
-
-  // Remove plist file
+  if (readLaunchAgentJob().loaded) {
+    throw new Error('LaunchAgent unload not confirmed; definition retained');
+  }
   fs.unlinkSync(PLIST_PATH);
-
+  // A later observation can fail or conflict after removal. Report unknown
+  // rather than promise a stopped service; do not retry or restore implicitly.
+  if (isLaunchAgentInstalled() || readLaunchAgentJob().loaded) {
+    throw new Error('LaunchAgent removal not confirmed');
+  }
   return { installed: false, running: false };
 }
 
