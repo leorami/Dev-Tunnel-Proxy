@@ -354,12 +354,17 @@
         border-radius: 16px;
         width: 100%;
         max-width: 680px;
+        min-width: 0;
+        max-height: calc(100vh - 32px);
+        max-height: calc(100dvh - 32px);
         box-shadow: 0 20px 48px rgba(0,0,0,.30);
         backdrop-filter: saturate(160%) blur(12px);
         display: flex;
         flex-direction: column;
       }
       .modal-header {
+        flex-shrink: 0;
+        gap: 12px;
         display: flex;
         justify-content: space-between;
         align-items: center;
@@ -370,10 +375,13 @@
       .modal-subtitle { margin: 6px 0 0 0; color: var(--muted); font-size: 13px; }
       .modal-body {
         padding: 18px 22px 0 22px;
-        max-height: 80vh;
+        min-height: 0;
+        flex: 1 1 auto;
         overflow: auto;
       }
       .modal-footer {
+        flex-shrink: 0;
+        flex-wrap: wrap;
         padding: 16px 22px 20px 22px;
         display: flex;
         justify-content: flex-end;
@@ -390,7 +398,7 @@
       }
       .modal-grid {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
         gap: 14px 16px;
       }
 
@@ -785,10 +793,12 @@
     
     <!-- Route Creator Modal -->
     <div class="modal-overlay" id="routeModal">
-      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="routeModalTitle" aria-describedby="routeModalDescription">
+      <div class="modal" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="routeModalTitle" aria-describedby="routeModalDescription">
         <div class="modal-header">
-          <h2 id="routeModalTitle">Connect an application</h2>
-          <p class="modal-subtitle" id="routeModalDescription">Connect an application by reviewing its address first. Nothing is installed during review.</p>
+          <div style="min-width:0">
+            <h2 id="routeModalTitle">Connect an application</h2>
+            <p class="modal-subtitle" id="routeModalDescription">Connect an application by reviewing its address first. Nothing is installed during review.</p>
+          </div>
           <button class="modal-close" id="closeRouteModal" aria-label="Close">×</button>
         </div>
         <div class="modal-body">
@@ -796,7 +806,7 @@
           <div class="input-group">
             <label for="routePreset">Preset</label>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <select id="routePreset" style="flex:1;min-width:200px">
+              <select id="routePreset" style="flex:1;min-width:0">
                 <option value="">Select a preset...</option>
                 <option value="next">Next.js (basePath, HMR)</option>
                 <option value="vite">Vite/React (HMR)</option>
@@ -827,7 +837,7 @@
             <label class="checkbox-row"><input type="checkbox" id="routeInstall" disabled aria-describedby="routeReviewMessage" /> Install this reviewed route (may expose it through the existing tunnel)</label>
           </div>
           </div>
-          <p id="routeReviewMessage" role="status" aria-live="polite" style="margin:12px 0;color:var(--muted)">Review the connection before installation is available.</p>
+          <p id="routeReviewMessage" tabindex="-1" role="status" aria-live="polite" style="margin:12px 0;color:var(--muted)">Review the connection before installation is available.</p>
           <details id="routePreviewEvidence" hidden style="margin:12px 0;min-width:0">
             <summary>Review generated configuration</summary>
             <pre id="routePreviewText" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;margin:8px 0;font-size:12px"></pre>
@@ -1174,6 +1184,7 @@
           return;
         }
         const draft = JSON.stringify(payload);
+        if (routeModalOpen && document.activeElement === routeField('btnPreviewRoute')) routeField('routeReviewMessage').focus();
         routeField('btnPreviewRoute').disabled = true;
         routeMessage('Reviewing the connection. Nothing is being installed.');
         try {
@@ -1211,6 +1222,7 @@
         }
         const payload = collectRoutePayload(installFlag);
         routeInstalling = true;
+        if (routeModalOpen) routeField('routeReviewMessage').focus();
         invalidateRouteReview('Installing the reviewed route. Do not retry while this is in progress.');
         routeInputIds.forEach(id => { routeField(id).disabled = true; });
         try {
@@ -1244,16 +1256,59 @@
       const openRouteModalBtn = document.getElementById('openRouteModal');
       const closeRouteModalBtn = document.getElementById('closeRouteModal');
 
+      let routeModalOpen = false;
+      let routeModalReturnFocus = null;
+      let routeModalBackground = [];
       function openRouteModal(){
-        if (routeInstalling) return;
+        if (routeInstalling || routeModalOpen || !routeModal) return;
         invalidateRouteReview(routeInstallUncertain ? uncertainRouteMessage() : 'Review the connection before installation is available.');
-        if (routeModal){ routeModal.classList.add('open'); }
+        const previous = document.activeElement;
+        routeModalReturnFocus = previous && previous !== document.body && !routeModal.contains(previous) ? previous : openRouteModalBtn;
+        routeModalBackground = Array.from(document.body.children)
+          .filter(el => el !== routeModal && !['SCRIPT','STYLE','LINK'].includes(el.tagName))
+          .map(el => [el, el.inert]);
+        routeModalBackground.forEach(([el]) => { el.inert = true; });
+        routeModal.classList.add('open');
+        routeModalOpen = true;
+        routeField('routeName').focus();
       }
       function closeRouteModal(){
         if (routeInstalling) return;
         invalidateRouteReview();
-        if (routeModal){ routeModal.classList.remove('open'); }
+        if (!routeModal || !routeModalOpen) return;
+        routeModal.classList.remove('open');
+        routeModalOpen = false;
+        routeModalBackground.forEach(([el, prior]) => { el.inert = prior; });
+        routeModalBackground = [];
+        const restore = routeModalReturnFocus && routeModalReturnFocus.isConnected ? routeModalReturnFocus : openRouteModalBtn;
+        routeModalReturnFocus = null;
+        if (restore) restore.focus();
       }
+      document.addEventListener('keydown', e => {
+        if (!routeModalOpen) return;
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          closeRouteModal();
+          return;
+        }
+        if (e.key !== 'Tab') return;
+        const controls = Array.from(routeModal.querySelectorAll('button, input, select, textarea, a[href], summary, [tabindex="0"]'))
+          .filter(el => !el.disabled && el.getClientRects().length > 0);
+        const first = controls[0], last = controls[controls.length - 1];
+        if (!first) {
+          e.preventDefault();
+          routeModal.querySelector('[role="dialog"]').focus();
+        } else if (!controls.includes(document.activeElement)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
+        } else if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      });
 
       if (openRouteModalBtn) openRouteModalBtn.addEventListener('click', openRouteModal);
       if (closeRouteModalBtn) closeRouteModalBtn.addEventListener('click', closeRouteModal);
