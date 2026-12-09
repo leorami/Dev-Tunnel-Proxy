@@ -204,3 +204,47 @@ test('manual Diagnose explicitly distinguishes missing and transport evidence', 
   assert.match(transport,/tunnel: HTTP 503/);
   assert.doesNotMatch(transport,/HTTP 0/);
 });
+
+
+test('reselecting an already pending route coalesces and transfers context to that choice', async()=>{
+  const f=diagnosisContextFixture();
+  const a=f.diagnose('/alpha/'), b=f.diagnose('/beta/');
+  await f.diagnose('/alpha/');
+  assert.equal(f.pending.length,2);
+  f.finish(1,'/beta/',503); await b;
+  assert.equal(f.observation(),null);
+  assert.equal(f.label.textContent,'Checking');
+  f.finish(0,'/alpha/',200); await a;
+  assert.equal(f.observation()?.route,'/alpha/');
+  assert.equal(f.messages.length,1);
+});
+
+test('same route explicitly requested after Clear has independent view identity', async()=>{
+  const f=diagnosisContextFixture(), old=f.diagnose('/alpha/');
+  f.clear();
+  const fresh=f.diagnose('/alpha/');
+  assert.equal(f.pending.length,2);
+  f.finish(0,'/alpha/',200); await old;
+  assert.equal(f.observation(),null);
+  assert.equal(f.label.textContent,'Checking');
+  f.finish(1,'/alpha/',503); await fresh;
+  assert.equal(f.observation()?.status,503);
+  assert.equal(f.messages.length,1);
+});
+
+test('late failed response cannot displace latest successful evidence', async()=>{
+  const f=diagnosisContextFixture(), old=f.diagnose('/alpha/'), fresh=f.diagnose('/beta/');
+  f.finish(1,'/beta/',200); await fresh;
+  f.pending[0].resolve({ok:false,status:503,json:async()=>null}); await old;
+  assert.equal(f.observation()?.route,'/beta/');
+  assert.equal(f.label.textContent,'Local-only');
+  assert.equal(f.messages.length,1);
+});
+
+test('blocked route is not sent to the audit endpoint', async()=>{
+  const f=diagnosisContextFixture();
+  await f.diagnose('/admin/secret');
+  assert.equal(f.pending.length,0);
+  assert.equal(f.observation(),null);
+  assert.match(f.messages[0],/supported application route/);
+});
