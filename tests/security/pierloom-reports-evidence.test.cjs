@@ -58,6 +58,16 @@ async function run(html) {
   p=f.load(1);pending.shift().resolve(response({ok:true,items:[{name:'health-latest.json',size:1,mtimeMs:1},{name:'report with space.json',size:1,mtimeMs:1}],pagination:{total:2}}));await p;
   const latestRows=node('rows').children.slice(-2);
   check('Metadata-only names retained without enabled reads',latestRows.every(row=>row.children[0].children.at(-1).disabled===true),latestRows.map(row=>row.children[0].children.at(-1).textContent));
+  p=f.select([A]);
+  check('Pending selection has distinct phase and is not settled comparison',node('reportSelected').attrs['data-report-phase']==='pending'&&node('reportComparison').attrs['data-report-comparison']==='pending',node('reportSelected').attrs);
+  pending.shift().resolve(response(report(A)));await p;
+  check('Successful receipt marks the selection settled',node('reportSelected').attrs['data-report-phase']==='ready',node('reportSelected').attrs);
+  p=f.load(2);pending.shift().resolve(response({ok:true,items:[],pagination:{total:1}}));
+  await Promise.resolve();await Promise.resolve();await Promise.resolve();await Promise.resolve();
+  pending.shift().resolve(response({ok:true,items:[{name:A}],pagination:{total:1}}));await p;
+  check('Successful range recovery retains its own explanation',node('[data-report-note]').textContent.includes('outside the catalog'),node('[data-report-note]').textContent);
+  p=f.load(1);pending.shift().resolve(response({ok:true,items:[{name:A}],pagination:{total:1}}));await p;
+  check('Later ordinary read clears obsolete range recovery explanation',node('[data-report-note]').textContent==='',node('[data-report-note]').textContent);
   return {checks,passed:checks.filter(c=>c.pass).length,failed:checks.filter(c=>!c.pass).length,networkRequests:0};
 }
 module.exports={run};
@@ -68,7 +78,7 @@ if(require.main===module){
   const assert=require('node:assert/strict');
   test('actual Reports evidence renderer: all committed regression checks',async()=>{
     const result=await run(fs.readFileSync(path.resolve(__dirname,'../../status/reports.html'),'utf8'));
-    assert.equal(result.checks.length,15,'all acceptance checks must execute');
+    assert.equal(result.checks.length,19,'all acceptance checks must execute');
     for(const check of result.checks) assert.equal(check.pass,true,check.name+': '+JSON.stringify(check.actual));
   });
 }
