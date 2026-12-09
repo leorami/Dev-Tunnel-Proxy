@@ -8,26 +8,33 @@ const html = fs.readFileSync(path.join(__dirname, '../../dashboard/public/index.
 const region = html.slice(html.indexOf('// Route creator'), html.indexOf('// Check Route —'));
 function fixture() {
   const fields = new Map(), calls = [], pending = [], shared = [];
+  const doc = {listeners:{}, addEventListener(type,fn){this.listeners[type]=fn;}};
+  const header = {tagName:'HEADER',inert:false}, content = {tagName:'DIV',inert:true};
   const get = id => {
     if (!fields.has(id)) fields.set(id, {
       value: '', checked: id === 'routeInstall' && /<input[^>]*id="routeInstall"[^>]*\bchecked\b/.test(html),
       disabled: new RegExp('<(?:input|button)[^>]*id="' + id + '"[^>]*\\bdisabled\\b').test(html),
       textContent: '', listeners: {}, classList: {add(){}, remove(){}},
+      focus(){doc.activeElement=this;}, isConnected:true, getClientRects(){return [1];},
       addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); },
       emit(type) { for (const fn of this.listeners[type] || []) fn({target:this}); }
     });
     return fields.get(id);
   };
+  const modal=get('routeModal');
+  modal.contains=el=>el!==get('openRouteModal') && [...fields.values()].includes(el);
+  modal.querySelectorAll=()=>[get('closeRouteModal'),get('routeName'),get('btnPreviewRoute')];
+  doc.body={children:[header,content,modal]}; doc.activeElement=get('openRouteModal'); doc.getElementById=get;
   get('routeName').value = 'sample';
   get('routeBase').value = '/sample/';
   get('routeUpstream').value = 'http://web:3000';
   const collector = html.slice(html.indexOf('function collectRoutePayload('), html.indexOf('function showRouteResult('));
   vm.runInNewContext(collector + region, {
-    document:{getElementById:get},
+    document:doc,
     post(endpoint,payload){calls.push({endpoint,payload}); return new Promise((resolve,reject)=>pending.push({resolve,reject}));},
     showError(){shared.push('error');}, showLoading(){shared.push('loading');}, showRouteResult(){shared.push('result');}, setRouteDownload(){}, applyPreset(){get('routeName').value='preset';}
   });
-  return {get,calls,pending,shared,preview:()=>get('btnPreviewRoute').onclick(),install:()=>get('btnCreateRoute').onclick()};
+  return {get,calls,pending,shared,doc,header,content,preview:()=>get('btnPreviewRoute').onclick(),install:()=>get('btnCreateRoute').onclick()};
 }
 const previewResponse = {ok:true,installed:null,basePath:'/sample/',upstream:'http://web:3000',config:'fixture config'};
 test('first visit is preview-only and even scripted install cannot post', async () => {
@@ -129,4 +136,21 @@ test('close or late response cannot resurrect preview evidence; failure stays in
   assert.match(f.get('routeReviewMessage').textContent,/Review unavailable/);
   assert.equal(f.get('routePreviewEvidence').hidden,true);
   assert.deepEqual(f.shared,[]);
+});
+
+test('modal owns focus, traps Tab and restores prior inert state on Escape', () => {
+  const f=fixture();
+  f.get('openRouteModal').emit('click');
+  assert.equal(f.doc.activeElement,f.get('routeName'));
+  assert.equal(f.header.inert,true);
+  assert.equal(f.content.inert,true);
+  const key=(key,shiftKey=false)=>f.doc.listeners.keydown({key,shiftKey,preventDefault(){}});
+  f.get('closeRouteModal').focus(); key('Tab',true);
+  assert.equal(f.doc.activeElement,f.get('btnPreviewRoute'));
+  key('Tab');
+  assert.equal(f.doc.activeElement,f.get('closeRouteModal'));
+  key('Escape');
+  assert.equal(f.doc.activeElement,f.get('openRouteModal'));
+  assert.equal(f.header.inert,false);
+  assert.equal(f.content.inert,true);
 });
