@@ -393,6 +393,7 @@ def main() -> None:
                     or script.install_count() or len(script.posts) != 1 or len(review) != 1
                     or script.posts[0]["options"]["install"] is not False):
                 raise RuntimeError("connect disclosure capture is not a settled, readable consent state")
+            page.locator("#routeReviewMessage").scroll_into_view_if_needed()
             page.mouse.move(0, 0)
             page.evaluate("(name) => { document.documentElement.dataset.captureName = name }", name)
             shoot(page, out, source, "/dashboard/#create-route", width, height, theme, frames)
