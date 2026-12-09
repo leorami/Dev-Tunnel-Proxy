@@ -252,3 +252,35 @@ test('definition evidence: loaded but stopped orphan is not known absent', () =>
     {join:(...parts)=>parts.join('/')},{homedir:()=>'/synthetic'},engineLabel,'/synthetic/engine.plist','/synthetic'),
     /LaunchAgent status unavailable/);
 });
+
+/* Store contract: actual API helpers only, no listener or host files. */
+for (const [name, raw, expected] of [
+  ['missing definition', 'ENOENT', 'absent'],
+  ['valid empty', '{"routes":{}}', 'present'],
+  ['denied read', 'EACCES', 'throws'],
+  ['broken JSON', '{broken', 'throws'],
+  ['array root', '[]', 'throws'],
+  ['missing routes', '{}', 'throws'],
+  ['array routes', '{"routes":[]}', 'throws'],
+  ['null bucket', '{"routes":{"x":null}}', 'throws'],
+  ['invalid rule collection', '{"routes":{"x":{"notifications":{}}}}', 'throws'],
+  ['valid existing fields', '{"routes":{"x":{"route":"/x","source":"fixture","notifications":[{"id":"n1","enabled":false,"futureField":1}]}},"futureField":true}', 'present'],
+]) {
+  test('notification store read evidence: '+name, () => {
+    const src=readFileSync(new URL('../../utils/notificationsAPI.js',import.meta.url),'utf8');
+    const start=src.indexOf('function ensureDir(');
+    const end=src.indexOf('function writeStore(',start);
+    assert.ok(start>=0&&end>start);
+    const read= new Function('fs','STORE_PATH',src.slice(start,end)+'\nreturn readStore();');
+    const fs={readFileSync:()=>{
+      if(raw==='ENOENT'||raw==='EACCES')throw Object.assign(Error('private path'),{code:raw});
+      return raw;
+    }};
+    if(expected==='throws')assert.throws(()=>read(fs,'/synthetic/store'),/Notification store unavailable/);
+    else {
+      const result=read(fs,'/synthetic/store');
+      assert.equal(result.state,expected);
+      assert.deepEqual(result.store,expected==='absent'?{routes:{}}:JSON.parse(raw));
+    }
+  });
+}
