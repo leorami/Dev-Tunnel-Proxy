@@ -388,8 +388,10 @@ def main() -> None:
             consent.scroll_into_view_if_needed()
             rendered = consent.inner_text()
             box = consent.bounding_box()
+            review = [item for item in session.non_get() if item["path"] == "/devproxy/api/apps/create-route"]
             if ("Install this reviewed route" not in rendered or not box or box["height"] < 44
-                    or script.install_count() or session.non_get()):
+                    or script.install_count() or len(script.posts) != 1 or len(review) != 1
+                    or script.posts[0]["options"]["install"] is not False):
                 raise RuntimeError("connect disclosure capture is not a settled, readable consent state")
             page.mouse.move(0, 0)
             page.evaluate("(name) => { document.documentElement.dataset.captureName = name }", name)
