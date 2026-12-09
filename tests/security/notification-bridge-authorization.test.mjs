@@ -176,3 +176,43 @@ for (const [name, installed, running, expected] of [
     assert.equal(reads, 1, 'a missing plist must not suppress the process observation');
   });
 }
+
+for (const [name, states, unloadOk, expected] of [
+  ['unload rejected', ['loaded'], false, false],
+  ['unload accepted but job remains', ['loaded','loaded'], true, false],
+  ['post-unload read unavailable', ['loaded','unknown'], true, false],
+  ['already unloaded', ['absent','absent','absent'], false, true],
+  ['unload verified', ['loaded','absent','absent'], true, true],
+  ['initial read unavailable', ['unknown'], true, false],
+]) {
+  test('maintenance evidence: '+name, () => {
+    const server = readFileSync(new URL('../../macos/notifications-bridge.js', import.meta.url), 'utf8');
+    const start = server.indexOf('function uninstallLaunchAgent()');
+    const end = server.indexOf('const server = http.createServer', start);
+    assert.ok(start >= 0 && end > start);
+    const evaluate = new Function('fs','PLIST_PATH','execSync','readLaunchAgentJob','isLaunchAgentInstalled','spawnSync',
+      server.slice(start,end)+'\nreturn uninstallLaunchAgent();');
+    let exists = true, removed = 0, reads = 0, unloads = 0;
+    const observe = () => {
+      const state = states[reads++] ?? states.at(-1);
+      if (state === 'unknown') throw Error('LaunchAgent status unavailable');
+      return {loaded:state === 'loaded', running:false};
+    };
+    const unload = () => {
+      unloads++;
+      if (!unloadOk) throw Error('unload rejected');
+    };
+    const spawn = (command,args,options) => {
+      assert.equal(command,'/bin/launchctl');
+      assert.deepEqual(args,['unload','/synthetic/engine.plist']);
+      assert.ok(options.timeout > 0);
+      try { unload(); return {status:0}; } catch { return {status:1}; }
+    };
+    const fs = {existsSync:()=>exists, unlinkSync:()=>{removed++; exists=false;}};
+    const invoke = () => evaluate(fs,'/synthetic/engine.plist',unload,observe,()=>exists,spawn);
+    if (expected) assert.deepEqual(invoke(), {installed:false,running:false});
+    else assert.throws(invoke);
+    assert.equal(removed,expected ? 1 : 0,'preserve definition without positive absence evidence');
+    assert.equal(unloads,states[0] === 'loaded' ? 1 : 0);
+  });
+}
