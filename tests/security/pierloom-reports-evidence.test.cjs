@@ -1,6 +1,6 @@
 /* Production renderer regression, derived from Designer-I #376.
  * No network, real report data, filesystem mutations or production execution.
- * Run from a checkout: node docs/design/fixtures/reports-selection-source-repro.cjs status/reports.html
+ * Run from a checkout: node tests/security/pierloom-reports-evidence.test.cjs status/reports.html
  * Extracts the current legacy renderer seam; adapt the seam after refactoring, not the acceptance conditions.
  */
 'use strict';
@@ -11,12 +11,12 @@ async function run(html) {
   const nodes=new Map(),pending=[];
   function make(tag='div'){
     return {tag,textContent:'',dataset:{},children:[],hidden:false,attrs:{},classList:{add(){},remove(){}},style:{},
-      setAttribute(k,v){this.attrs[k]=v;},getAttribute(k){return this.attrs[k];},
+      setAttribute(k,v){this.attrs[k]=v;},getAttribute(k){return this.attrs[k];},removeAttribute(k){delete this.attrs[k];},
       appendChild(c){this.children.push(c);},replaceChildren(...c){this.children=c;},addEventListener(){},querySelector:k=>node(k)};
   }
   function node(k){if(!nodes.has(k))nodes.set(k,make());return nodes.get(k);}
   const doc={getElementById:node,querySelector:node,querySelectorAll:()=>[],createElement:make};
-  const f=new Function('document','window','fetch',html.slice(start,end)+'\nreturn {select:n=>{selectedNames=n;return refreshSelection()},load};')(
+  const f=new Function('document','window','fetch',html.slice(start,end)+'\nreturn {select:n=>{selectedNames=n;return refreshSelection()},load,compareClient,validObserved};')(
     doc,{DTP:{config:{apiPath:x=>x}}},async url=>new Promise(resolve=>pending.push({url,resolve})));
   const response=body=>({ok:true,json:async()=>body});
   const report=name=>({ok:true,name,kind:'health-json',text:JSON.stringify({target:'local',generatedAt:'2026-12-08T12:00:00Z',status:'ok'}),truncated:false,mtimeMs:1760000000000,observedAt:'2026-12-08T12:00:00Z'});
@@ -44,6 +44,20 @@ async function run(html) {
   check('Incomplete unmarked page is malformed',bad==='malformed',bad);
   p=f.load(1);pending.shift().resolve(response({ok:true,incomplete:true,items:[],pagination:{total:0}}));const partial=await p;
   check('Empty partial is not a confirmed empty catalog',partial==='partial',partial);
+  const same=report(A);
+  const wrongClock={...report(B),observedAt:'2026-12-09T12:00:00Z'};
+  check('Inconsistent receipt clock cannot establish comparison',!f.compareClient(same,wrongClock).available,f.compareClient(same,wrongClock));
+  check('Invalid calendar date is not an observation',!f.validObserved('2026-02-30T12:00:00Z'),f.validObserved('2026-02-30T12:00:00Z'));
+  const markdown=name=>({...report(name),kind:'health-md'});
+  check('Markdown with JSON-shaped text remains raw only',!f.compareClient(markdown('health-a.md'),markdown('health-b.md')).available,f.compareClient(markdown('health-a.md'),markdown('health-b.md')));
+  const ordinary='other-latest.json';
+  p=f.select([ordinary]);pending.shift().resolve(response({...report(ordinary),kind:'other'}));await p;
+  check('Non-protected filename containing latest is readable when server kind agrees',!node('[data-report-text]').hidden,{visible:!node('[data-report-text]').hidden});
+  p=f.select([B]);pending.shift().resolve(response(wrongClock));await p;
+  check('Raw evidence remains readable but contradictory time is unavailable',!node('[data-report-text]').hidden&&node('[data-report-inspection]').textContent.includes('Observation time unavailable'),node('[data-report-inspection]').textContent);
+  p=f.load(1);pending.shift().resolve(response({ok:true,items:[{name:'health-latest.json',size:1,mtimeMs:1},{name:'report with space.json',size:1,mtimeMs:1}],pagination:{total:2}}));await p;
+  const latestRows=node('rows').children.slice(-2);
+  check('Metadata-only names retained without enabled reads',latestRows.every(row=>row.children[0].children.at(-1).disabled===true),latestRows.map(row=>row.children[0].children.at(-1).textContent));
   return {checks,passed:checks.filter(c=>c.pass).length,failed:checks.filter(c=>!c.pass).length,networkRequests:0};
 }
 module.exports={run};
