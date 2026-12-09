@@ -129,3 +129,78 @@ test('initial history fetch cannot append old bubbles after a new user interacti
   assert.deepEqual(displayed,[],
     'A late initial history response appended an unrelated old bubble after a new user interaction');
 });
+
+
+// Actual Status handler and parser, with deferred responses. No live network.
+function diagnosisContextFixture() {
+  const parser = sourceBetween('const CALLIOPE_BLOCKED_TOP =', 'function calliopeReplyForRepairFollowUp(');
+  const handler = sourceBetween('// Only session-gated fixed-host HEAD observations, never audit-and-heal.', '// Expose for inline handlers');
+  const pending = [], messages = [];
+  const label = {textContent:'Local-only'};
+  const document = {getElementById:id=>id==='aiHealingStatusLabel'?label:null};
+  const window = {DTP:{config:{apiPath:p=>'/api/'+p}}};
+  const fetch = (url, opts)=>new Promise(resolve=>pending.push({url,route:JSON.parse(opts.body).url,resolve}));
+  const make = new Function('fetch','window','document','appendBubble','appendThinking','ensureAiOpen',
+    'let chatEpoch=0,chatEngaged=false,lastVerifiedRouteObservation=null;\n'+parser+handler+
+    '\nreturn {diagnose:runCalliopeHealth, clear:()=>{chatEpoch++;lastVerifiedRouteObservation=null;}, observation:()=>lastVerifiedRouteObservation};');
+  const view = make(fetch,window,document,(_role,content)=>messages.push(content),()=>({remove(){}}),()=>{});
+  function finish(index, route, status, code=status>=200&&status<300?'LOCAL_HTTP_OK':'LOCAL_HTTP_NOT_GREEN') {
+    pending[index].resolve({ok:true,status:200,json:async()=>({code,routeModified:false,summary:{
+      route,status,mode:'LOCAL_HTTP_HEAD_ONLY',redirectFollowed:false,healingPerformed:false,browserAudited:false
+    }})});
+  }
+  return {...view,pending,messages,label,finish};
+}
+
+test('latest selected route owns context and badge when older observation finishes last', async()=>{
+  const f=diagnosisContextFixture();
+  const a=f.diagnose('/alpha/'), b=f.diagnose('/beta/');
+  f.finish(1,'/beta/',503); await b;
+  f.finish(0,'/alpha/',200); await a;
+  assert.equal(f.observation()?.route,'/beta/');
+  assert.equal(f.label.textContent,'Needs attention');
+});
+
+test('mismatched audit route cannot supply selected route evidence', async()=>{
+  const f=diagnosisContextFixture(), p=f.diagnose('/gamma/');
+  f.finish(0,'/other/',200); await p;
+  assert.equal(f.observation(),null);
+  assert.match(f.messages[0],/unverified|unavailable/i);
+  assert.doesNotMatch(f.messages[0],/returned 200/);
+});
+
+test('cleared epoch cannot erase newer observation when stale request settles', async()=>{
+  const f=diagnosisContextFixture(), old=f.diagnose('/delta/');
+  f.clear();
+  const fresh=f.diagnose('/epsilon/');
+  f.finish(1,'/epsilon/',503); await fresh;
+  f.finish(0,'/delta/',200); await old;
+  assert.equal(f.observation()?.route,'/epsilon/');
+  assert.equal(f.messages.length,1);
+});
+
+test('contradictory not-green code and 2xx status are unavailable evidence', async()=>{
+  const f=diagnosisContextFixture(), p=f.diagnose('/gamma/');
+  f.finish(0,'/gamma/',200,'LOCAL_HTTP_NOT_GREEN'); await p;
+  assert.equal(f.observation(),null);
+  assert.match(f.messages[0],/unverified|unavailable/i);
+});
+
+test('manual Diagnose explicitly distinguishes missing and transport evidence', ()=>{
+  const handler=sourceBetween('function openDiagnoseModal(routeKey, targets, routes){','// Recommend modal');
+  function run(summary) {
+    const elements=[];
+    function node(){return {children:[],classList:{contains:()=>false},appendChild(c){this.children.push(c);},append(...c){this.children.push(...c);},querySelector(s){return elements.find(e=>e.id===s.slice(1));},addEventListener(){}};}
+    const document={body:node(),createElement(){const n=node();elements.push(n);return n;},createTextNode:text=>({textContent:text})};
+    new Function('document','window',handler+'\nreturn openDiagnoseModal;')(document,{addEventListener(){}})('/gamma/',['local','tunnel'],{summary});
+    return elements.find(e=>e.id==='issues').children[0].children.map(e=>e.textContent).join('\n');
+  }
+  assert.match(run({}),/missing|unmeasured|unavailable/i);
+  const partial=run({local:{'/gamma/':{status:200}}});
+  assert.match(partial,/tunnel.*(?:missing|unmeasured|unavailable)/i);
+  assert.doesNotMatch(partial,/No obvious issues detected/);
+  const transport=run({local:{'/gamma/':{status:0}},tunnel:{'/gamma/':{status:503}}});
+  assert.match(transport,/local.*(?:transport|unavailable)/i);
+  assert.match(transport,/tunnel: HTTP 503/);
+  assert.doesNotMatch(transport,/HTTP 0/);
+});
