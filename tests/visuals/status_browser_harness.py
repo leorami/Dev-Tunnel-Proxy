@@ -138,6 +138,7 @@ class StatusBrowser:
         hold_once: tuple[str, ...] = (),
         ready: str = "header",
         extra_init: str = "",
+        install_clock: bool = False,
     ):
         self.close_page()
         self.traffic = []
@@ -167,6 +168,8 @@ class StatusBrowser:
             self.context.add_init_script(extra_init)
         self.page = self.context.new_page()
         self.page.route("**/*", self._handle)
+        if install_clock:
+            self.page.clock.install()
         self.page.goto(FIXTURE_ORIGIN + path, wait_until="domcontentloaded", timeout=25000)
         if ready == "header":
             self.page.wait_for_function(
@@ -290,8 +293,64 @@ class StatusBrowser:
             return
         record["outcome"] = "fulfill"
         self.traffic.append(record)
-        content_type, body = payload
-        route.fulfill(status=200, content_type=content_type, body=body)
+        content_type, body, status = (*payload, 200)[:3]
+        route.fulfill(status=int(status), content_type=content_type, body=body)
+
+    def _special_routes(self):
+        """Synthetic report shapes for first-use recovery. None keeps the normal report."""
+        mode = self.routes_mode
+        stamp = self.fixture["generatedAt"]
+        quiet = {"nginxConflicts": {"totalConflicts": 0}, "nginxWarnings": []}
+        if mode == "http-503":
+            return "application/json", b'{"ok":false}', 503
+        if mode == "http-403":
+            return "application/json", b'{"ok":false}', 403
+        if mode == "schema-array":
+            return "application/json", b"[]"
+        if mode == "schema-summary":
+            return "application/json", b'{"summary":[]}'
+        if mode == "schema-ack":
+            return "application/json", b'{"ok":true}'
+        if mode == "empty":
+            return "application/json", _json({"generatedAt": stamp, "summary": {}, "metadata": {}, **quiet})
+        if mode == "unmatched":
+            return "application/json", _json({
+                "generatedAt": stamp,
+                "summary": {
+                    "local-proxy": {
+                        "/sample/": {"status": 200},
+                        "not-a-route": {"status": 200},
+                        "/broken/": {"status": "200"},
+                    },
+                    "ngrok": {"/sample/": {"error": "synthetic-transport-failure"}},
+                },
+                "metadata": {},
+                **quiet,
+            })
+        if mode == "infra-only":
+            return "application/json", _json({
+                "generatedAt": stamp,
+                "summary": {"local-proxy": {"/favicon.ico": {"status": 204}}},
+                "metadata": {"/favicon.ico": {"sourceFile": "infra.conf", "upstream": "http://sample.invalid:9"}},
+                **quiet,
+            })
+        if mode == "partial":
+            metadata = {}
+            summary = {}
+            for index in range(513):
+                route = f"/bulk-app-{index}/"
+                metadata[route] = {
+                    "sourceFile": f"apps/bulk-app-{index}.conf",
+                    "upstream": f"http://bulk-app-{index}.invalid:9",
+                }
+                summary[route] = {"status": 200}
+            return "application/json", _json({
+                "generatedAt": stamp,
+                "summary": {"local-proxy": summary},
+                "metadata": metadata,
+                **quiet,
+            })
+        return None
 
     def _response(self, path: str, query: str = "") -> tuple[str, bytes] | None:
         # Serve the exact production login policy alias; never simulate an authenticated session.
@@ -311,6 +370,9 @@ class StatusBrowser:
                 return None
             if self.routes_mode == "invalid":
                 return "application/json", b"{"
+            special = self._special_routes()
+            if special is not None:
+                return special
             document = routes_document(self.fixture, self.conflict_key)
             if self.routes_mode == "zero":
                 document["nginxConflicts"] = {"totalConflicts": 0}

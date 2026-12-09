@@ -641,6 +641,8 @@
         body[data-page="status"] #workspaceMeta{display:block}
         body[data-page="status"] #workspaceScanMeta .chip{max-width:100%;overflow-wrap:anywhere;flex-wrap:wrap}
         body[data-page="status"] #applicationEvidence{margin:6px 0}
+        body[data-page="status"] #applicationRecovery{margin:8px 0 12px}
+        body[data-page="status"] #applicationRecovery :is(button,a.btn){min-height:44px;margin:0 8px 8px 0}
       }
       body[data-page="status"] .app-secondary-controls{margin:0}
       body[data-page="status"] .app-secondary-controls>summary{min-height:44px;display:flex;align-items:center;gap:8px;cursor:pointer}
@@ -838,6 +840,7 @@
               <i data-lucide="plus-circle" stroke-width="2.5" style="width:20px;height:20px;" aria-hidden="true"></i><span>New route</span>
             </a>
           </div>
+          <div id="applicationRecovery" hidden></div>
 
           <div class="card hidden" id="conflictCard" data-dismissible="true">
             <div class="card-header-row">
@@ -2817,7 +2820,7 @@
         if (infraHits.length) {
           const infra = document.createElement('details');
           infra.className = 'app-infrastructure';
-          if (filterParts.length && infraHits.length) infra.open = true;
+          if ((filterParts.length || !shown) && infraHits.length) infra.open = true;
           const summary = document.createElement('summary');
           summary.textContent = 'Infrastructure (' + projected.infrastructure.length + ' routes, ownership unknown)';
           infra.appendChild(summary);
@@ -3264,9 +3267,203 @@
         }
       })();
 
+      let routeReportGeneration = 0;
+      let routeReportFlight = null;
+      let appliedRouteReport = null;
+      const ROUTE_REPORT_BOUND_MS = 8000;
+
+      function plainReportObject(value) {
+        return value !== null && typeof value === 'object' && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype;
+      }
+      function routeReportLead(reason) {
+        return {
+          transport: 'The last scan report could not be reached.',
+          denied: 'The last scan report was not authorized.',
+          unavailable: 'The last scan report is unavailable.',
+          'invalid-json': 'The last scan report was not valid JSON.',
+          'invalid-schema': 'The last scan report did not match the expected report.'
+        }[reason] || 'The last scan report could not be read.';
+      }
+      function classifyRouteReport(status, text) {
+        if (status === 401 || status === 403) return { ok: false, reason: 'denied' };
+        if (!(status >= 200 && status < 300)) return { ok: false, reason: 'unavailable' };
+        let data;
+        try { data = JSON.parse(text); }
+        catch (error) { return { ok: false, reason: 'invalid-json' }; }
+        if (!plainReportObject(data) || !plainReportObject(data.metadata) || !plainReportObject(data.summary)) {
+          return { ok: false, reason: 'invalid-schema' };
+        }
+        if (Object.prototype.hasOwnProperty.call(data, 'generatedAt') && typeof data.generatedAt !== 'string') {
+          return { ok: false, reason: 'invalid-schema' };
+        }
+        return { ok: true, report: data };
+      }
+      function scanTimeLabel(report) {
+        const reportTime = typeof report.generatedAt === 'string' ? Date.parse(report.generatedAt) : NaN;
+        if (!Number.isFinite(reportTime) || reportTime > Date.now()) return 'Unknown';
+        return formatExplicitUtc(new Date(reportTime));
+      }
+      function unmatchedObservations(report) {
+        const found = [];
+        const meta = report.metadata;
+        Object.keys(report.summary).forEach(target => {
+          const table = report.summary[target];
+          if (!plainReportObject(table)) return;
+          Object.keys(table).forEach(route => {
+            if (Object.prototype.hasOwnProperty.call(meta, route)) return;
+            if (typeof route !== 'string' || route[0] !== '/' || route.length > 512) return;
+            const row = table[route];
+            if (!plainReportObject(row)) return;
+            const http = Number.isSafeInteger(row.status) && row.status >= 100 && row.status <= 599;
+            const transport = typeof row.error === 'string' && row.error.length > 0;
+            if (!http && !transport) return;
+            found.push({ target, route, status: http ? row.status : null, transport: !http });
+          });
+        });
+        return found;
+      }
+      function reviewConnectionLink() {
+        const link = document.createElement('a');
+        link.className = 'btn';
+        link.href = '/dashboard/#create-route';
+        link.textContent = 'Review a connection';
+        return link;
+      }
+      function showPendingReport() {
+        const apps = document.getElementById('apps');
+        if (apps) apps.textContent = 'Reading the last scan report. This does not start a new scan.';
+        const evidence = document.getElementById('applicationEvidence');
+        if (evidence) evidence.textContent = 'Reading the last scan report. Count and time are not known yet. Not live health.';
+        const slot = document.getElementById('applicationRecovery');
+        if (!slot) return;
+        slot.hidden = false;
+        slot.textContent = '';
+        const note = document.createElement('p');
+        note.textContent = 'Reading the last scan report. This does not start a new scan.';
+        const retry = document.createElement('button');
+        retry.type = 'button';
+        retry.className = 'btn';
+        retry.id = 'retryRouteReport';
+        retry.textContent = 'Retry reading the last scan report';
+        slot.append(note, retry);
+      }
+      function renderRouteReportFailure(reason) {
+        const status = document.getElementById('headerRefreshStatus');
+        if (status) {
+          status.textContent = 'Could not re-read. Nothing was changed.';
+          status.classList.add('is-error');
+        }
+        if (appliedRouteReport) {
+          const evidence = document.getElementById('applicationEvidence');
+          if (evidence) {
+            evidence.dataset.reportState = 'prior';
+            evidence.textContent = 'Prior last scan report · ' + appliedRouteReport.label + '. ' + routeReportLead(reason) + ' The newer read did not replace it.';
+          }
+          return;
+        }
+        const restore = document.activeElement && document.activeElement.id === 'retryRouteReport';
+        const apps = document.getElementById('apps');
+        if (apps) apps.textContent = '';
+        const evidence = document.getElementById('applicationEvidence');
+        if (evidence) {
+          evidence.dataset.reportState = 'cold';
+          evidence.textContent = routeReportLead(reason) + ' Count and time are unknown. Not live health.';
+        }
+        const slot = document.getElementById('applicationRecovery');
+        if (!slot) return;
+        slot.hidden = false;
+        slot.textContent = '';
+        const note = document.createElement('p');
+        note.textContent = routeReportLead(reason) + ' Count and time are unknown.';
+        const retry = document.createElement('button');
+        retry.type = 'button';
+        retry.className = 'btn';
+        retry.id = 'retryRouteReport';
+        retry.textContent = 'Retry reading the last scan report';
+        const secondary = document.createElement('p');
+        secondary.textContent = 'Connection review does not repair this report.';
+        slot.append(note, retry, secondary, reviewConnectionLink());
+        if (restore) retry.focus();
+      }
+      function appendUnmatchedObservations(observations) {
+        if (!observations.length) return;
+        const apps = document.getElementById('apps');
+        if (!apps) return;
+        const box = document.createElement('details');
+        box.className = 'app-unmatched';
+        box.open = true;
+        const summary = document.createElement('summary');
+        summary.textContent = 'Unmatched observations (' + observations.length + ')';
+        const note = document.createElement('p');
+        note.textContent = 'These observations have no recorded application. They are not owned routes and have no Open or Diagnose action.';
+        box.append(summary, note);
+        observations.forEach(item => {
+          const row = document.createElement('p');
+          const target = item.target === 'local-proxy' ? 'local' : item.target;
+          row.textContent = item.route + ' · ' + target + ' ' + (item.transport ? 'transport problem' : String(item.status));
+          box.appendChild(row);
+        });
+        apps.appendChild(box);
+      }
+      function presentRecordedInventory(report) {
+        const observations = unmatchedObservations(report);
+        const owned = Object.keys(report.metadata).length;
+        const slot = document.getElementById('applicationRecovery');
+        if (owned === 0) {
+          document.querySelectorAll('#summaryChips [data-app-metric]').forEach(node => node.remove());
+          const apps = document.getElementById('apps');
+          if (apps) apps.textContent = '';
+          const evidence = document.getElementById('applicationEvidence');
+          if (observations.length) {
+            appendUnmatchedObservations(observations);
+            if (evidence) evidence.textContent = 'No owned applications were recorded in the last scan report. Unmatched observations are not applications. Last scan only; not live health.';
+            if (slot) {
+              slot.hidden = false;
+              slot.textContent = '';
+              const note = document.createElement('p');
+              note.textContent = 'Unmatched observations are not a recorded inventory.';
+              const secondary = document.createElement('p');
+              secondary.textContent = 'Connection review does not repair this report.';
+              slot.append(note, secondary, reviewConnectionLink());
+            }
+            return;
+          }
+          if (evidence) evidence.textContent = 'No recorded inventory in the last scan report. This does not mean no applications are configured. Last scan only; not live health.';
+          if (slot) {
+            slot.hidden = false;
+            slot.textContent = '';
+            const note = document.createElement('p');
+            note.textContent = 'No recorded inventory in the last scan report. This does not mean no applications are configured.';
+            slot.append(note, reviewConnectionLink());
+          }
+          return;
+        }
+        if (slot) {
+          slot.hidden = true;
+          slot.textContent = '';
+        }
+        appendUnmatchedObservations(observations);
+      }
+
       (async function init(){
         preferences = loadPrefs();
-        const routes = await loadJSON('/routes.json');
+        try {
+          if (!window.runCalliopeHealth) {
+            window.runCalliopeHealth = function(route){
+              try{ const d = document.getElementById('aiDrawer'); if (d){ d.classList.remove('collapsed'); document.body.classList.add('ai-open'); } }catch{}
+              window.__pendingDiagnoseRoute = route || null;
+            };
+          }
+        } catch (error) {}
+        // Calliope and the report read are independent. A failed report must not
+        // block the assistant or the page controls.
+        const calliopeReady = initAiAssistant();
+        const reading = readRouteReport({ stamped: false });
+        try { await calliopeReady; } catch (error) { /* non-fatal */ }
+        await reading;
+      })().catch(() => { renderRouteReportFailure('transport'); });
+
+      async function applyRouteReport(routes, generation){
         routesData = routes;
         
         // Load ngrok URL with multiple fallback strategies
@@ -3408,19 +3605,12 @@
         // Add global conflict status indicator
         updateGlobalConflictIndicator(routes);
 
-          // Start one Calliope instance without waiting for the route grid.
-          // It binds chat handlers synchronously before its first await.
-          const calliopeReady = initAiAssistant();
-          rebuildApps();
-          
-          // Apply masonry layout after grid is built
+          await rebuildApps();
+          if (generation !== routeReportGeneration || routesData !== routes) return;
+          presentRecordedInventory(routes);
+          appliedRouteReport = { report: routes, label: scanTimeLabel(routes) };
           setTimeout(() => applyMasonryLayout(), 100);
-
-          // No manual ordering; default sort is by status
-          try { await calliopeReady; } catch (e) { /* non-fatal */ }
-      })().catch(err => {
-        document.getElementById('apps').textContent = 'Error: '+err.message;
-      });
+      }
 
       // Status owns its existing drawer and keeps every programmatic open in sync.
       // No model invocation or consent change is part of opening the drawer.
@@ -3544,48 +3734,74 @@
         }
       })();
 
-      // Re-read the last scan report. This does not start a scan.
-      async function reloadConfigs() {
-        const status = document.getElementById('headerRefreshStatus');
-        try {
-          let reportRead = false;
-          const timestamp = Date.now();
-          const freshRoutes = await fetch(`/routes.json?_t=${timestamp}`, {
-            headers: { 'ngrok-skip-browser-warning': 'true' },
-            cache: 'no-store'
-          });
-          if (freshRoutes.ok) {
-            reportRead = true;
-            logInfo('Last scan report re-read');
-          }
-          
-          if (reportRead) {
-            if (status) status.textContent = 'Report re-read';
-            setTimeout(() => {
-              location.reload();
-            }, 1000);
-            return { hold: true };
-          }
-          throw new Error('Unable to re-read the last scan report');
-        } catch (error) {
-          console.error('Config reload failed:', error);
-          if (status) {
-            status.textContent = 'Could not re-read. Nothing was changed.';
-            status.classList.add('is-error');
-          }
-          const instructions = 'The last scan report could not be re-read. This button does not start a new scan or change configuration.';
-          setTimeout(async () => {
-            const confirmed = await window.DTP.showDialog({
-              type: 'confirm',
-              title: 'Report unavailable',
-              message: `${instructions}\n\nWould you like to refresh the page anyway to show the report already loaded?`
-            });
-            if (confirmed) {
-              location.reload();
+      // One deliberate read is shared by the header re-read and Retry. A later
+      // response from an older read cannot replace a newer result, and the
+      // bounded wait does not abort the request.
+      function readRouteReport(options) {
+        if (routeReportFlight) return routeReportFlight;
+        const generation = ++routeReportGeneration;
+        const stamped = !!(options && options.stamped);
+        const run = (async () => {
+          if (!appliedRouteReport && !document.getElementById('retryRouteReport')) showPendingReport();
+          else if (stamped) {
+            const pendingStatus = document.getElementById('headerRefreshStatus');
+            if (pendingStatus) {
+              pendingStatus.classList.remove('is-error');
+              pendingStatus.textContent = 'Reading the last scan report. This does not start a new scan.';
             }
-          }, 1500);
-        }
+          }
+          let outcome;
+          try {
+            const pending = fetch(stamped ? ('/routes.json?_t=' + Date.now()) : '/routes.json', {
+              cache: 'no-store',
+              headers: { 'ngrok-skip-browser-warning': 'true' }
+            });
+            const bound = new Promise(resolve => { setTimeout(() => resolve({ timeout: true }), ROUTE_REPORT_BOUND_MS); });
+            const winner = await Promise.race([
+              pending.then(response => ({ response }), () => ({ error: true })),
+              bound
+            ]);
+            if (!winner || winner.timeout || winner.error) outcome = { ok: false, reason: 'transport' };
+            else outcome = classifyRouteReport(winner.response.status, await winner.response.text());
+          } catch (error) {
+            outcome = { ok: false, reason: 'transport' };
+          }
+          if (generation !== routeReportGeneration) return outcome;
+          if (!outcome.ok) {
+            renderRouteReportFailure(outcome.reason);
+            return outcome;
+          }
+          try {
+            await applyRouteReport(outcome.report, generation);
+          } catch (error) {
+            if (generation === routeReportGeneration) renderRouteReportFailure('unavailable');
+            return { ok: false, reason: 'unavailable' };
+          }
+          if (generation !== routeReportGeneration) return outcome;
+          const status = document.getElementById('headerRefreshStatus');
+          if (stamped && status) {
+            status.classList.remove('is-error');
+            status.textContent = 'Last scan report interpreted. This did not start a new scan.';
+          }
+          return outcome;
+        })();
+        let flight;
+        flight = run.finally(() => { if (routeReportFlight === flight) routeReportFlight = null; });
+        routeReportFlight = flight;
+        return flight;
       }
+
+      // Re-read the last scan report in place. This does not start a new scan,
+      // and an HTTP response is not a successful interpretation by itself.
+      async function reloadConfigs() {
+        // This does not start a new scan. A response is interpreted before it can count.
+        return readRouteReport({ stamped: true });
+      }
+      document.addEventListener('click', event => {
+        const button = event.target && event.target.closest && event.target.closest('#retryRouteReport');
+        if (!button) return;
+        readRouteReport({ stamped: true });
+      });
 
       window.DTP.registerHeaderRefresh({
         label: 'Re-read the last scan report',

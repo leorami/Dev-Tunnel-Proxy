@@ -61,11 +61,14 @@ test('reachable diagnose modal does not place report-controlled values into HTML
   assert.match(fn,/textContent/);
 });
 test('report re-read does not claim a new scan or name the legacy scanner',()=>{
-  const fn=region('async function reloadConfigs()','function viewSourceJson');
-  assert.doesNotMatch(fn,/scanApps|Reloaded!|smart-build\.sh/);
+  const fn=region('function readRouteReport','async function reloadConfigs');
+  assert.doesNotMatch(fn,/scanApps|Reloaded!|smart-build\.sh|location\.reload|Report re-read/);
   assert.match(fn,/cache:\s*['"]no-store['"]/);
-  assert.match(fn,/Report re-read/);
   assert.match(fn,/does not start a new scan/);
+  assert.match(fn,/Last scan report interpreted/);
+  const reload=region('async function reloadConfigs()','function viewSourceJson');
+  assert.doesNotMatch(reload,/location\.reload|Report re-read|scanApps/);
+  assert.match(reload,/does not start a new scan/);
   const button=html.slice(html.indexOf('id="reloadConfigs"'), html.indexOf('id="reloadConfigs"')+240);
   assert.doesNotMatch(button,/rescan/);
   assert.match(button,/last scan report/i);

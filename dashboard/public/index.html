@@ -717,7 +717,10 @@
     <div class="container">
       <div class="tools-grid">
         <!-- Route Creator (launch modal) -->
-        <div class="tool-card" id="create-route">
+        <!-- #create-route is a logical deep link only. An element with that id
+             is targeted by the browser's fragment focus after this dialog opens
+             and clears the keyboard focus the dialog just set. -->
+        <div class="tool-card" id="create-route-card">
           <div class="card-main">
             <div>
               <h2 style="margin:0 0 6px 0">Create Route</h2>
