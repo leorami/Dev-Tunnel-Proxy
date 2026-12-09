@@ -26,28 +26,51 @@ function ensureDir(p) {
   try { fs.mkdirSync(p, { recursive: true }); } catch (_) {}
 }
 
+function isRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    && Object.getPrototypeOf(value) === Object.prototype;
+}
+
+function validStore(value) {
+  if (!isRecord(value) || !isRecord(value.routes)) return false;
+  return Object.values(value.routes).every(bucket => isRecord(bucket) &&
+    (!Object.prototype.hasOwnProperty.call(bucket, 'notifications') ||
+      (Array.isArray(bucket.notifications) && bucket.notifications.every(isRecord))));
+}
+
 function readStore() {
+  let raw;
   try {
-    const txt = fs.readFileSync(STORE_PATH, 'utf8');
-    const json = JSON.parse(txt);
-    if (json && typeof json === 'object') return json;
-  } catch (_) {}
-  return { routes: {} };
+    raw = fs.readFileSync(STORE_PATH, 'utf8');
+  } catch (error) {
+    if (error.code === 'ENOENT') return {state:'absent', store:{routes:{}}};
+    throw new Error('Notification store unavailable');
+  }
+  try {
+    const store = JSON.parse(raw);
+    if (!validStore(store)) throw new Error('Invalid store');
+    return {state:'present', store};
+  } catch {
+    throw new Error('Notification store unavailable');
+  }
 }
 
 function writeStore(obj) {
+  if (!validStore(obj)) throw Object.assign(new Error('Invalid notification store'), {status:400});
+  // A corrupt or inaccessible prior store is not an empty baseline.
+  // This is a read-before-write guard, not a revision-bound CAS.
+  readStore();
   ensureDir(path.dirname(STORE_PATH));
-  const safe = (obj && typeof obj === 'object') ? obj : { routes: {} };
-  if (!safe.routes || typeof safe.routes !== 'object') safe.routes = {};
-  fs.writeFileSync(STORE_PATH, JSON.stringify(safe, null, 2) + '\n', 'utf8');
-  return safe;
+  fs.writeFileSync(STORE_PATH, JSON.stringify(obj, null, 2) + '\n', 'utf8');
+  return obj;
 }
 
-function sendJson(res, status, obj) {
+function sendJson(res, status, obj, evidence = {}) {
   const body = JSON.stringify(obj ?? null);
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
+    ...evidence,
   });
   res.end(body);
 }
@@ -73,7 +96,8 @@ const server = http.createServer(async (req, res) => {
 
     if (url.pathname === '/devproxy/api/notifications') {
       if (req.method === 'GET') {
-        return sendJson(res, 200, readStore());
+        const observed = readStore();
+        return sendJson(res, 200, observed.store, {'X-Pierloom-Store-State': observed.state});
       }
 
       if (req.method === 'POST') {
@@ -96,7 +120,8 @@ const server = http.createServer(async (req, res) => {
 
     return sendJson(res, 404, { error: 'Not found' });
   } catch (err) {
-    return sendJson(res, 500, { error: String(err?.message || err) });
+    if (err?.status === 400) return sendJson(res, 400, { error: 'Invalid notification store' });
+    return sendJson(res, 500, { error: 'Notification store unavailable' });
   }
 });
 

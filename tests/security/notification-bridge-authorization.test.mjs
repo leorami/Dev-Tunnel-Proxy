@@ -252,3 +252,69 @@ test('definition evidence: loaded but stopped orphan is not known absent', () =>
     {join:(...parts)=>parts.join('/')},{homedir:()=>'/synthetic'},engineLabel,'/synthetic/engine.plist','/synthetic'),
     /LaunchAgent status unavailable/);
 });
+
+/* Store contract: actual API helpers only, no listener or host files. */
+for (const [name, raw, expected] of [
+  ['missing definition', 'ENOENT', 'absent'],
+  ['valid empty', '{"routes":{}}', 'present'],
+  ['denied read', 'EACCES', 'throws'],
+  ['broken JSON', '{broken', 'throws'],
+  ['array root', '[]', 'throws'],
+  ['missing routes', '{}', 'throws'],
+  ['array routes', '{"routes":[]}', 'throws'],
+  ['null bucket', '{"routes":{"x":null}}', 'throws'],
+  ['invalid rule collection', '{"routes":{"x":{"notifications":{}}}}', 'throws'],
+  ['valid existing fields', '{"routes":{"x":{"route":"/x","source":"fixture","notifications":[{"id":"n1","enabled":false,"futureField":1}]}},"futureField":true}', 'present'],
+]) {
+  test('notification store read evidence: '+name, () => {
+    const src=readFileSync(new URL('../../utils/notificationsAPI.js',import.meta.url),'utf8');
+    const start=src.indexOf('function ensureDir(');
+    const end=src.indexOf('function writeStore(',start);
+    assert.ok(start>=0&&end>start);
+    const read= new Function('fs','STORE_PATH',src.slice(start,end)+'\nreturn readStore();');
+    const fs={readFileSync:()=>{
+      if(raw==='ENOENT'||raw==='EACCES')throw Object.assign(Error('private path'),{code:raw});
+      return raw;
+    }};
+    if(expected==='throws')assert.throws(()=>read(fs,'/synthetic/store'),/Notification store unavailable/);
+    else {
+      const result=read(fs,'/synthetic/store');
+      assert.equal(result.state,expected);
+      assert.deepEqual(result.store,expected==='absent'?{routes:{}}:JSON.parse(raw));
+    }
+  });
+}
+
+for (const [name, prior, candidate, expected] of [
+  ['invalid root rejected', '{"routes":{}}', [], false],
+  ['missing routes rejected', '{"routes":{}}', {}, false],
+  ['invalid route bucket rejected', '{"routes":{}}', {routes:{x:null}}, false],
+  ['corrupt prior retained', '{broken', {routes:{}}, false],
+  ['denied prior retained', 'EACCES', {routes:{}}, false],
+  ['valid existing store replacement', '{"routes":{}}', {routes:{x:{notifications:[{id:'n1',futureField:1}]}},futureField:true}, true],
+  ['missing prior may be initialized', 'ENOENT', {routes:{}}, true],
+]) {
+  test('notification store write evidence: '+name, () => {
+    const src=readFileSync(new URL('../../utils/notificationsAPI.js',import.meta.url),'utf8');
+    const start=src.indexOf('function ensureDir('), end=src.indexOf('function sendJson(',start);
+    assert.ok(start>=0&&end>start);
+    const evaluate=new Function('fs','STORE_PATH','path',src.slice(start,end)+'\nreturn writeStore;');
+    let writes=0, directories=0, reads=0, stored=null;
+    const fs={
+      readFileSync:()=>{reads++;if(prior==='ENOENT'||prior==='EACCES')throw Object.assign(Error('private path'),{code:prior});return prior;},
+      mkdirSync:()=>{directories++;},
+      writeFileSync:(_p,raw)=>{writes++;stored=JSON.parse(raw);}
+    };
+    const write=evaluate(fs,'/synthetic/store',{dirname:()=>'/synthetic'});
+    if(expected){
+      assert.deepEqual(write(candidate),candidate);
+      assert.deepEqual(stored,candidate);
+      assert.equal(writes,1);
+      assert.equal(reads,1);
+    }else{
+      assert.throws(()=>write(candidate),/Invalid notification store|Notification store unavailable/);
+      assert.equal(writes,0);
+      assert.equal(directories,0);
+    }
+  });
+}
