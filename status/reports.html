@@ -122,14 +122,15 @@
         if (!data || data.ok !== true || !Array.isArray(data.items) || !data.pagination) return { kind: 'malformed' };
         const total = data.pagination.total;
         if (!safeTotal(total) || data.items.length > total || data.items.length > itemsPerPage) return { kind: 'malformed' };
-        if (!data.items.every((item) => item && typeof item === 'object' && !Array.isArray(item))) return { kind: 'malformed' };
+        if (!data.items.every((item) => item && typeof item === 'object' && !Array.isArray(item) && typeof item.name === 'string' && item.name.length > 0)) return { kind: 'malformed' };
+        if (new Set(data.items.map(item => item.name)).size !== data.items.length) return { kind: 'malformed' };
         if (!Number.isSafeInteger(page) || page < 1) return { kind: 'malformed' };
         const start = (page - 1) * itemsPerPage;
         if (page > 1 && start >= total) return { kind: 'out-of-range', total: total };
         if (start + data.items.length > total) return { kind: 'malformed' };
-        if (total === 0 && page === 1 && data.items.length === 0) return { kind: 'empty', total: total };
-        if (data.items.length === 0) return { kind: 'malformed' };
         if (data.incomplete === true) return { kind: 'partial', total: total, items: data.items };
+        if (total === 0 && page === 1 && data.items.length === 0) return { kind: 'empty', total: total };
+        if (data.items.length !== Math.min(itemsPerPage, total - start)) return { kind: 'malformed' };
         return { kind: 'populated', total: total, items: data.items };
       }
 
@@ -154,6 +155,7 @@
         const tbody = document.getElementById('rows');
         tbody.textContent = '';
         setCatalog(kind);
+        document.querySelector('[data-report-note]').textContent = '';
         const tr = document.createElement('tr');
         const td = document.createElement('td');
         td.colSpan = 4;
@@ -280,6 +282,20 @@
         text.textContent = lines.join('\n');
       }
 
+      function readableReportName(name){
+        return typeof name === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,180}$/.test(name) &&
+          !['health-latest.json','health-latest.md','scan-apps-latest.json'].includes(name);
+      }
+
+      function validReadReceipt(name, data){
+        if (!readableReportName(name) || !data || data.ok !== true || data.name !== name ||
+            data.kind !== kindOf(name) || typeof data.text !== 'string' || data.truncated !== false) return false;
+        const ms = data.fileModifiedMs ?? data.mtimeMs;
+        return typeof ms === 'number' && Number.isFinite(ms) && ms >= 0 &&
+          Number.isFinite(new Date(ms).getTime()) &&
+          (data.fileModifiedMs == null || data.mtimeMs == null || data.fileModifiedMs === data.mtimeMs);
+      }
+
       async function refreshSelection(){
         const epoch = ++selectedEpoch;
         const panel = document.getElementById('reportSelected');
@@ -293,13 +309,20 @@
           paintComparison(null);
           return;
         }
+        const names = selectedNames.slice();
+        panel.setAttribute('data-report-selected', names[names.length - 1]);
+        inspection.textContent = 'Reading ' + names[names.length - 1] + '…';
+        pre.textContent = '';
+        pre.hidden = true;
+        paintComparison({available:false, reason:'Reading selected saved reports. Comparison pending.'});
         const reads = [];
-        for (const name of selectedNames) {
+        for (const name of names) {
           try {
+            if (!readableReportName(name)) { reads.push({name,error:'report_name_rejected'}); continue; }
             const data = await api(`${window.DTP.config.apiPath('reports/read')}?name=${encodeURIComponent(name)}`);
             if (epoch !== selectedEpoch) return;
-            if (!data || data.ok !== true) {
-              reads.push({ name, error: (data && data.error) || 'report_unreadable' });
+            if (!validReadReceipt(name, data)) {
+              reads.push({ name, error: 'report_unreadable' });
             } else {
               reads.push(data);
             }
@@ -336,6 +359,7 @@
       }
 
       function toggleSelected(name){
+        if (!readableReportName(name)) return;
         if (selectedNames.includes(name)) selectedNames = selectedNames.filter((item) => item !== name);
         else selectedNames = selectedNames.concat(name).slice(-2);
         document.querySelectorAll('[data-report-name]').forEach((button) => {
@@ -377,6 +401,7 @@
           const total = state.total;
           tbody.textContent = '';
           setCatalog(state.kind);
+          document.querySelector('[data-report-note]').textContent = '';
           if (state.kind === 'partial') {
             document.querySelector('[data-report-note]').textContent = 'Partial catalog. Some report names could not be read. Nothing was invented for them.';
           }
@@ -392,7 +417,13 @@
             button.setAttribute('aria-pressed', selectedNames.includes(name) ? 'true' : 'false');
             button.textContent = nameTd.textContent;
             nameTd.replaceChildren(button);
-            button.addEventListener('click', () => toggleSelected(name));
+            if (readableReportName(name)) {
+              button.addEventListener('click', () => toggleSelected(name));
+            } else {
+              button.disabled = true;
+              button.textContent += ' (metadata only)';
+              button.removeAttribute('aria-pressed');
+            }
             nameTd.appendChild(button);
             const kindTd = document.createElement('td');
             kindTd.textContent = kindOf(name);
@@ -413,8 +444,10 @@
             tbody.appendChild(row);
           });
           const start = (page - 1) * itemsPerPage + 1;
-          const end = Math.min(page * itemsPerPage, total);
-          document.getElementById('pagination-info').textContent = `Showing ${start}-${end} of ${total} reports`;
+          const end = start + items.length - 1;
+          document.getElementById('pagination-info').textContent = state.kind === 'partial'
+            ? `${items.length} returned ${items.length === 1 ? 'entry' : 'entries'} on this page · ${total} reported total`
+            : `Showing ${start}-${end} of ${total} reports`;
           const totalPages = Math.ceil(total / itemsPerPage) || 0;
           const controls = document.getElementById('pagination-controls');
           controls.textContent = '';
