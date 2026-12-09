@@ -298,14 +298,19 @@ for (const [name, prior, candidate, expected] of [
     const src=readFileSync(new URL('../../utils/notificationsAPI.js',import.meta.url),'utf8');
     const start=src.indexOf('function ensureDir('), end=src.indexOf('function sendJson(',start);
     assert.ok(start>=0&&end>start);
-    const evaluate=new Function('fs','STORE_PATH','path',src.slice(start,end)+'\nreturn writeStore;');
+    const evaluate=new Function('fs','STORE_PATH','path','crypto',src.slice(start,end)+'\nreturn writeStore;');
     let writes=0, directories=0, reads=0, stored=null;
+    const stat={isFile:()=>true,mode:0o100600,uid:501,gid:20};
     const fs={
       readFileSync:()=>{reads++;if(prior==='ENOENT'||prior==='EACCES')throw Object.assign(Error('private path'),{code:prior});return prior;},
-      mkdirSync:()=>{directories++;},
-      writeFileSync:(_p,raw)=>{writes++;stored=JSON.parse(raw);}
+      lstatSync:()=>{if(prior==='ENOENT')throw Object.assign(Error('missing'),{code:'ENOENT'});return stat;},
+      fstatSync:()=>stat,mkdirSync:()=>{directories++;},
+      openSync:()=>7, fchmodSync:()=>{}, fchownSync:()=>{},
+      writeFileSync:(_p,raw)=>{writes++;stored=JSON.parse(raw);},
+      fsyncSync:()=>{},closeSync:()=>{},renameSync:()=>{},unlinkSync:()=>{}
     };
-    const write=evaluate(fs,'/synthetic/store',{dirname:()=>'/synthetic'});
+    const write=evaluate(fs,'/synthetic/store',{dirname:()=>'/synthetic',join:(...p)=>p.join('/'),basename:()=> 'store'},
+      {randomBytes:()=>({toString:()=> 'synthetic_nonce'})});
     if(expected){
       assert.deepEqual(write(candidate),candidate);
       assert.deepEqual(stored,candidate);
