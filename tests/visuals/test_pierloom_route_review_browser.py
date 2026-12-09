@@ -216,23 +216,22 @@ class RouteReviewBrowser(unittest.TestCase):
 
     def test_dialog_keyboard_and_compact_viewport(self):
         self.session = StatusBrowser(ROOT, self.browser)
-        # Hold the parser-discovered images so the load event, and Chromium's
-        # fragment-focus step, cannot run until after the dialog has focused.
+        # Hold the header image so the load event cannot run until the dialog
+        # has focused. Chromium does not request the SVG favicon before this.
         page = self.session.open(
             "/dashboard/#create-route", 320, 640, "dark", ready="dashboard",
-            hold_once=("/status/assets/favicon.svg", "/status/assets/logo.svg"),
+            hold_once=("/status/assets/logo.svg",),
         )
         dialog = page.get_by_role("dialog", name="Connect an application")
         dialog.wait_for(timeout=8000)
         self.assertEqual(page.evaluate("document.readyState"), "interactive")
         self.assertEqual(page.evaluate("document.activeElement.id"), "routeName")
-        for name in ("favicon.svg", "logo.svg"):
-            released = self.session.release_held(
-                f"/status/assets/{name}",
-                body=(ROOT / "status" / "assets" / name).read_bytes(),
-                content_type="image/svg+xml",
-            )
-            self.assertEqual(released, 1, name)
+        released = self.session.release_held(
+            "/status/assets/logo.svg",
+            body=(ROOT / "status" / "assets" / "logo.svg").read_bytes(),
+            content_type="image/svg+xml",
+        )
+        self.assertEqual(released, 1)
         page.wait_for_function("() => document.readyState === 'complete'", timeout=8000)
         page.wait_for_function(
             "() => performance.getEntriesByType('resource').some(entry => entry.name.endsWith('/routes.json'))",
