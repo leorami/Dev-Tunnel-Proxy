@@ -602,6 +602,64 @@
       .info-box strong {
         color: var(--lnk);
       }
+
+      /* Proposed scoped design correction for #372. No JS or authorization change. */
+      #routeModal .modal {
+        --muted: #a8bad5;
+        --route-control-border: #7d94b9;
+        --route-focus: #8cbbff;
+        background: var(--panel);
+      }
+      :root[data-theme="light"] #routeModal .modal {
+        --muted: #465875;
+        --route-control-border: #4c6283;
+        --route-focus: #2458b5;
+      }
+      #routeModal .input-group label.checkbox-row {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        color: var(--text);
+        font-size: 14px;
+        font-weight: 400;
+        text-transform: none;
+        letter-spacing: normal;
+        min-height: 32px;
+        overflow-wrap: anywhere;
+      }
+      #routeModal .checkbox-row input[type="checkbox"] {
+        flex: 0 0 auto;
+        width: 18px;
+        height: 18px;
+        margin-top: 2px;
+      }
+      #routeModal .checkbox-row:has(#routeInstall) {
+        border: 1px solid var(--route-control-border);
+        padding: 10px;
+        border-radius: 8px;
+        min-height: 44px;
+        font-weight: 600;
+      }
+      #routeModal input[type="text"], #routeModal select {
+        border-color: var(--route-control-border);
+        min-width: 0;
+      }
+      #routeModal :is(button, a, input, select, summary, [tabindex="-1"]):focus-visible {
+        outline: 2px solid var(--route-focus);
+        outline-offset: 2px;
+      }
+      #routeModal button.primary {
+        background: #2459c3;
+      }
+      #routeModal button.primary:hover:not(:disabled) {
+        background: #194aa8;
+      }
+      @media (forced-colors: active) {
+        #routeModal .modal { background: Canvas; }
+        #routeModal .checkbox-row:has(#routeInstall),
+        #routeModal input[type="text"], #routeModal select { border-color: ButtonText; }
+        #routeModal :is(button, a, input, select, summary, [tabindex="-1"]):focus-visible { outline-color: Highlight; }
+      }
     </style>
     <script>
       // Inline config and theme management

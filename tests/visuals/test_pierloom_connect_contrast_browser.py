@@ -403,7 +403,9 @@ class ConnectContrastBrowser(unittest.TestCase):
         self.require_button(failures, f"{label} hovered review", page, page.locator("#btnPreviewRoute"))
         page.locator("#routeName").focus()
         self.require_control(failures, f"{label} focus routeName", page, page.locator("#routeName"))
-        page.locator("#btnPreviewRoute").focus()
+        page.locator("#closeRouteModal").focus()
+        page.keyboard.press("Shift+Tab")
+        self.assertEqual(page.evaluate("() => document.activeElement && document.activeElement.id"), "btnPreviewRoute")
         self.require_control(failures, f"{label} focus review", page, page.locator("#btnPreviewRoute"))
         if pending is not None:
             decoded, box = self.shown(page, message)
