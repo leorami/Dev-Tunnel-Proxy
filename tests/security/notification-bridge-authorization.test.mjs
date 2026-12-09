@@ -161,7 +161,7 @@ for (const [name, installed, running, expected] of [
     const start = server.indexOf('function getLaunchAgentStatus()');
     const end = server.indexOf('function installLaunchAgent()', start);
     assert.ok(start >= 0 && end > start);
-    const evaluate = new Function('isLaunchAgentInstalled','isLaunchAgentRunning','fs','path','os','LABEL','PLIST_PATH','ROOT_DIR',
+    const evaluate = new Function('isLaunchAgentInstalled','isLaunchAgentRunning','readLaunchAgentJob','fs','path','os','LABEL','PLIST_PATH','ROOT_DIR',
       server.slice(start, end)+'\nreturn getLaunchAgentStatus();');
     let reads = 0;
     const observe = () => {
@@ -169,7 +169,7 @@ for (const [name, installed, running, expected] of [
       if (running === 'throws') throw Error('LaunchAgent status unavailable');
       return running;
     };
-    const invoke = () => evaluate(() => installed, observe, {existsSync:()=>false},
+    const invoke = () => evaluate(() => installed, observe, () => { const running=observe(); return {loaded:running,running}; }, {existsSync:()=>false},
       {join:(...parts)=>parts.join('/')}, {homedir:()=>'/synthetic'}, engineLabel, '/synthetic/engine.plist', '/synthetic');
     if (expected === 'throws') assert.throws(invoke, /LaunchAgent status unavailable/);
     else assert.equal(invoke().engine.running, expected);
@@ -216,3 +216,39 @@ for (const [name, states, unloadOk, expected] of [
     assert.equal(unloads,states[0] === 'loaded' ? 1 : 0);
   });
 }
+
+for (const [name, kind, expected] of [
+  ['regular definition', 'file', true],
+  ['missing definition', 'ENOENT', false],
+  ['permission denied', 'EACCES', 'throws'],
+  ['definition is directory', 'directory', 'throws'],
+  ['definition is symbolic link', 'symlink', 'throws'],
+]) {
+  test('definition evidence: '+name, () => {
+    const server = readFileSync(new URL('../../macos/notifications-bridge.js', import.meta.url), 'utf8');
+    const start=server.indexOf('function isLaunchAgentInstalled()');
+    const end=server.indexOf('function isLaunchAgentRunning()',start);
+    assert.ok(start>=0 && end>start);
+    const evaluate=new Function('fs','PLIST_PATH',server.slice(start,end)+'\nreturn isLaunchAgentInstalled();');
+    const fs={
+      existsSync:()=>kind!=='ENOENT' && kind!=='EACCES',
+      lstatSync:()=>{
+        if (kind==='ENOENT'||kind==='EACCES') throw Object.assign(Error(kind),{code:kind});
+        return {isFile:()=>kind==='file'};
+      }
+    };
+    const invoke=()=>evaluate(fs,'/synthetic/engine.plist');
+    if(expected==='throws') assert.throws(invoke,/LaunchAgent definition unavailable/);
+    else assert.equal(invoke(),expected);
+  });
+}
+test('definition evidence: loaded but stopped orphan is not known absent', () => {
+  const server=readFileSync(new URL('../../macos/notifications-bridge.js', import.meta.url),'utf8');
+  const start=server.indexOf('function getLaunchAgentStatus()');
+  const end=server.indexOf('function installLaunchAgent()',start);
+  const evaluate=new Function('isLaunchAgentInstalled','isLaunchAgentRunning','readLaunchAgentJob','fs','path','os','LABEL','PLIST_PATH','ROOT_DIR',
+    server.slice(start,end)+'\nreturn getLaunchAgentStatus();');
+  assert.throws(()=>evaluate(()=>false,()=>false,()=>({loaded:true,running:false}),{existsSync:()=>false},
+    {join:(...parts)=>parts.join('/')},{homedir:()=>'/synthetic'},engineLabel,'/synthetic/engine.plist','/synthetic'),
+    /LaunchAgent status unavailable/);
+});
