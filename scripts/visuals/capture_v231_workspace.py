@@ -295,6 +295,70 @@ def main() -> None:
             shoot(page, out, source, "/status/status.html", width, height, theme, frames)
             session.close_page()
 
+        for name, width, height, theme in (
+            ("applications-empty-desktop-light", 1365, 900, "light"),
+            ("applications-empty-desktop-dark", 1365, 900, "dark"),
+            ("applications-empty-mobile", 390, 844, "light"),
+            ("applications-empty-compact", 320, 640, "dark"),
+        ):
+            page = session.open("/status/status.html", width, height, theme, routes="empty")
+            page.wait_for_function(
+                "() => document.body.innerText.includes('No recorded inventory in the last scan report.')",
+                timeout=8000,
+            )
+            review = page.locator("#applicationRecovery a[href='/dashboard/#create-route']")
+            if review.count() != 1 or review.bounding_box()["y"] >= height or session.non_get():
+                raise RuntimeError("empty inventory capture is not showing the connection review")
+            page.evaluate("(name) => { document.documentElement.dataset.captureName = name }", name)
+            shoot(page, out, source, "/status/status.html", width, height, theme, frames)
+            session.close_page()
+
+        for name, width, height, theme in (
+            ("applications-cold-mobile-dark", 390, 844, "dark"),
+            ("applications-cold-compact", 320, 640, "light"),
+        ):
+            page = session.open("/status/status.html", width, height, theme, routes="http-503")
+            page.wait_for_function(
+                "() => document.body.innerText.includes('The last scan report is unavailable.')",
+                timeout=8000,
+            )
+            retry = page.locator("#retryRouteReport")
+            if retry.count() != 1 or retry.bounding_box()["y"] >= height or session.non_get():
+                raise RuntimeError("cold failure capture is missing its retry action")
+            page.evaluate("(name) => { document.documentElement.dataset.captureName = name }", name)
+            shoot(page, out, source, "/status/status.html", width, height, theme, frames)
+            session.close_page()
+
+        page = session.open("/status/status.html", 1365, 900, "light")
+        page.wait_for_selector(".app-card", timeout=8000)
+        session.routes_mode = "http-503"
+        page.locator("body > header #reloadConfigs").click()
+        page.wait_for_function(
+            "() => (document.getElementById('applicationEvidence').innerText || '').includes('Prior last scan report') && (document.getElementById('applicationEvidence').innerText || '').includes('2026-11-03T06:33:01.466Z')",
+            timeout=8000,
+        )
+        if "alpha" not in page.locator("#apps").inner_text().lower() or session.non_get():
+            raise RuntimeError("prior evidence capture replaced the recorded applications")
+        page.evaluate("() => { document.documentElement.dataset.captureName = 'applications-prior-desktop-light' }")
+        shoot(page, out, source, "/status/status.html", 1365, 900, "light", frames)
+        session.close_page()
+
+        for name, width, height, theme in (
+            ("connect-focus-desktop-light", 1365, 900, "light"),
+            ("connect-focus-compact-dark", 320, 640, "dark"),
+        ):
+            page = session.open("/dashboard/#create-route", width, height, theme, ready="dashboard")
+            page.wait_for_selector("#routeModal.open", timeout=8000)
+            page.wait_for_function("() => document.readyState === 'complete'", timeout=8000)
+            page.keyboard.press("Tab")
+            page.keyboard.press("Shift+Tab")
+            focused = page.evaluate("() => document.activeElement && document.activeElement.id")
+            if focused != "routeName" or session.non_get():
+                raise RuntimeError("connect focus capture lost the route name")
+            page.evaluate("(name) => { document.documentElement.dataset.captureName = name }", name)
+            shoot(page, out, source, "/dashboard/#create-route", width, height, theme, frames)
+            session.close_page()
+
         page = session.open("/status/status.html", 390, 844, "light")
         page.wait_for_selector("#settingsCard", timeout=8000)
         page.locator("#settingsCard > summary").click()

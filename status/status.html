@@ -3410,6 +3410,7 @@
         const owned = Object.keys(report.metadata).length;
         const slot = document.getElementById('applicationRecovery');
         if (owned === 0) {
+          document.querySelectorAll('#summaryChips [data-app-metric]').forEach(node => node.remove());
           const apps = document.getElementById('apps');
           if (apps) apps.textContent = '';
           const evidence = document.getElementById('applicationEvidence');

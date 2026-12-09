@@ -117,6 +117,7 @@ class FirstUseRecovery(unittest.TestCase):
             self.assertIn("No recorded inventory in the last scan report.", text)
             self.assertIn("This does not mean no applications are configured.", text)
             self.assertNotIn("0 of 0", text)
+            self.assertNotIn("Applications 0", page.locator("#summaryChips").inner_text())
             review = page.locator("#applicationRecovery a[href='/dashboard/#create-route']")
             self.assertEqual(review.count(), 1)
             self.assertEqual(review.inner_text(), "Review a connection")
