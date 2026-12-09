@@ -359,3 +359,40 @@ for (const [name, failAt, expected] of [
     assert.equal(stage,null);
   });
 }
+
+test('conditional notification writes compare the reviewed revision inside the synchronous writer', () => {
+  const src=readFileSync(new URL('../../utils/notificationsAPI.js',import.meta.url),'utf8');
+  const start=src.indexOf('function ensureDir('),end=src.indexOf('function sendJson(',start);
+  const evaluate=new Function('fs','STORE_PATH','path','crypto',src.slice(start,end)+'\nreturn {readStore,writeStore};');
+  let current=null,stage=null,renames=0,opens=0;
+  const stat={isFile:()=>true,mode:0o100600,uid:501,gid:20};
+  const fs={
+    readFileSync:()=>{if(current===null)throw Object.assign(Error('missing'),{code:'ENOENT'});return current;},
+    lstatSync:()=>{if(current===null)throw Object.assign(Error('missing'),{code:'ENOENT'});return stat;},
+    mkdirSync:()=>{},openSync:()=>{opens++;return 7;},fstatSync:()=>stat,fchmodSync:()=>{},fchownSync:()=>{},
+    writeFileSync:(fd,raw)=>{stage=raw;},fsyncSync:()=>{},closeSync:()=>{},unlinkSync:()=>{stage=null;},
+    renameSync:()=>{renames++;current=stage;stage=null;}
+  };
+  const path={dirname:()=>'/synthetic',join:(...p)=>p.join('/'),basename:()=> 'store'};
+  const c=require('node:crypto');
+  const api=evaluate(fs,'/synthetic/store',path,c);
+  const absent=api.readStore().revision;
+  assert.match(absent,/^"pierloom-absent"$/);
+  api.writeStore({routes:{}},absent);
+  const first=api.readStore().revision;
+  assert.match(first,/^"pierloom-[a-f0-9]{64}"$/);
+  assert.notEqual(first,absent);
+  const a={routes:{a:{notifications:[]}}}, b={routes:{b:{notifications:[]}}};
+  api.writeStore(a,first);
+  const after=api.readStore().revision;
+  assert.notEqual(after,first);
+  assert.throws(()=>api.writeStore(b,first),e=>e.status===412);
+  assert.throws(()=>api.writeStore(b,'*'),e=>e.status===400);
+  assert.throws(()=>api.writeStore(b,''),e=>e.status===400);
+  assert.equal(opens,2);
+  assert.equal(renames,2);
+  assert.deepEqual(api.readStore().store,a);
+  assert.equal(api.readStore().revision,after);
+  api.writeStore(b,after);
+  assert.deepEqual(api.readStore().store,b);
+});
