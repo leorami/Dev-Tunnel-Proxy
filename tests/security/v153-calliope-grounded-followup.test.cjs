@@ -268,3 +268,20 @@ test('helper is loadable in isolation without network', () => {
   assert.equal(typeof sandbox.module.exports.isRepairIntentFollowUp, 'function');
   assert.equal(typeof sandbox.module.exports.replyForRepairFollowUp, 'function');
 });
+
+test('grounded helper rejects incoherent HEAD code/status and reachable fields', () => {
+  const { parseVerifiedAuditObservation, retainVerifiedObservation } = require(helperPath);
+  for (const [status, code, reachable, accepted] of [
+    [200, 'LOCAL_HTTP_OK', true, true],
+    [503, 'LOCAL_HTTP_NOT_GREEN', false, true],
+    [200, 'LOCAL_HTTP_NOT_GREEN', true, false],
+    [503, 'LOCAL_HTTP_OK', false, false],
+    [200, 'LOCAL_HTTP_OK', false, false]
+  ]) {
+    const result = {code, summary:{route:'/alpha/', status, reachable, mode:'LOCAL_HTTP_HEAD_ONLY'}};
+    assert.equal(!!parseVerifiedAuditObservation(result), accepted);
+    if (code === 'LOCAL_HTTP_OK' && status === 503) {
+      assert.equal(retainVerifiedObservation(null, {...result.summary, code}), null);
+    }
+  }
+});

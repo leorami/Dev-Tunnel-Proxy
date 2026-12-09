@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT))
 from playwright.sync_api import sync_playwright
 
 from tests.visuals.status_browser_harness import FIXTURE_ORIGIN, StatusBrowser
+from tests.visuals.test_v222_calliope_consent_browser import diagnosis_order_fixture
 
 
 def png_size(data: bytes) -> tuple[int, int]:
@@ -241,6 +242,28 @@ def main() -> None:
             }""", timeout=8000)
             if session.non_get():
                 raise RuntimeError("opening consent unexpectedly sent a write")
+            page.evaluate("(name) => { document.documentElement.dataset.captureName = name }", name)
+            shoot(page, out, source, "/status/status.html", width, height, theme, frames)
+            session.close_page()
+
+        for name, width, height, theme in (
+            ("diagnosis-selected-desktop-light", 1365, 900, "light"),
+            ("diagnosis-selected-mobile-dark", 390, 844, "dark"),
+        ):
+            page = session.open("/status/status.html", width, height, theme)
+            page.wait_for_selector(".app-card", timeout=8000)
+            page.locator("#calliopeOpen").click()
+            diagnosis_order_fixture(page)
+            page.wait_for_function("""() => {
+                const d = document.querySelector('#aiDrawer');
+                const r = d.getBoundingClientRect();
+                return !d.classList.contains('collapsed') && !d.inert &&
+                    !d.getAnimations().some(a => a.playState === 'running') &&
+                    r.left >= -1 && r.right <= innerWidth + 1 &&
+                    r.top >= -1 && r.bottom <= innerHeight + 1;
+            }""", timeout=8000)
+            if session.non_get():
+                raise RuntimeError("unexpected non-observation write during diagnosis capture")
             page.evaluate("(name) => { document.documentElement.dataset.captureName = name }", name)
             shoot(page, out, source, "/status/status.html", width, height, theme, frames)
             session.close_page()
