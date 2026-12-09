@@ -50,12 +50,22 @@ function serializeStore(store) {
 }
 
 function readStore() {
-  let raw;
+  let fd, raw;
   try {
-    raw = fs.readFileSync(STORE_PATH);
+    const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+    if (!O_NOFOLLOW || !O_NONBLOCK) throw new Error('Unsupported store access');
+    fd = fs.openSync(STORE_PATH, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
   } catch (error) {
     if (error.code === 'ENOENT') return {state:'absent', store:{routes:{}}, revision:ABSENT_REVISION};
     throw new Error('Notification store unavailable');
+  }
+  try {
+    if (!fs.fstatSync(fd).isFile()) throw new Error('Invalid store definition');
+    raw = fs.readFileSync(fd);
+  } catch {
+    throw new Error('Notification store unavailable');
+  } finally {
+    try { fs.closeSync(fd); } catch { throw new Error('Notification store unavailable'); }
   }
   try {
     const store = JSON.parse(raw);
