@@ -151,9 +151,13 @@ end run
 
 function isLaunchAgentInstalled() {
   try {
-    return fs.existsSync(PLIST_PATH);
-  } catch {
-    return false;
+    if (!fs.lstatSync(PLIST_PATH).isFile()) {
+      throw new Error('LaunchAgent definition unavailable');
+    }
+    return true;
+  } catch (error) {
+    if (error.code === 'ENOENT') return false;
+    throw new Error('LaunchAgent definition unavailable');
   }
 }
 
@@ -195,10 +199,10 @@ function readLaunchAgentJob() {
 
 function getLaunchAgentStatus() {
   const engineInstalled = isLaunchAgentInstalled();
-  const engineRunning = isLaunchAgentRunning();
-  // An orphaned running job is not a confirmed uninstalled engine. Do not
-  // offer a maintenance decision based on an incoherent snapshot.
-  if (!engineInstalled && engineRunning) throw new Error('LaunchAgent status unavailable');
+  const engineJob = readLaunchAgentJob();
+  const engineRunning = engineJob.running;
+  // A loaded job without a definition is inconsistent even if stopped.
+  if (!engineInstalled && engineJob.loaded) throw new Error('LaunchAgent status unavailable');
   
   // Check bridge status (self)
   const BRIDGE_LABEL = 'com.leorami.devtunnelproxy.notifications.bridge';
