@@ -63,7 +63,8 @@ async function run(html) {
   pending.shift().resolve(response(report(A)));await p;
   check('Successful receipt marks the selection settled',node('reportSelected').attrs['data-report-phase']==='ready',node('reportSelected').attrs);
   p=f.load(2);pending.shift().resolve(response({ok:true,items:[],pagination:{total:1}}));
-  await Promise.resolve();await Promise.resolve();await Promise.resolve();await Promise.resolve();
+  for(let turn=0;turn<32&&!pending.length;turn++) await Promise.resolve();
+  if(!pending.length) throw Error('Expected bounded catalog recovery read');
   pending.shift().resolve(response({ok:true,items:[{name:A}],pagination:{total:1}}));await p;
   check('Successful range recovery retains its own explanation',node('[data-report-note]').textContent.includes('outside the catalog'),node('[data-report-note]').textContent);
   p=f.load(1);pending.shift().resolve(response({ok:true,items:[{name:A}],pagination:{total:1}}));await p;
