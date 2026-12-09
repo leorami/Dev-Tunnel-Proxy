@@ -30,7 +30,7 @@ function createController(){
   }
   function beginRead(){
     if(!snapshot().canRead)return null;
-    prior=current||prior;current=null;phase='reading';bridge='unknown';auth='unknown';receipt=null;review=null;
+    prior=current||prior;current=null;phase='reading';bridge='unknown';auth='unknown';review=null;
     return ++epoch;
   }
   // Caller observes the existing health read before deciding whether an authorized status read is possible.
@@ -45,7 +45,7 @@ function createController(){
     if(id!==epoch||phase!=='reading'||bridge!=='responded'||auth!=='pending')return false;
     const result=decodeStatus(http,body);
     auth=result.kind==='authorization-rejected'?'rejected':http===200&&body?.ok===true?'authorized':'unverified';
-    if(result.kind==='observed'){current=result.engine;prior=null;phase='observed';}
+    if(result.kind==='observed'){current=result.engine;prior=null;receipt=null;phase='observed';}
     else{current=null;phase='unavailable';}
     return true;
   }
