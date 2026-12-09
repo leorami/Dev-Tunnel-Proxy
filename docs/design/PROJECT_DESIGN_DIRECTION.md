@@ -350,3 +350,86 @@ Draft #372, based on #369 exact diagnosis candidate 2bbba98fbe80ac24db5b7069525e
 The #365 observed shared-result stale preview defect is corrected at the owning connection draft: preview pending, error, and generated configuration never replace the unrelated tools panel. Generated evidence is text-only in an expandable modal section, invalidated with download and consent on change/close/preset; late responses cannot resurrect it. Installation is still separately explicit, only against the reviewed draft, with existing uncertainty lock and server-side authorization unchanged. The actual dialog has a name and description, initial focus, background inertness, keyboard containment, Escape close when not installing, prior focus/inert restoration, and compact viewport bounded body scrolling. No new endpoint, ticket, persistence, repair authority, or host changes.
 
 RED source-bound ownership cases 1948a2cf1f764856d39171d78dbc40db26bb1318, focus regression 8f908fef6375c484a8c95573c42d138ad9419cb9. Isolated actual-handler execution 11/11 passed at e548547e90b1774781acd7a60a50a2d13ba8f771. These are not native hosted or owner runtime results. Actual-page browser regression and exact-source synthetic desktop/mobile capture added; hosted results, original visual inspection, and owner UAT remain independent gates. Wider guided Connect flow, shared shell, monitoring, and first-run proposals remain distinct opportunities.
+
+
+## Designer-I independent candidate review and Connect consent contrast (2026-12-09)
+
+**Disposition: bounded synthetic visual review plus implementation-ready design CSS, not a new production-source owner.** Exact #372 base 2c6e5576a678b5c77c02b6de7a9e9abba7815911; existing consolidated Design Bible blob 5818692d6ca0f356ff88b847c6ca30f327a2a19d contains all of #370 prior proposal bytes, plus CTO diagnosis and Connect dispositions. Preserve all. #271/7561029083 records primary READY / NOT STARTED for frozen first-use/focus handoff 5e1e809665ee88e1bfae99217670f38cbd622809. #373 independent notification backend lane does not change Dashboard blob. No competing application source edit, primary dispatch, runtime mutation or release approval.
+
+### Original candidate review
+
+#369 exact 2bbba98fbe80ac24db5b7069525e4f113e2239cf: independently downloaded original artifact 16299433003, computed ZIP SHA256 cf3e6518d1963dcebf7c2840238928bbba6cf078453dcf0c2e168b34adf90158, verified 27/27 original image SHA256, dimensions, viewport and source fields against manifest. Capture checkout 20db56a7e15807d3c05ea6d641db58aabda00cfa and candidate share tree 59a0a001e43a1cb9d857b88bc96559023a285e84. Personally inspected selected-route desktop light and 390 dark original pixels: /beta-api/ local HEAD 503, redirects not followed, no repair attempted, model consent unchecked, desktop report clearly historical. Bounded synthetic visual intent supported; #369/7561120544. CTO recorded six green workflows / 14/14 V216; no owner UAT or wider diagnosis-layout acceptance.
+
+#372 exact 2c6e5576a678b5c77c02b6de7a9e9abba7815911: independently downloaded artifact 16301760288, computed ZIP SHA256 2463617ad2212cbab183c2d89473c0ac7a6941a6bc09a30bdcd1e8f0698a77bd, verified 29/29 original PNG records, capture checkout 5fbbe497412edb992a335488722b54df0ee1743a and candidate share tree 93dd83ff704a069768de428194575450b0fffe0f. Actual desktop light and 390 dark review show scoped generated output within modal, visible review-no-install statement and unchecked consent/disabled install. Neither pixels nor the independent adapter validate actual focus; known V216 13/14 and routeName focus failure remain assigned to primary. Do not claim full qualification. The original mobile frame e475649fb0b7809ffadd9264f386080eb2aa653b2b55d3fe7420fbd37cb9beae shows actual full-color text pixels #5b6b8a on dominant nearby panel #10192a, computed WCAG relative-luminance ratio 3.277:1 across the explanatory subtitle, exposure choice and review message (three separately sampled regions). This is below the normal-text 4.5:1 target. Actual source Dashboard blob e768d79223a668b8cc5b50551db3a13b56d435ac lines 13–54, 227–250, 352–399 and 795–854: light inherits the dark muted token, .input-group label outranks .checkbox-row and unexpectedly renders consent as muted uppercase block. Direct CTO referral resolved with source and pixel evidence in #372/7561121625.
+
+### Narrow visual correction, not a behavioral fork
+
+Use opaque modal panel for stable local contrast; scope readable muted colors to Connect only. Sentence-case native checkbox rows with aligned checkbox and readable full text, a distinct 44px-minimum exposure label (not prechecked), high-contrast input boundary and focus, and a solid accessible Review action color. The user should not have to decipher operational-risk disclosure. Do not alter routeInstall/btnCreateRoute state, reviewed fingerprint, pending/error behavior, modal ownership, download, preview/install endpoints or permissions. Keep the existing checkbox label text and IDs; CSS alone does not grant consent. Preserve compact scroll and actual focus correction assigned to primary. Wider guided flow remains separate.
+
+Proposed insertion at end of Dashboard inline stylesheet (implementation team may choose equivalent scoped selectors; current tested Chromium supports :has; validate supported browser baseline and actual focus behavior):
+
+```css
+/* Proposed scoped design correction for #372. No JS or authorization change. */
+#routeModal .modal {
+  --muted: #a8bad5;
+  --route-control-border: #7d94b9;
+  --route-focus: #8cbbff;
+  background: var(--panel);
+}
+:root[data-theme="light"] #routeModal .modal {
+  --muted: #465875;
+  --route-control-border: #4c6283;
+  --route-focus: #2458b5;
+}
+#routeModal .input-group label.checkbox-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: normal;
+  min-height: 32px;
+  overflow-wrap: anywhere;
+}
+#routeModal .checkbox-row input[type="checkbox"] {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+}
+#routeModal .checkbox-row:has(#routeInstall) {
+  border: 1px solid var(--route-control-border);
+  padding: 10px;
+  border-radius: 8px;
+  min-height: 44px;
+  font-weight: 600;
+}
+#routeModal input[type="text"], #routeModal select {
+  border-color: var(--route-control-border);
+  min-width: 0;
+}
+#routeModal :is(button, a, input, select, summary, [tabindex="-1"]):focus-visible {
+  outline: 2px solid var(--route-focus);
+  outline-offset: 2px;
+}
+#routeModal button.primary {
+  background: #2459c3;
+}
+#routeModal button.primary:hover:not(:disabled) {
+  background: #194aa8;
+}
+@media (forced-colors: active) {
+  #routeModal .modal { background: Canvas; }
+  #routeModal .checkbox-row:has(#routeInstall),
+  #routeModal input[type="text"], #routeModal select { border-color: ButtonText; }
+  #routeModal :is(button, a, input, select, summary, [tabindex="-1"]):focus-visible { outline-color: Highlight; }
+}
+```
+
+### Executed local verification and actual integration gate
+
+Final local source-derived modal specimen `pierloom-contrast-review/index.html` SHA256 761f4ffd8c379c8d355f2192f7ecd9c070bf24c3ae1c2c2e7814cc392b02bf2e, scoped `contrast.css` SHA256 363ebf9634ab364f45128784d0c6c44b9845d40ac1d187ea013311506a1e6071, `verify.py` SHA256 86c60499b46a3bad5d2b2808e8a89aa66ebb7ef0571f50dc8ee615d0338ab46d. Actual original pixel sampling plus standalone Chromium computed-style/layout and simulated native consent checks: 343/343 final assertions, 320x640/390x844/768x900/1365x900 both themes and normal/forced colors, reduced-motion context, zero network/page errors. Original source specificity reproduced in baseline specimen; proposed minimum checked normal text 7.209:1; primary enabled text >=4.5:1 and field border against adjacent colors >=3:1; focus outline, 44px exposure label, no horizontal body overflow, keyboard scroll, unchecked consent and disabled install initially. Initial light field-border assertion failed with #667c9d; corrected #4c6283 and reran complete suite. Original captures inspected and actual proposed desktop/mobile pixels inspected. Final capture hashes: 320 dark 2bed9a1ffc8b354cc7c7ea0576bb9cae8ae6c9b86246a3a73c384bedeeb692d2, 390 dark bf737a4cae695022fde9cf0d733982ebf2a1298f6ac200955613e7cec68eaa07, 1365 light abe104703eb8400f303a3b8a939b2683a841a16dca95e3ca5a8a4bb85bcebbe5. Specimen uses extracted relevant CSS/markup, fictional local controls and sample values, not complete actual page or actual production handlers. Not an exhaustive accessibility audit, actual zoom, native screen reader, owner UAT, real installation or final source qualification.
+
+RED-first actual source acceptance: normal text contrast for description, all input labels, reviewed/pending/uncertain/error messages, exposure label and enabled action in both themes; control and focus contrast against adjacent backgrounds, sentence-case checkbox layout, 44px consent target, actual touch/keyboard and short viewport scroll, no obscured required review evidence; retain disabled install until exact reviewed draft and explicit opt-in, no new POST or behavior changes. Verify existing focus RED independently (do not use simulated focus success to waive it), actual browser flow, forced colors, enlarged text/zoom and original source-bound light/dark compact/desktop frames. No changes to unrelated Dashboard controls, protected branch, owner runtime or release gates. CTO may integrate at nonoverlapping boundary after primary return or coordinate with the current source owner. 
