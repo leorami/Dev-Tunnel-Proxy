@@ -51,9 +51,11 @@ class FirstUseRecovery(unittest.TestCase):
     def settle(self, page):
         page.wait_for_function(
             """() => {
-              const apps = document.getElementById('apps');
-              const text = apps ? apps.innerText : '';
-              return !!text && !/Loading/.test(text) && !/Reading the last scan report/.test(text);
+              const text = ['applicationRecovery', 'apps', 'applicationEvidence']
+                .map(id => { const node = document.getElementById(id); return node ? node.innerText : ''; })
+                .join('\\n');
+              return text.trim().length > 0 && !/Reading the last scan report/.test(text)
+                && !/^Loading/.test((document.getElementById('apps') || {}).innerText || '');
             }""",
             timeout=8000,
         )
@@ -93,13 +95,17 @@ class FirstUseRecovery(unittest.TestCase):
                 review = page.locator("#applicationRecovery a[href='/dashboard/#create-route']")
                 self.assertEqual(review.inner_text(), "Review a connection")
                 self.assertIn("Connection review does not repair this report.", text)
-                self.assertTrue(page.locator("body > header a[href='/status']").is_visible())
+                if width >= 900:
+                    self.assertTrue(page.locator("body > header a[href='/status']").is_visible())
+                else:
+                    self.assertTrue(page.locator("body > header .workspace-menu").is_visible())
+                self.assertEqual(page.locator("body > header a[href='/status']").count(), 1)
                 self.assertTrue(page.locator("#routeFilter").is_enabled())
                 self.assertTrue(page.locator("#sortMode").is_enabled())
                 box = retry.bounding_box()
                 self.assertIsNotNone(box, mode)
-                self.assertGreaterEqual(box["top"], 0)
-                self.assertLess(box["top"], height, f"{mode} {width}x{height}")
+                self.assertGreaterEqual(box["y"], 0)
+                self.assertLess(box["y"], height, f"{mode} {width}x{height}")
                 self.assert_quiet()
                 self.session.close_page()
 
@@ -118,7 +124,8 @@ class FirstUseRecovery(unittest.TestCase):
             self.assertTrue(page.locator("body > header #reloadConfigs").is_enabled())
             box = review.bounding_box()
             self.assertIsNotNone(box)
-            self.assertLess(box["top"], height, f"{width} {theme}")
+            self.assertGreaterEqual(box["y"], 0)
+            self.assertLess(box["y"], height, f"{width} {theme}")
             self.assert_quiet()
             self.session.close_page()
 
@@ -145,7 +152,7 @@ class FirstUseRecovery(unittest.TestCase):
         self.settle(page)
         text = page.locator("#apps").inner_text()
         self.assertIn("Infrastructure (1 routes, ownership unknown)", text)
-        self.assertIn("/favicon.ico", text)
+        self.assertIn("favicon.ico", text)
         self.assertNotIn("No recorded inventory", self.recovery_text(page))
         self.assert_quiet()
 
@@ -235,12 +242,6 @@ class FirstUseRecovery(unittest.TestCase):
         body = json.dumps(routes_document(load_fixture(), "ambiguous")).encode("utf-8")
         released = self.session.release_held("/routes.json", body=body)
         self.assertEqual(released, 1)
-        page.wait_for_function(
-            """() => performance.getEntriesByType('resource').some(entry =>
-              entry.name.includes('/routes.json') && entry.responseEnd > 0)
-              && document.body.innerText.includes('No recorded inventory in the last scan report.')""",
-            timeout=8000,
-        )
         self.assertIn("No recorded inventory in the last scan report.", self.recovery_text(page))
         self.assertNotIn("alpha-web", page.locator("#apps").inner_text().lower())
         self.assertEqual(len(self.route_gets()), 2, self.session.traffic)

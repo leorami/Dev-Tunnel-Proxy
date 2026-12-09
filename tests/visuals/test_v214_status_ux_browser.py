@@ -35,7 +35,7 @@ class StatusUxBrowser(unittest.TestCase):
     def tearDown(self):
         self.session.close_page()
 
-    def test_visible_refresh_rereads_the_last_scan_once_and_reloads(self):
+    def test_visible_refresh_rereads_the_last_scan_once_and_interprets(self):
         page = self.session.open(PAGES["status"], 1365, 900, "light")
         self._wait_status(page)
         button = page.locator("body > header #reloadConfigs")
@@ -43,27 +43,22 @@ class StatusUxBrowser(unittest.TestCase):
         label = button.get_attribute("aria-label") or ""
         self.assertIn("last scan report", title.lower(), title)
         self.assertIn("last scan report", label.lower(), label)
+        self.session.routes_mode = "empty"
         self.session.traffic.clear()
-        page.evaluate(
+        button.click()
+        page.wait_for_function(
             """() => {
-              window.__sawReportReread = false;
-              const watch = () => {
-                const status = document.getElementById('headerRefreshStatus');
-                if (status && (status.textContent || '').includes('Report re-read')) {
-                  window.__sawReportReread = true;
-                }
-              };
-              new MutationObserver(watch).observe(document.documentElement, {
-                subtree: true, childList: true, characterData: true,
-              });
-            }"""
+              const status = document.getElementById('headerRefreshStatus');
+              const text = document.body.innerText || '';
+              return !!status && status.textContent.includes('Last scan report interpreted')
+                && text.includes('No recorded inventory in the last scan report.');
+            }""",
+            timeout=8000,
         )
-        with page.expect_navigation(wait_until="domcontentloaded", timeout=8000):
-            button.click()
-            page.wait_for_function("() => window.__sawReportReread === true", timeout=5000)
         stamped = self.session.stamped_route_reads()
         self.assertEqual(len(stamped), 1, self.session.traffic)
         self.assertEqual(self.session.non_get(), [])
+        self.assertEqual(page.evaluate("() => performance.getEntriesByType('navigation').length"), 1)
 
     def test_fast_double_click_rereads_the_report_once(self):
         page = self.session.open(PAGES["status"], 1365, 900, "dark")
