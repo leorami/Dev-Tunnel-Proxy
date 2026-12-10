@@ -3977,7 +3977,7 @@
           };
           // The non-destructive choice is first. No automatic submission.
           // The drawer's existing observer synchronizes inert before focus.
-          queueMicrotask(() => { if (!review.hidden) keep.focus(); });
+          Promise.resolve().then(() => { if (!review.hidden) keep.focus(); });
         };
       }
 
