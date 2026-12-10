@@ -155,10 +155,6 @@ def css_rgb(value):
     return tuple(parts[:3])
 
 
-def grab(page):
-    return png_rgb(page.screenshot(type="png"))
-
-
 class Script:
     def __init__(self, install_status=200, preview_status=200):
         self.posts = []
@@ -246,49 +242,104 @@ class ConnectContrastBrowser(unittest.TestCase):
             timeout=8000,
         )
 
-    def shown(self, page, locator):
-        locator.scroll_into_view_if_needed()
-        page.evaluate("() => window.scrollTo(0, 0)")
-        box = locator.bounding_box()
-        if not box or box["width"] < 1 or box["height"] < 1:
-            return None, None
-        return grab(page), box
+    def capture(self, page):
+        modal = page.locator("#routeModal .modal").bounding_box()
+        if not modal:
+            return None
+        pad = 10
+        viewport = page.viewport_size
+        x = max(0, modal["x"] - pad)
+        y = max(0, modal["y"] - pad)
+        width = max(1, min(viewport["width"] - x, modal["width"] + pad * 2))
+        height = max(1, min(viewport["height"] - y, modal["height"] + pad * 2))
+        return {
+            "decoded": png_rgb(page.screenshot(
+                type="png", clip={"x": x, "y": y, "width": width, "height": height},
+            )),
+            "origin": (x, y),
+            "bounds": (x, y, x + width, y + height),
+        }
 
-    def background_in(self, decoded, box, foreground):
+    def seen(self, shot, x, y):
+        if shot is None:
+            return None
+        return pixel(shot["decoded"], x - shot["origin"][0], y - shot["origin"][1])
+
+    def holds(self, shot, box):
+        if shot is None or box is None:
+            return False
+        left, top, right, bottom = shot["bounds"]
+        return box["x"] >= left and box["y"] >= top and box["x"] + box["width"] <= right and box["y"] + min(box["height"], 12) <= bottom
+
+    def framed(self, page, locator, shot):
+        box = locator.bounding_box()
+        if not self.holds(shot, box):
+            locator.evaluate("el => el.scrollIntoView({block:'center', inline:'nearest'})")
+            shot = self.capture(page)
+            box = locator.bounding_box()
+        if not box or box["width"] < 1 or box["height"] < 1:
+            return shot, None
+        return shot, box
+
+    def owned_points(self, locator, box):
+        return locator.evaluate(
+            """(el, box) => {
+              const hits = [];
+              for (let y = box.y + 2; y < box.y + box.height; y += 8) {
+                for (let x = box.x + 2; x < box.x + box.width; x += 8) {
+                  const hit = document.elementFromPoint(x, y);
+                  if (hit === el || (hit && el.contains(hit))) hits.push([x, y]);
+                  if (hits.length >= 24) return hits;
+                }
+              }
+              return hits;
+            }""",
+            box,
+        )
+
+    def background_in(self, shot, box, foreground, locator=None):
         counts = {}
-        y_start = int(box["y"]) + 1
-        y_stop = int(box["y"] + min(box["height"], 12))
-        x_start = int(box["x"]) + 1
-        x_stop = int(box["x"] + min(box["width"], 48))
-        for y in range(y_start, max(y_start + 1, y_stop)):
-            for x in range(x_start, max(x_start + 1, x_stop), 2):
-                sample = pixel(decoded, x, y)
-                if sample is None or near(sample, foreground):
-                    continue
-                counts[sample] = counts.get(sample, 0) + 1
+        points = self.owned_points(locator, box) if locator is not None else None
+        if points is None:
+            y_start = int(box["y"]) + 1
+            y_stop = int(box["y"] + min(box["height"], 12))
+            x_start = int(box["x"]) + 1
+            x_stop = int(box["x"] + min(box["width"], 48))
+            points = [(x, y) for y in range(y_start, max(y_start + 1, y_stop)) for x in range(x_start, max(x_start + 1, x_stop), 2)]
+        for x, y in points:
+            sample = self.seen(shot, x, y)
+            if sample is None or near(sample, foreground):
+                continue
+            counts[sample] = counts.get(sample, 0) + 1
         if not counts:
             return None
         return max(counts, key=counts.get)
 
-    def require_text(self, failures, label, page, locator):
+    def require_text(self, failures, label, page, locator, shot):
         foreground = css_rgb(locator.evaluate("el => getComputedStyle(el).color"))
-        decoded, box = self.shown(page, locator)
+        shot, box = self.framed(page, locator, shot)
         if box is None:
             failures.append(f"{label}: not visible")
-            return
-        background = self.background_in(decoded, box, foreground)
+            return shot
+        background = self.background_in(shot, box, foreground, locator)
+        if background is None:
+            locator.evaluate("el => el.scrollIntoView({block:'center', inline:'nearest'})")
+            shot = self.capture(page)
+            box = locator.bounding_box()
+            background = None if not box else self.background_in(shot, box, foreground, locator)
         if background is None:
             failures.append(f"{label}: background not visible")
-            return
+            return shot
         ratio = contrast_ratio(foreground, background)
         if ratio < TEXT_MIN:
             failures.append(f"{label}: text {ratio:.2f}:1 (need {TEXT_MIN}:1) fg={foreground} bg={background}")
+        return shot
 
-    def require_control(self, failures, label, page, locator):
-        decoded, box = self.shown(page, locator)
+    def require_control(self, failures, label, page, locator, shot):
+        shot, box = self.framed(page, locator, shot)
         if box is None:
             failures.append(f"{label}: not visible")
-            return
+            return shot
         style = locator.evaluate(
             """el => {
               const style = getComputedStyle(el);
@@ -304,40 +355,42 @@ class ConnectContrastBrowser(unittest.TestCase):
         indicator = css_rgb(style["outlineColor"] if outlined else style["borderColor"])
         footer = page.locator("#routeModal .modal-footer").bounding_box()
         background = None if not footer else self.background_in(
-            decoded,
+            shot,
             {"x": footer["x"] + 4, "y": footer["y"] + 4, "width": 24, "height": max(8, footer["height"] - 8)},
             indicator,
         )
         if background is None:
             failures.append(f"{label}: adjacent background not visible")
-            return
+            return shot
         ratio = contrast_ratio(indicator, background)
         if ratio < CONTROL_MIN:
             failures.append(
                 f"{label}: control {ratio:.2f}:1 (need {CONTROL_MIN}:1) edge={indicator} bg={background}"
             )
+        return shot
 
-    def require_button(self, failures, label, page, locator):
+    def require_button(self, failures, label, page, locator, shot):
         foreground = css_rgb(locator.evaluate("el => getComputedStyle(el).color"))
-        decoded, box = self.shown(page, locator)
+        shot, box = self.framed(page, locator, shot)
         if box is None:
             failures.append(f"{label}: not visible")
-            return
+            return shot
         samples = []
         # Stay inside the 8px corner radius and above the label.
         for x in range(int(box["x"]) + 14, int(box["x"] + box["width"] - 14), 8):
-            sample = pixel(decoded, x, box["y"] + 6)
+            sample = self.seen(shot, x, box["y"] + 6)
             if sample is None or near(sample, foreground):
                 continue
             samples.append(sample)
         if not samples:
             failures.append(f"{label}: button background not visible")
-            return
+            return shot
         ratios = [contrast_ratio(foreground, sample) for sample in samples]
         strong = [ratio for ratio in ratios if ratio >= 2]
         ratio = min(strong or ratios)
         if ratio < TEXT_MIN:
             failures.append(f"{label}: text {ratio:.2f}:1 (need {TEXT_MIN}:1) fg={foreground}")
+        return shot
 
     def assert_authority_unchanged(self, page, script):
         self.assertEqual(page.evaluate("() => document.activeElement && document.activeElement.id"), "routeName")
@@ -391,38 +444,43 @@ class ConnectContrastBrowser(unittest.TestCase):
         ) if any("Reviewing the connection" in text for text in initial_messages) else None
 
         message = page.locator("#routeReviewMessage")
-        self.require_text(failures, f"{label} description", page, page.locator("#routeModalDescription"))
+        shot = self.capture(page)
+        shot = self.require_text(failures, f"{label} description", page, page.locator("#routeModalDescription"), shot)
         for field in ("routeName", "routeBase", "routeUpstream", "routePreset"):
-            self.require_text(failures, f"{label} label {field}", page, page.locator(f"label[for='{field}']"))
-            self.require_control(failures, f"{label} control {field}", page, page.locator(f"#{field}"))
-        self.require_text(failures, f"{label} exposure label", page, page.locator("label.checkbox-row:has(#routeInstall)"))
-        self.require_text(failures, f"{label} reviewed message", page, message)
-        page.mouse.move(0, 0)
-        self.require_button(failures, f"{label} enabled review", page, page.locator("#btnPreviewRoute"))
-        page.locator("#btnPreviewRoute").hover()
-        self.require_button(failures, f"{label} hovered review", page, page.locator("#btnPreviewRoute"))
-        page.locator("#routeName").focus()
-        self.require_control(failures, f"{label} focus routeName", page, page.locator("#routeName"))
-        page.locator("#closeRouteModal").focus()
-        page.keyboard.press("Shift+Tab")
-        self.assertEqual(page.evaluate("() => document.activeElement && document.activeElement.id"), "btnPreviewRoute")
-        self.require_control(failures, f"{label} focus review", page, page.locator("#btnPreviewRoute"))
+            shot = self.require_text(failures, f"{label} label {field}", page, page.locator(f"label[for='{field}']"), shot)
+            shot = self.require_control(failures, f"{label} control {field}", page, page.locator(f"#{field}"), shot)
+        shot = self.require_text(failures, f"{label} exposure label", page, page.locator("label.checkbox-row:has(#routeInstall)"), shot)
+        shot = self.require_text(failures, f"{label} reviewed message", page, message, shot)
         if pending is not None:
-            decoded, box = self.shown(page, message)
-            background = self.background_in(decoded, box, css_rgb(pending["color"])) if box else None
+            shot, box = self.framed(page, message, shot)
+            background = self.background_in(shot, box, css_rgb(pending["color"]), message) if box else None
             if background is None:
                 failures.append(f"{label} pending message: background missing")
             else:
                 ratio = contrast_ratio(css_rgb(pending["color"]), background)
                 if ratio < TEXT_MIN:
                     failures.append(f"{label} pending message: text {ratio:.2f}:1 (need {TEXT_MIN}:1)")
+        page.mouse.move(0, 0)
+        shot = self.require_button(failures, f"{label} enabled review", page, page.locator("#btnPreviewRoute"), shot)
+        page.locator("#btnPreviewRoute").hover()
+        shot = self.capture(page)
+        shot = self.require_button(failures, f"{label} hovered review", page, page.locator("#btnPreviewRoute"), shot)
+        page.locator("#routeName").focus()
+        shot = self.capture(page)
+        shot = self.require_control(failures, f"{label} focus routeName", page, page.locator("#routeName"), shot)
+        page.locator("#closeRouteModal").focus()
+        page.keyboard.press("Shift+Tab")
+        self.assertEqual(page.evaluate("() => document.activeElement && document.activeElement.id"), "btnPreviewRoute")
+        shot = self.capture(page)
+        self.require_control(failures, f"{label} focus review", page, page.locator("#btnPreviewRoute"), shot)
 
         page.locator("#routeBase").fill("/changed/")
         page.wait_for_function(
             "() => document.getElementById('routeReviewMessage').textContent.includes('Connection changed')",
             timeout=8000,
         )
-        self.require_text(failures, f"{label} changed message", page, message)
+        shot = self.capture(page)
+        self.require_text(failures, f"{label} changed message", page, message, shot)
 
         script.preview_status = 500
         self.fill(page)
@@ -431,7 +489,7 @@ class ConnectContrastBrowser(unittest.TestCase):
             "() => document.getElementById('routeReviewMessage').textContent.includes('Review unavailable')",
             timeout=8000,
         )
-        self.require_text(failures, f"{label} error message", page, message)
+        self.require_text(failures, f"{label} error message", page, message, self.capture(page))
         self.assertEqual(script.install_count(), 0)
 
         script.preview_status = 200
@@ -445,7 +503,7 @@ class ConnectContrastBrowser(unittest.TestCase):
             "() => document.getElementById('routeReviewMessage').textContent.toLowerCase().includes('uncertain')",
             timeout=8000,
         )
-        self.require_text(failures, f"{label} uncertain message", page, message)
+        self.require_text(failures, f"{label} uncertain message", page, message, self.capture(page))
         self.assertEqual(script.install_count(), 1)
         self.assertTrue(page.locator("#btnCreateRoute").is_disabled())
         self.assertTrue(page.locator("#routeInstall").is_disabled())
