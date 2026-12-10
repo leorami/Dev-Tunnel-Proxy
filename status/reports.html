@@ -34,6 +34,9 @@
       .report-selection li span{font-family:ui-monospace,monospace;font-size:12px;overflow-wrap:anywhere;min-width:0}
       .report-selection li button{min-height:44px;min-width:44px;flex-shrink:0}
       .report-selection button:focus-visible,.report-selection h3:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+      #rereadSelectedReports{min-height:44px;margin-bottom:6px}
+      #rereadSelectedReports[aria-disabled="true"]{cursor:default;opacity:.65}
+      #rereadSelectedReports:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
       .report-utc{display:block;color:var(--muted);font-size:11px}
       .report-cleanup summary{cursor:pointer;font-weight:700;color:var(--heading)}
       .cleanup-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
@@ -126,6 +129,8 @@ body[data-page="reports"] .reports-layout > #reportCatalog { align-self: start; 
         <div>
           <section class="card" id="reportSelected" data-report-selected="" data-report-phase="empty">
             <h2>Selected report</h2>
+            <button type="button" id="rereadSelectedReports" aria-disabled="true">Re-read selected reports</button>
+            <p class="scope-note">Reads saved evidence only, not live health.</p>
             <p data-report-inspection>No report selected. Choose a name in the catalog to inspect that saved observation.</p>
             <pre class="report-text" data-report-text hidden></pre>
           </section>
@@ -390,8 +395,16 @@ body[data-page="reports"] .reports-layout > #reportCatalog { align-self: start; 
         });
       }
 
+      function rereadSelectedReports(){
+        const panel = document.getElementById('reportSelected');
+        if (!selectedNames.length || panel.getAttribute('data-report-phase') === 'pending') return;
+        return refreshSelection();
+      }
+
       async function refreshSelection(){
         renderReportSelection();
+        const reread = document.getElementById('rereadSelectedReports');
+        reread.setAttribute('aria-disabled', 'true');
         const epoch = ++selectedEpoch;
         const panel = document.getElementById('reportSelected');
         const inspection = panel.querySelector('[data-report-inspection]');
@@ -430,6 +443,7 @@ body[data-page="reports"] .reports-layout > #reportCatalog { align-self: start; 
           }
         }
         if (epoch !== selectedEpoch) return;
+        reread.setAttribute('aria-disabled', 'false');
         panel.setAttribute('data-report-selected', selectedNames[selectedNames.length - 1]);
         const shown = reads[reads.length - 1];
         if (shown.error) {
@@ -634,6 +648,8 @@ body[data-page="reports"] .reports-layout > #reportCatalog { align-self: start; 
         setPrunePhase('idle', message + (['populated','partial','empty'].includes(outcome)
           ? ' Report list re-read.' : ' Report list could not be confirmed; re-read it before drawing conclusions.'));
       }
+
+      document.getElementById('rereadSelectedReports').onclick = rereadSelectedReports;
 
       document.getElementById('prune7').onclick = () => prune(
         { olderThanDays: 7 },
