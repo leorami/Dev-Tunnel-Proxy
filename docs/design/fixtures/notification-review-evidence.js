@@ -15,7 +15,10 @@ function notificationReviewRows(change) {
   ];
   const present = v => v === undefined ? 'Not recorded' : v === null ? 'Null (stored)' :
     typeof v === 'string' ? (v === '' ? '(empty)' : v) :
-    typeof v === 'boolean' ? (v ? 'Yes' : 'No') : JSON.stringify(v, null, 2);
+    typeof v === 'boolean' ? (v ? 'Yes' : 'No') :
+    Array.isArray(v) && v.every(x => typeof x === 'string') ?
+      (v.length ? v.map(x => x && !/[\r\n\t]/.test(x) && x === x.trim() ? x : JSON.stringify(x)).join('\n') : '(none)') :
+      JSON.stringify(v, null, 2);
   return fields.map(([label, get]) => {
     const before = get(change.previous), after = get(change.rule);
     return {label, before: present(before), after: present(after),
@@ -40,7 +43,8 @@ function renderNotificationReviewEvidence(root, change) {
   const rows = notificationReviewRows(change);
   const changed = rows.filter(r => r.changed), unchanged = rows.filter(r => !r.changed);
   function row(parent, item, compare) {
-    const field = make(parent, 'div', '', 'nre-field');
+    const short = compare && [item.before, item.after].every(v => v.length <= 24 && !v.includes('\n'));
+    const field = make(parent, 'div', '', 'nre-field' + (short ? ' nre-short' : ''));
     make(field, 'dt', item.label);
     if (compare && change.origin !== 'create') {
       const before = make(field, 'dd', '', 'nre-value');
