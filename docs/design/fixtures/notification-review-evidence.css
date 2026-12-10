@@ -1,0 +1,18 @@
+.notification-review-evidence{min-width:0;overflow-wrap:anywhere;--nre-secondary:#a8bad5;--nre-line:#536681;--nre-surface:#0b1220;--nre-text:#d9e2f1;color:var(--nre-text)}
+:root[data-theme="light"] .notification-review-evidence{--nre-secondary:#465875;--nre-line:#b8c7de;--nre-surface:#f6f8ff;--nre-text:#0b1220}
+.notification-review-evidence .nre-subject{font-weight:700;font-size:1rem;margin:0 0 4px}
+.notification-review-evidence .nre-id{font: .75rem/1.5 ui-monospace,monospace;color:var(--nre-secondary);margin:0 0 12px}
+.notification-review-evidence .nre-note{font-size:.8125rem;line-height:1.5;color:var(--nre-secondary);margin:10px 0}
+.notification-review-evidence h4{font-size:.875rem;margin:16px 0 8px}
+.notification-review-evidence .nre-fields{margin:0;display:grid;gap:8px}
+.notification-review-evidence .nre-field{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px;padding:12px;border:1px solid var(--nre-line);border-radius:8px;background:var(--nre-surface);min-width:0}
+.notification-review-evidence dt{grid-column:1/-1;font-size:.8125rem;font-weight:700}
+.notification-review-evidence dd{margin:0;min-width:0;white-space:pre-wrap;font-size:.875rem;line-height:1.45}
+.notification-review-evidence dd:only-of-type{grid-column:1/-1}
+.notification-review-evidence dd small{display:block;color:var(--nre-secondary);font-size:.75rem;margin-bottom:3px}
+.notification-review-evidence dd span{display:block}
+.notification-review-evidence .nre-unchanged{margin-top:12px}
+.notification-review-evidence .nre-unchanged summary{min-height:44px;cursor:pointer;font-size:.875rem;font-weight:650;padding:10px 0}
+.notification-review-evidence .nre-unchanged summary:focus-visible{outline:3px solid currentColor;outline-offset:2px}
+@media(max-width:480px){.notification-review-evidence .nre-field{padding:10px}.notification-review-evidence .nre-field:not(.nre-short){grid-template-columns:minmax(0,1fr)}.notification-review-evidence .nre-field:not(.nre-short) dd+dd{border-top:1px solid var(--nre-line);padding-top:6px}}
+@media(forced-colors:active){.notification-review-evidence .nre-field{border-color:CanvasText}}
