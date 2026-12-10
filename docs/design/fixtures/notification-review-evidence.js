@@ -33,6 +33,8 @@ function renderNotificationReviewEvidence(root, change) {
   };
   root.replaceChildren();
   root.className = 'notification-review-evidence';
+  const subject = change.rule?.message?.subject;
+  make(root, 'p', typeof subject === 'string' && subject.trim() ? subject : 'Subject not recorded', 'nre-subject');
   make(root, 'p', 'Rule ID: ' + String(change.rule.id), 'nre-id');
   make(root, 'p', 'Review the configuration only. Saving does not send a test notification.', 'nre-note');
   const rows = notificationReviewRows(change);
