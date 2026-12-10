@@ -401,6 +401,10 @@ body[data-page="reports"] .reports-layout > #reportCatalog { align-self: start; 
         return refreshSelection();
       }
 
+      // Bound beside the function. The retention fixture evaluates only the cleanup
+      // region, which must not reference this handler.
+      document.getElementById('rereadSelectedReports').onclick = rereadSelectedReports;
+
       async function refreshSelection(){
         renderReportSelection();
         const reread = document.getElementById('rereadSelectedReports');
@@ -648,8 +652,6 @@ body[data-page="reports"] .reports-layout > #reportCatalog { align-self: start; 
         setPrunePhase('idle', message + (['populated','partial','empty'].includes(outcome)
           ? ' Report list re-read.' : ' Report list could not be confirmed; re-read it before drawing conclusions.'));
       }
-
-      document.getElementById('rereadSelectedReports').onclick = rereadSelectedReports;
 
       document.getElementById('prune7').onclick = () => prune(
         { olderThanDays: 7 },
