@@ -422,6 +422,8 @@ body[data-page="reports"] .reports-layout > #reportCatalog { align-self: start; 
         return refreshSelection();
       }
 
+      document.getElementById('rereadSelectedReports').onclick = rereadSelectedReports;
+
       async function refreshSelection(){
         renderReportSelection();
         const reread = document.getElementById('rereadSelectedReports');
@@ -612,8 +614,6 @@ body[data-page="reports"] .reports-layout > #reportCatalog { align-self: start; 
         status.textContent = 'Report list re-read';
         status.classList.remove('is-error');
       }
-
-      document.getElementById('rereadSelectedReports').onclick = rereadSelectedReports;
 
       // This is an interaction guard, not an authorization or server transaction receipt.
       let prunePhase = 'idle';
