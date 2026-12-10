@@ -183,13 +183,14 @@ class ConsentBrowser(unittest.TestCase):
             body = json.loads(seen[0]["body"])
             self.assertEqual(body, {"query": "plain question"})
             self.assertNotIn("readOnlyModelConsent", body)
-            page.locator("#aiLocalModelConsent").check()
             page.locator("#aiQuery").fill(INJECTION)
+            page.locator("#aiLocalModelConsent").check()
             page.locator("#aiQuery").press("Enter")
             page.wait_for_function(
                 "() => document.body.innerText.includes('Local AI (read-only)')",
                 timeout=8000,
             )
+            self.assertEqual(json.loads(seen[1]["body"]), {"query": INJECTION, "readOnlyModelConsent": True})
             self.assertEqual(page.locator("#aiLocalModelConsent").is_checked(), False)
             self.assertEqual(page.locator('#aiChat img[src="x"]').count(), 0)
             self.assertEqual(page.locator("#aiChat script").count(), 0)
@@ -214,8 +215,8 @@ class ConsentBrowser(unittest.TestCase):
         page.locator("#aiQuery").fill("offline")
         page.locator("#aiSendBtn").click()
         page.wait_for_function("() => document.body.innerText.includes('Unavailable')", timeout=8000)
-        page.locator("#aiLocalModelConsent").check()
         page.locator("#aiQuery").fill("please fix this")
+        page.locator("#aiLocalModelConsent").check()
         page.locator("#aiSendBtn").click()
         page.wait_for_function("() => document.body.innerText.includes('cannot heal')", timeout=8000)
         paths = [item["path"] for item in self.session.traffic]
@@ -234,6 +235,43 @@ class ConsentBrowser(unittest.TestCase):
         self.assertNotIn("STALE_REPLY_SHOULD_NOT_APPEAR", page.locator("#aiChat").inner_text())
         self.assertGreaterEqual(len(seen), 3)
         self._shot(page, "status-desktop-dark-refusal.png")
+
+
+    def test_status_historical_conflict_review_preserves_question_and_scopes_consent(self):
+        page = self._open("status", 390, "dark")
+        seen = self._install_ask(page, lambda _req: (200, ask_reply("local_documentation", "Explanation only.", False, "not_enabled")))
+        # Exercise the real renderer with a synthetic historical observation.
+        page.evaluate("""() => showConflictManagement({
+          nginxConflicts:{totalConflicts:1},
+          nginxWarnings:['Route /sample/: NEW CONFLICT - apps/a.conf wins (first config) over apps/b.conf']
+        })""")
+        page.locator("#aiQuery").fill("Original unsent question")
+        page.locator("#aiLocalModelConsent").check()
+        page.evaluate("document.getElementById('conflictFixBtn').click()")
+        page.locator("#aiConflictReview").wait_for(state="visible")
+        page.wait_for_function("document.activeElement.id === 'aiConflictKeep'")
+        self.assertEqual(page.locator("#aiQuery").input_value(), "Original unsent question")
+        self.assertTrue(page.locator("#aiLocalModelConsent").is_checked())
+        page.locator("#aiConflictKeep").click()
+        self.assertFalse(page.locator("#aiConflictReview").is_visible())
+        self.assertTrue(page.locator("#aiLocalModelConsent").is_checked())
+        page.evaluate("document.getElementById('conflictFixBtn').click()")
+        page.locator("#aiConflictReplace").click()
+        self.assertIn("historical route conflict", page.locator("#aiQuery").input_value())
+        self.assertFalse(page.locator("#aiLocalModelConsent").is_checked())
+        self.assertEqual(seen, [])
+        page.locator("#aiLocalModelConsent").check()
+        page.locator("#aiQuery").fill("Changed question")
+        self.assertFalse(page.locator("#aiLocalModelConsent").is_checked())
+        page.locator("#aiSendBtn").click()
+        page.wait_for_function("document.getElementById('aiChat').innerText.includes('Explanation only.')")
+        self.assertEqual([json.loads(x["body"]) for x in seen], [{"query":"Changed question"}])
+        page.locator("#aiQuery").fill("New unsent question")
+        page.locator("#aiLocalModelConsent").check()
+        page.locator("#aiClearBtn").click()
+        self.assertFalse(page.locator("#aiLocalModelConsent").is_checked())
+        self.assertEqual(page.locator("#aiQuery").input_value(), "")
+        self.assertEqual(len(seen), 1)
 
     def test_two_contexts_do_not_share_the_choice_or_transcript(self):
         first = self._open("health", 1280, "light")
