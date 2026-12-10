@@ -33,7 +33,7 @@ test('the workspace package lists distinct serving paths and every referenced im
   const paths = manifest.staticAssets.files.map((file) => file.path);
   for (const rel of REQUIRED) assert.equal(paths.includes(rel), true, rel);
   const html = REQUIRED.map((rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8')).join('\n');
-  const referenced = [...html.matchAll(/\/status\/(common\.v[0-9]+-[0-9a-f]{12}\.(?:css|js)|monitoring-settings\.v231-[0-9a-f]{12}\.js)/g)]
+  const referenced = [...html.matchAll(/\/status\/(common\.v[0-9]+-[0-9a-f]{12}\.(?:css|js)|monitoring-settings\.v231-[0-9a-f]{12}\.js|notification-rules\.v232-[0-9a-f]{12}\.js)/g)]
     .map((match) => `status/${match[1]}`);
   assert.ok(referenced.length >= 2);
   for (const rel of new Set(referenced)) assert.equal(paths.includes(rel), true, rel);
@@ -45,7 +45,7 @@ test('the workspace package lists distinct serving paths and every referenced im
   assert.equal(changed.status, 0);
   const product = hasBaseline
     ? /\.(html|css|js)$/
-    : /^(?:status\/(?:index|login|status|health|reports)\.html|dashboard\/public\/index\.html|status\/(?:common|monitoring-settings)\.v[0-9]+-[0-9a-f]{12}\.(?:css|js))$/;
+    : /^(?:status\/(?:index|login|status|health|reports)\.html|dashboard\/public\/index\.html|status\/(?:common|monitoring-settings|notification-rules)\.v[0-9]+-[0-9a-f]{12}\.(?:css|js)|status\/notification-rules\.js)$/;
   for (const rel of changed.stdout.split('\n').filter((name) => product.test(name))) {
     assert.equal(paths.includes(rel) || paths.includes(rel.replace(/^dashboard\/public\//, 'dashboard/')), true, rel);
   }

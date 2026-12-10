@@ -114,6 +114,100 @@ def capture_settings(browser, out: Path, source: str, frames: list) -> None:
         context.close()
 
 
+def capture_notification_rules(browser, out: Path, source: str, frames: list) -> None:
+    """Actual Status editor against a disposable notifications API. No owner store."""
+    import urllib.request
+
+    session = StatusBrowser(ROOT, browser)
+    port = session.start_notifications_backend()
+    seeded = {
+        "routes": {
+            "alpha-web.conf::/alpha-web/": {
+                "route": "/alpha-web/",
+                "source": "alpha-web.conf",
+                "notifications": [{
+                    "id": "rule-alpha",
+                    "enabled": True,
+                    "conditions": {"proxyExternallyAccessible": False, "containerState": "stopped"},
+                    "action": {"type": "text", "recipients": ["person@example.invalid"]},
+                    "message": {"subject": "Sample", "body": "Sample only"},
+                }],
+            }
+        }
+    }
+
+    def replace(payload, match=None):
+        data = json.dumps(payload).encode("utf-8")
+        headers = {"Content-Type": "application/json"}
+        if match:
+            headers["If-Match"] = match
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{port}/devproxy/api/notifications",
+            data=data,
+            headers=headers,
+            method="POST",
+        )
+        with urllib.request.urlopen(request) as response:
+            return response.headers.get("ETag")
+
+    def open_dialog(page):
+        card = page.locator("#apps article.app-card", has_text="/alpha-web/").first
+        card.locator("summary").first.click()
+        card.locator('button[aria-label="Notifications"]').click()
+        page.locator(".modal h2", has_text="Notification Settings").wait_for(timeout=8000)
+        return page.locator(".modal")
+
+    try:
+        sizes = (("desktop", 1365, 900), ("mobile", 390, 844), ("compact", 320, 640))
+        for size, width, height in sizes:
+            for theme in ("light", "dark"):
+                for state in ("review", "conflict", "unavailable", "acknowledged"):
+                    session.notifications_fault = {"GET": "unavailable"} if state == "unavailable" else None
+                    if state != "unavailable":
+                        etag = replace(seeded)
+                    page = session.open("/status/status.html", width, height, theme, ready="header")
+                    dialog = open_dialog(page)
+                    if state == "review":
+                        dialog.get_by_role("button", name="Disable", exact=True).click()
+                        dialog.get_by_role("button", name="Save notification").wait_for(timeout=8000)
+                    elif state == "conflict":
+                        dialog.get_by_role("button", name="Disable", exact=True).click()
+                        dialog.get_by_role("button", name="Save notification").wait_for(timeout=8000)
+                        changed = json.loads(json.dumps(seeded))
+                        changed["routes"]["alpha-web.conf::/alpha-web/"]["notifications"].append({
+                            "id": "rule-other",
+                            "enabled": True,
+                            "conditions": {"proxyExternallyAccessible": False, "containerState": "stopped"},
+                            "action": {"type": "text", "recipients": ["other@example.invalid"]},
+                            "message": {"subject": "Other", "body": "Sample only"},
+                        })
+                        replace(changed, etag)
+                        dialog.get_by_role("button", name="Save notification").click()
+                        page.wait_for_function(
+                            "() => document.querySelector('[data-notification-phase]')?.dataset.notificationPhase === 'conflict'",
+                            timeout=8000,
+                        )
+                    elif state == "unavailable":
+                        page.wait_for_function(
+                            "() => document.body.innerText.includes('Notification configuration is unavailable.')",
+                            timeout=8000,
+                        )
+                    else:
+                        dialog.get_by_role("button", name="Disable", exact=True).click()
+                        dialog.get_by_role("button", name="Save notification").click()
+                        page.wait_for_function(
+                            "() => document.querySelector('[data-notification-phase]')?.dataset.notificationPhase === 'acknowledged'",
+                            timeout=8000,
+                        )
+                    name = f"notifications-{state}-{size}-{theme}"
+                    page.evaluate("(name) => { document.documentElement.dataset.captureName = name }", name)
+                    shoot(page, out, source, "/status/status.html", width, height, theme, frames)
+                    session.close_page()
+    finally:
+        session.close_page()
+        session.stop_notifications_backend()
+
+
 def main() -> None:
     out = Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "devproxy-v231-pixels"
     if not out.is_absolute():
@@ -408,6 +502,7 @@ def main() -> None:
         shoot(page, out, source, "/status/status.html", 390, 844, "light", frames)
         session.close_page()
         capture_settings(browser, out, source, frames)
+        capture_notification_rules(browser, out, source, frames)
         browser.close()
     manifest = {"source": source, "integratedWorkspace": True, "frames": frames}
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")

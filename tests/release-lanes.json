@@ -30,6 +30,8 @@
       "tests/security/notification-bridge-containment-policy.test.cjs",
       "tests/security/notification-bridge-readonly-policy-probe.test.cjs",
       "tests/security/notification-bridge-status-thirdparty-script-trust.test.cjs",
+      "tests/security/notification-rule-review.test.cjs",
+      "tests/security/notification-store-read.test.mjs",
       "tests/security/p0-restoration-evidence.test.cjs",
       "tests/security/pierloom-reports-evidence.test.cjs",
       "tests/security/private-config-snapshot.test.mjs",
@@ -200,6 +202,7 @@
       "tests/security/v236-readiness-allowlist.test.cjs"
     ],
     "nginx-fixture": [
+      "tests/security/notification-store-nginx.test.cjs",
       "tests/security/v171-four-auth-prefix-nginx.test.cjs",
       "tests/security/v190-eight-api-native-nginx.test.cjs",
       "tests/security/v215-frontend-install-nginx.test.cjs",
@@ -234,7 +237,8 @@
       "tests/visuals/test_pierloom_adaptive_applications_browser.py",
       "tests/visuals/test_pierloom_route_review_browser.py",
       "tests/visuals/test_pierloom_first_use_recovery_browser.py",
-      "tests/visuals/test_pierloom_connect_contrast_browser.py"
+      "tests/visuals/test_pierloom_connect_contrast_browser.py",
+      "tests/visuals/test_pierloom_notification_rules_browser.py"
     ],
     "blocked-capability": [
       {

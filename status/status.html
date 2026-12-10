@@ -947,6 +947,7 @@
     </div>
 
     <script src="/status/monitoring-settings.v231-6074746ce7cb.js"></script>
+    <script src="/status/notification-rules.v232-c4a94ea60ffe.js"></script>
     <script src="/status/vendor/marked.min.js"></script>
     <script src="/status/vendor/purify.min.js"></script>
     <script>
@@ -1246,7 +1247,7 @@
       const NOTIF_SERVICE_STATUS_ENDPOINT = `${NOTIF_BRIDGE_BASE}/service/status`;
       const NOTIF_SERVICE_INSTALL_ENDPOINT = `${NOTIF_BRIDGE_BASE}/service/install`;
       const NOTIF_SERVICE_UNINSTALL_ENDPOINT = `${NOTIF_BRIDGE_BASE}/service/uninstall`;
-      const NOTIF_STORE_API_PATH = 'notifications'; // GET/POST (best-effort; UI falls back to localStorage)
+      const NOTIF_STORE_API_PATH = 'notifications'; // conditional GET/POST; no local cache
 
       // Modal Dialog System (replaces browser alert/confirm)
       function showDialog(options) {
@@ -1257,12 +1258,7 @@
         return `${source || 'unknown'}::${route || ''}`;
       }
 
-      function loadNotificationsStoreLocal(){
-        try { return JSON.parse(localStorage.getItem(NOTIF_STORE_LOCAL_KEY) || '{}'); } catch { return {}; }
-      }
-      function saveNotificationsStoreLocal(store){
-        localStorage.setItem(NOTIF_STORE_LOCAL_KEY, JSON.stringify(store || {}));
-      }
+      // Legacy key is left in the browser and is neither read nor deleted.
       function apiPathForNotifications(){
         try {
           if (window.DTP && window.DTP.config && typeof window.DTP.config.apiPath === 'function') {
@@ -1271,36 +1267,6 @@
         } catch {}
         return `/devproxy/api/${NOTIF_STORE_API_PATH}`;
       }
-      async function loadNotificationsStore(){
-        // Prefer API if present, fall back to local storage
-        const url = apiPathForNotifications();
-        try {
-          const res = await fetch(url, { headers: { 'ngrok-skip-browser-warning':'true' } });
-          if (res.ok) {
-            const json = await res.json();
-            // Cache locally as well (makes the UI resilient when API is offline)
-            saveNotificationsStoreLocal(json);
-            return json;
-          }
-        } catch {}
-        return loadNotificationsStoreLocal();
-      }
-      async function saveNotificationsStore(store){
-        // Always persist locally first
-        saveNotificationsStoreLocal(store);
-        const url = apiPathForNotifications();
-        try {
-          await fetch(url, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'ngrok-skip-browser-warning':'true'
-            },
-            body: JSON.stringify(store || {})
-          });
-        } catch {}
-      }
-
       function makeNotifId(){
         try { return `n_${crypto.randomUUID()}`; } catch { return `n_${Date.now()}_${Math.random().toString(16).slice(2)}`; }
       }
@@ -1652,656 +1618,57 @@
         closeBtn.focus();
       }
 
-      async function openNotificationsModal(ctx){
+      async function sendTestNotification(n, route){
+        const actType = (n?.action?.type || 'text').toLowerCase();
+        if (actType !== 'text') {
+          await showDialog({ title: 'Test Not Available', message: 'Only Text notifications can be tested right now.' });
+          return;
+        }
+        const rec = n?.action?.recipients || [];
+        const recipients = Array.isArray(rec) ? rec.map(r => String(r).trim()).filter(Boolean) : String(rec).split(',').map(r => r.trim()).filter(Boolean);
+        if (!recipients.length) {
+          await showDialog({ title: 'No Recipients', message: 'Add at least one recipient before sending a test.' });
+          return;
+        }
+        const ok = await showDialog({
+          type: 'confirm',
+          title: 'Send Test Notification',
+          message: 'Send a test notification for ' + route + '?',
+          okText: 'Send Test',
+          cancelText: 'Cancel'
+        });
+        if (!ok) return;
+        try {
+          const resp = await authorizedBridgeFetch(NOTIF_TEST_ENDPOINT, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              recipients,
+              subject: 'TEST: ' + (n?.message?.subject || 'Dev Tunnel Proxy notification'),
+              message: 'Test notification for ' + route
+            })
+          }, true);
+          if (resp.ok) await showDialog({ title: 'Test Sent', message: 'Test notification sent.' });
+          else await showDialog({ title: 'Test Failed', message: 'The notifications bridge did not accept the test.' });
+        } catch (e) {
+          await showDialog({ title: 'Test Failed', message: (e && e.message) || 'The notifications bridge is not paired.' });
+        }
+      }
+
+      function openNotificationsModal(ctx){
         const route = ctx?.route;
         const source = ctx?.source || ctx?.meta?.sourceFile || 'unknown';
-        const upstream = ctx?.meta?.upstream || routesData?.metadata?.[route]?.upstream || '';
-        const routeKey = notifKeyForRoute(route, source);
-
-        const store = await loadNotificationsStore();
-        if (!store.routes) store.routes = {};
-        if (!store.routes[routeKey]) {
-          store.routes[routeKey] = { route, source, notifications: [] };
-          await saveNotificationsStore(store);
+        if (!window.DevProxyNotificationRules || typeof window.DevProxyNotificationRules.open !== 'function') {
+          showDialog({ title: 'Notifications unavailable', message: 'Notification editing is not available in this page.' });
+          return;
         }
-
-        const backdrop = document.createElement('div');
-        backdrop.className = 'backdrop';
-
-        const modal = document.createElement('div');
-        modal.className = 'modal';
-
-        // Close on backdrop click
-        backdrop.addEventListener('click', (e) => {
-          if (e.target === backdrop) backdrop.remove();
+        window.DevProxyNotificationRules.open({
+          route,
+          source,
+          apiPath: apiPathForNotifications(),
+          externalDefault: !!(globalNgrokUrl && globalNgrokUrl !== 'not discovered'),
+          sendTest: (rule) => sendTestNotification(rule, route)
         });
-
-        let view = { mode: 'list', editingId: null, step: 0, draft: null };
-
-        function getRouteNotifications(){
-          const arr = store.routes?.[routeKey]?.notifications || [];
-          return Array.isArray(arr) ? arr : [];
-        }
-        function setRouteNotifications(arr){
-          store.routes[routeKey].notifications = arr;
-        }
-
-        function upsertNotification(notif){
-          const all = getRouteNotifications();
-          const idx = all.findIndex(n => n.id === notif.id);
-          if (idx >= 0) all[idx] = notif;
-          else all.push(notif);
-          setRouteNotifications(all);
-        }
-
-        function removeNotification(id){
-          const all = getRouteNotifications().filter(n => n.id !== id);
-          setRouteNotifications(all);
-        }
-
-        function summarize(n){
-          const p = n?.conditions?.proxyExternallyAccessible ? 'Proxy: external' : 'Proxy: local-only';
-          const s = (n?.conditions?.containerState || 'running').toLowerCase();
-          const act = (n?.action?.type || 'text').toLowerCase();
-          const rec = (n?.action?.recipients || []);
-          const recStr = Array.isArray(rec) ? joinRecipients(rec) : (rec || '');
-          return {
-            line1: `Status: ${s}`,
-            line2: `${p} • ${act.toUpperCase()} → ${recStr || 'recipient(s)'}`
-          };
-        }
-
-        async function sendTestNotification(n){
-          const actType = (n?.action?.type || 'text').toLowerCase();
-          if (actType !== 'text') {
-            await showDialog({
-              title: 'Test Not Available',
-              message: 'Only Text notifications can be tested right now.'
-            });
-            return;
-          }
-
-          const rec = n?.action?.recipients || [];
-          const recipients = Array.isArray(rec)
-            ? rec.map(r => String(r).trim()).filter(Boolean)
-            : String(rec).split(',').map(r => r.trim()).filter(Boolean);
-
-          if (!recipients.length) {
-            await showDialog({
-              title: 'No Recipients',
-              message: 'Add at least one recipient before sending a test.'
-            });
-            return;
-          }
-
-          const subj = (n?.message?.subject || 'Dev Tunnel Proxy notification').toString();
-          const body = (n?.message?.body || '').toString();
-
-          const testSubject = `TEST: ${subj}`;
-          const testBody = `Test notification for ${route}\n\n${body}`;
-
-          const ok = await showDialog({
-            type: 'confirm',
-            title: 'Send Test Notification',
-            message: `Send a test to:\n\n${recipients.join(', ')}\n\nRoute: ${route}`,
-            okText: 'Send Test',
-            cancelText: 'Cancel'
-          });
-          if (!ok) return;
-
-          try {
-            const resp = await authorizedBridgeFetch(NOTIF_TEST_ENDPOINT, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                recipients,
-                subject: testSubject,
-                message: testBody
-              })
-            },true);
-
-            let payload = null;
-            try { payload = await resp.json(); } catch {}
-
-            if (resp.ok) {
-              await showDialog({
-                title: 'Test Sent',
-                message: `Test notification sent to ${recipients.join(', ')}!\n\nIf this is your first time, macOS may have prompted for automation permission.\n\nTo grant permission:\n1. Open System Settings → Privacy & Security → Automation\n2. Look for "node" in the list\n3. Check the box next to "Messages"`
-              });
-            } else {
-              const detail = payload?.error || JSON.stringify(payload || {}) || `HTTP ${resp.status}`;
-              const helpText = detail.includes('not authorized') || detail.includes('permission')
-                ? '\n\nPermission Issue:\n1. Open System Settings → Privacy & Security → Automation\n2. Look for "node" and enable "Messages"\n\nOr run: open "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation"'
-                : '\n\nIs the macOS notifications bridge running?\nRun: node macos/notifications-bridge.js';
-              await showDialog({
-                title: 'Test Failed',
-                message: `${detail}${helpText}`
-              });
-            }
-          } catch (e) {
-            await showDialog({
-              title: 'Test Failed',
-              message: `${e?.message || e}\n\nIs the macOS notifications bridge running?\nRun: node macos/notifications-bridge.js`
-            });
-          }
-        }
-
-        function render(){
-          modal.innerHTML = '';
-
-          // Header
-          const header = document.createElement('div');
-          header.className = 'notif-header';
-
-          const title = document.createElement('div');
-          title.className = 'title';
-          title.innerHTML = `<h2 style="margin:0">Notification Settings</h2><small>${escapeHtml(source)} • <span style="font-family:var(--mono, monospace)">${escapeHtml(route)}</span></small>`;
-          header.appendChild(title);
-
-          const actions = document.createElement('div');
-          actions.className = 'notif-actions';
-
-          const addBtn = document.createElement('button');
-          addBtn.className = 'btn';
-          addBtn.textContent = '+';
-          addBtn.title = 'Add notification';
-          addBtn.addEventListener('click', () => {
-            startWizard(null);
-          });
-
-          const closeBtn = document.createElement('button');
-          closeBtn.className = 'btn';
-          closeBtn.textContent = '×';
-          closeBtn.title = 'Close';
-          closeBtn.addEventListener('click', () => backdrop.remove());
-
-          if (view.mode === 'wizard') actions.appendChild(closeBtn);
-          else {
-            actions.appendChild(addBtn);
-            actions.appendChild(closeBtn);
-          }
-          header.appendChild(actions);
-          modal.appendChild(header);
-
-          const divider = document.createElement('div');
-          divider.className = 'notif-divider';
-          modal.appendChild(divider);
-
-          if (view.mode === 'wizard') {
-            renderWizard();
-            return;
-          }
-
-          // List
-          const list = document.createElement('div');
-          list.className = 'notif-list';
-
-          const all = getRouteNotifications();
-          const active = all.filter(n => !n.recycledAt);
-          const recycled = all.filter(n => !!n.recycledAt);
-
-          if (active.length === 0) {
-            const empty = document.createElement('div');
-            empty.className = 'notif-empty';
-            empty.innerHTML = `No notifications configured for this route yet.`;
-            list.appendChild(empty);
-          } else {
-            active.forEach(n => list.appendChild(renderNotificationItem(n, false)));
-          }
-
-          if (recycled.length > 0) {
-            const recHdr = document.createElement('div');
-            recHdr.className = 'notif-inlineNote';
-            recHdr.style.marginTop = '6px';
-            recHdr.textContent = `Recycled (${recycled.length})`;
-            list.appendChild(recHdr);
-            recycled.forEach(n => list.appendChild(renderNotificationItem(n, true)));
-          }
-
-          modal.appendChild(list);
-        }
-
-        function renderNotificationItem(n, isRecycled){
-          const wrap = document.createElement('div');
-          wrap.className = 'notif-item' + (isRecycled ? ' recycled' : '');
-
-          const row = document.createElement('div');
-          row.className = 'notif-row';
-
-          const summary = document.createElement('div');
-          summary.className = 'notif-summary';
-          const s = summarize(n);
-          summary.innerHTML = `<div class="line1">${escapeHtml(s.line1)}</div><div class="line2">${escapeHtml(s.line2.trim())}</div>`;
-          row.appendChild(summary);
-
-          const controls = document.createElement('div');
-          controls.className = 'notif-controls';
-
-          const enabledPill = document.createElement('span');
-          enabledPill.className = 'notif-pill ' + (n.enabled ? 'ok' : 'warn');
-          enabledPill.innerHTML = n.enabled ? 'enabled' : 'disabled';
-          controls.appendChild(enabledPill);
-
-          const toggleBtn = document.createElement('button');
-          toggleBtn.className = 'btn-small';
-          toggleBtn.textContent = n.enabled ? 'Disable' : 'Enable';
-          toggleBtn.title = n.enabled ? 'Disable' : 'Enable';
-          toggleBtn.addEventListener('click', async (e) => {
-            e.preventDefault(); e.stopPropagation();
-            n.enabled = !n.enabled;
-            n.updatedAt = new Date().toISOString();
-            upsertNotification(n);
-            await saveNotificationsStore(store);
-            render();
-          });
-          controls.appendChild(toggleBtn);
-
-          const editBtn = document.createElement('button');
-          editBtn.className = 'btn-small';
-          editBtn.textContent = 'Edit';
-          editBtn.title = 'Edit';
-          editBtn.addEventListener('click', (e) => {
-            e.preventDefault(); e.stopPropagation();
-            startWizard(n);
-          });
-          controls.appendChild(editBtn);
-
-          const testBtn = document.createElement('button');
-          testBtn.className = 'btn-small';
-          testBtn.textContent = 'Test';
-          testBtn.title = 'Send test';
-          testBtn.disabled = !!n.recycledAt || ((n?.action?.type || 'text').toLowerCase() !== 'text');
-          testBtn.addEventListener('click', async (e) => {
-            e.preventDefault(); e.stopPropagation();
-            await sendTestNotification(n);
-          });
-          controls.appendChild(testBtn);
-
-          const recycleBtn = document.createElement('button');
-          recycleBtn.className = 'btn-small';
-          recycleBtn.textContent = isRecycled ? 'Restore' : 'Recycle';
-          recycleBtn.title = isRecycled ? 'Restore' : 'Recycle';
-          recycleBtn.addEventListener('click', async (e) => {
-            e.preventDefault(); e.stopPropagation();
-            if (isRecycled) {
-              delete n.recycledAt;
-            } else {
-              n.recycledAt = new Date().toISOString();
-            }
-            n.updatedAt = new Date().toISOString();
-            upsertNotification(n);
-            await saveNotificationsStore(store);
-            render();
-          });
-          controls.appendChild(recycleBtn);
-
-          row.appendChild(controls);
-          wrap.appendChild(row);
-
-          // pills row
-          const pills = document.createElement('div');
-          pills.style.marginTop = '8px';
-          pills.style.display = 'flex';
-          pills.style.gap = '8px';
-          pills.style.flexWrap = 'wrap';
-          const p1 = document.createElement('span');
-          p1.className = 'notif-pill';
-          p1.textContent = (n.conditions?.proxyExternallyAccessible ? '🌐 External' : '🏠 Local');
-          const p3 = document.createElement('span');
-          p3.className = 'notif-pill';
-          p3.textContent = `📊 ${(n.conditions?.containerState || 'running').charAt(0).toUpperCase() + (n.conditions?.containerState || 'running').slice(1)}`;
-          const p4 = document.createElement('span');
-          p4.className = 'notif-pill';
-          p4.textContent = `💬 ${(n.action?.type || 'text').toUpperCase()}`;
-          pills.appendChild(p1); pills.appendChild(p3); pills.appendChild(p4);
-          wrap.appendChild(pills);
-
-          return wrap;
-        }
-
-        function startWizard(existing){
-          view.mode = 'wizard';
-          view.step = 0;
-          const base = existing ? JSON.parse(JSON.stringify(existing)) : null;
-          const proxyDefault = !!(globalNgrokUrl && globalNgrokUrl !== 'not discovered');
-
-          view.draft = base || {
-            id: makeNotifId(),
-            enabled: true,
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-            conditions: {
-              proxyExternallyAccessible: proxyDefault,
-              containerState: 'running'
-            },
-            action: {
-              type: 'text',
-              recipients: []
-            },
-            message: {
-              subject: '',
-              body: ''
-            },
-            _touched: { subject: false, body: false }
-          };
-
-          // Ensure recipients are in array form
-          if (!Array.isArray(view.draft.action.recipients)) {
-            view.draft.action.recipients = splitRecipients(view.draft.action.recipients || '');
-          }
-
-          // Apply defaults for message if empty
-          const dm = defaultMessageFor({
-            route,
-            proxyExternallyAccessible: view.draft.conditions.proxyExternallyAccessible,
-            containerState: view.draft.conditions.containerState
-          });
-          if (!view.draft.message.subject) view.draft.message.subject = dm.subject;
-          if (!view.draft.message.body) view.draft.message.body = dm.body;
-          render();
-        }
-
-        function renderWizard(){
-          const w = document.createElement('div');
-          w.className = 'notif-wiz';
-
-          const steps = document.createElement('div');
-          steps.className = 'notif-steps';
-          ['Conditions', 'Action', 'Message'].forEach((name, idx) => {
-            const s = document.createElement('div');
-            const isCompleted = idx < view.step;
-            const isActive = view.step === idx;
-            s.className = 'notif-step' + (isActive ? ' active' : '') + (isCompleted ? ' completed' : '');
-            s.textContent = `${idx+1}. ${name}`;
-            if (isCompleted) {
-              s.addEventListener('click', () => {
-                view.step = idx;
-                render();
-              });
-            }
-            steps.appendChild(s);
-          });
-          w.appendChild(steps);
-
-          const draft = view.draft;
-
-          if (view.step === 0) {
-            const grid = document.createElement('div');
-            grid.className = 'notif-grid';
-
-            // Proxy externally accessible
-            const f1 = document.createElement('div');
-            f1.className = 'notif-field';
-            f1.innerHTML = `<label>Proxy (externally accessible)</label>`;
-            const rr = document.createElement('div');
-            rr.className = 'notif-radioRow';
-            const yes = radioChip('proxyExternal', 'Yes', draft.conditions.proxyExternallyAccessible === true);
-            const no = radioChip('proxyExternal', 'No', draft.conditions.proxyExternallyAccessible === false);
-            rr.appendChild(yes.wrap); rr.appendChild(no.wrap);
-            f1.appendChild(rr);
-            f1.appendChild(hint('If "Yes": trigger when proxy is external AND endpoint status changes. If "No": trigger only when proxy goes down (endpoint status is ignored).'));
-            grid.appendChild(f1);
-
-            // Endpoint Status
-            const f3 = document.createElement('div');
-            f3.className = 'notif-field';
-            f3.id = 'endpointStatusField';
-            f3.innerHTML = `<label>Endpoint Status</label>`;
-            const rr2 = document.createElement('div');
-            rr2.className = 'notif-radioRow';
-            ['running','stopped'].forEach((s) => {
-              const chip = radioChip('containerState', s[0].toUpperCase()+s.slice(1), (draft.conditions.containerState||'running') === s);
-              rr2.appendChild(chip.wrap);
-            });
-            f3.appendChild(rr2);
-            f3.appendChild(hint('Trigger when the upstream endpoint is running (responding) or stopped (not responding).'));
-            grid.appendChild(f3);
-
-            w.appendChild(grid);
-
-            // Function to toggle endpoint status visibility
-            function updateEndpointStatusVisibility() {
-              const showEndpointStatus = draft.conditions.proxyExternallyAccessible === true;
-              f3.style.display = showEndpointStatus ? 'block' : 'none';
-              // When proxy is not external (No), we only care about proxy down, so set a default
-              if (!showEndpointStatus) {
-                draft.conditions.containerState = 'stopped';
-              }
-            }
-
-            // Wire radios
-            yes.input.addEventListener('change', () => {
-              draft.conditions.proxyExternallyAccessible = true;
-              updateEndpointStatusVisibility();
-              maybeUpdateDefaults();
-            });
-            no.input.addEventListener('change', () => {
-              draft.conditions.proxyExternallyAccessible = false;
-              updateEndpointStatusVisibility();
-              maybeUpdateDefaults();
-            });
-            rr2.querySelectorAll('input[name="containerState"]').forEach((inp) => {
-              inp.addEventListener('change', () => {
-                draft.conditions.containerState = inp.value;
-                maybeUpdateDefaults();
-              });
-            });
-
-            // Set initial visibility
-            updateEndpointStatusVisibility();
-          }
-
-          if (view.step === 1) {
-            const grid = document.createElement('div');
-            grid.className = 'notif-grid';
-
-            const f1 = document.createElement('div');
-            f1.className = 'notif-field';
-            f1.innerHTML = `<label>Action type</label>`;
-            const rr = document.createElement('div');
-            rr.className = 'notif-radioRow';
-            const text = radioChip('actionType', 'Text (default)', (draft.action.type||'text') === 'text');
-            const email = radioChip('actionType', 'Email (disabled)', (draft.action.type||'text') === 'email');
-            email.input.disabled = true;
-            email.wrap.style.opacity = '.55';
-            rr.appendChild(text.wrap); rr.appendChild(email.wrap);
-            f1.appendChild(rr);
-            f1.appendChild(hint('Email is planned, but currently disabled.'));
-            grid.appendChild(f1);
-
-            const f2 = document.createElement('div');
-            f2.className = 'notif-field';
-            f2.innerHTML = `<label>Recipients</label>`;
-            const inp = document.createElement('input');
-            inp.type = 'text';
-            inp.placeholder = '+15125551212, +15125559876';
-            inp.value = joinRecipients(draft.action.recipients || []);
-            inp.addEventListener('input', () => {
-              draft.action.recipients = splitRecipients(inp.value);
-            });
-            f2.appendChild(inp);
-            f2.appendChild(hint('One (required) or more recipients. Separate values with commas or spaces.'));
-            grid.appendChild(f2);
-
-            w.appendChild(grid);
-
-            text.input.addEventListener('change', () => {
-              draft.action.type = 'text';
-            });
-          }
-
-          if (view.step === 2) {
-            const grid = document.createElement('div');
-            grid.className = 'notif-grid';
-
-            const f1 = document.createElement('div');
-            f1.className = 'notif-field';
-            f1.innerHTML = `<label>Subject</label>`;
-            const inp = document.createElement('input');
-            inp.type = 'text';
-            inp.value = draft.message.subject || '';
-            inp.addEventListener('input', () => {
-              draft.message.subject = inp.value;
-              draft._touched = draft._touched || { subject:false, body:false };
-              draft._touched.subject = true;
-            });
-            f1.appendChild(inp);
-            f1.appendChild(hint('Default subject is generated from the selected conditions.'));
-            grid.appendChild(f1);
-
-            const f2 = document.createElement('div');
-            f2.className = 'notif-field';
-            f2.innerHTML = `<label>Message</label>`;
-            const ta = document.createElement('textarea');
-            ta.value = draft.message.body || '';
-            ta.addEventListener('input', () => {
-              draft.message.body = ta.value;
-              draft._touched = draft._touched || { subject:false, body:false };
-              draft._touched.body = true;
-            });
-            f2.appendChild(ta);
-            f2.appendChild(hint('Default message is generated from the selected conditions.'));
-            grid.appendChild(f2);
-
-            w.appendChild(grid);
-          }
-
-          const toolbar = document.createElement('div');
-          toolbar.className = 'toolbar';
-
-          const next = document.createElement('button');
-          next.className = 'btn';
-          next.textContent = view.step === 2 ? 'Save' : 'Next';
-          next.addEventListener('click', async () => {
-            const err = validateStep(view.step, view.draft);
-            if (err) { 
-              await showDialog({
-                title: 'Validation Error',
-                message: err
-              });
-              return;
-            }
-            if (view.step < 2) { view.step++; render(); return; }
-            // Save
-            const n = view.draft;
-            n.updatedAt = new Date().toISOString();
-            // Normalize
-            n.action.recipients = Array.isArray(n.action.recipients) ? n.action.recipients : splitRecipients(n.action.recipients || '');
-            delete n._touched;
-            upsertNotification(n);
-            await saveNotificationsStore(store);
-            view.mode = 'list';
-            view.draft = null;
-            render();
-          });
-
-          const resetDefaults = document.createElement('button');
-          resetDefaults.className = 'btn';
-          resetDefaults.textContent = 'Reset defaults';
-          resetDefaults.title = 'Regenerate subject/message from the current conditions';
-          resetDefaults.addEventListener('click', () => {
-            const dm = defaultMessageFor({
-              route,
-              proxyExternallyAccessible: draft.conditions.proxyExternallyAccessible,
-              containerState: draft.conditions.containerState
-            });
-            draft.message.subject = dm.subject;
-            draft.message.body = dm.body;
-            draft._touched = { subject: false, body: false };
-            render();
-          });
-
-          if (view.step === 2) toolbar.appendChild(resetDefaults);
-          toolbar.appendChild(next);
-          w.appendChild(toolbar);
-
-          modal.appendChild(w);
-        }
-
-        function validateStep(step, d){
-          if (step === 0) {
-            if (d.conditions.proxyExternallyAccessible !== true && d.conditions.proxyExternallyAccessible !== false) return 'Select whether the proxy must be externally accessible.';
-            // Only require containerState if proxy is external (Yes)
-            if (d.conditions.proxyExternallyAccessible === true && !d.conditions.containerState) return 'Pick a status.';
-          }
-          if (step === 1) {
-            const rec = d.action.recipients || [];
-            const list = Array.isArray(rec) ? rec : splitRecipients(rec);
-            if (list.length === 0) return 'Add at least one recipient.';
-            
-            // Check for duplicate notifications with same conditions and action
-            const all = getRouteNotifications();
-            const duplicate = all.find(n => {
-              // Skip checking against itself if editing
-              if (n.id === d.id) return false;
-              // Skip recycled notifications
-              if (n.recycledAt) return false;
-              // Check if conditions match
-              const conditionsMatch = 
-                n.conditions?.proxyExternallyAccessible === d.conditions?.proxyExternallyAccessible &&
-                n.conditions?.containerState === d.conditions?.containerState;
-              // Check if action type matches
-              const actionTypeMatch = (n.action?.type || 'text') === (d.action?.type || 'text');
-              // Check if recipients overlap
-              const nRecipients = Array.isArray(n.action?.recipients) ? n.action.recipients : splitRecipients(n.action?.recipients || '');
-              const dRecipients = Array.isArray(rec) ? rec : list;
-              const recipientsOverlap = nRecipients.some(r => dRecipients.includes(r));
-              
-              return conditionsMatch && actionTypeMatch && recipientsOverlap;
-            });
-            
-            if (duplicate) {
-              const proxyLabel = duplicate.conditions?.proxyExternallyAccessible ? 'external' : 'local-only';
-              const statusLabel = (duplicate.conditions?.containerState || 'running').toLowerCase();
-              return `You already have a notification configured for these conditions (${proxyLabel}, ${statusLabel}) with overlapping recipients. Please use different conditions or recipients.`;
-            }
-          }
-          if (step === 2) {
-            if (!(d.message.subject||'').trim()) return 'Subject is required.';
-            if (!(d.message.body||'').trim()) return 'Message is required.';
-          }
-          return null;
-        }
-
-        function maybeUpdateDefaults(){
-          const d = view.draft;
-          if (!d) return;
-          const dm = defaultMessageFor({
-            route,
-            proxyExternallyAccessible: d.conditions.proxyExternallyAccessible,
-            containerState: d.conditions.containerState
-          });
-          const touched = d._touched || { subject:false, body:false };
-          if (!touched.subject) d.message.subject = dm.subject;
-          if (!touched.body) d.message.body = dm.body;
-        }
-
-        function radioChip(name, label, checked){
-          const wrap = document.createElement('label');
-          wrap.className = 'notif-radio';
-          const input = document.createElement('input');
-          input.type = 'radio';
-          input.name = name;
-          input.value = label.toLowerCase();
-          input.checked = !!checked;
-          const span = document.createElement('span');
-          span.textContent = label;
-          wrap.appendChild(input); wrap.appendChild(span);
-          return { wrap, input };
-        }
-        function hint(text){
-          const h = document.createElement('div');
-          h.className = 'hint';
-          h.textContent = text;
-          return h;
-        }
-        function escapeHtml(str){
-          return (str||'').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','\'':'&#39;'}[c]));
-        }
-
-        backdrop.appendChild(modal);
-        document.body.appendChild(backdrop);
-        render();
       }
 
       function routeDepth(r){ return (r||'').split('/').filter(Boolean).length; }
