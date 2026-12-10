@@ -469,3 +469,30 @@ test('notification store HTTP receipts and conditional writes on a disposable na
     assert.deepEqual((await request('GET')).result,a);
   } finally { fs.rmSync(dir,{recursive:true,force:true}); }
 });
+
+
+/* Native byte-stream contract; no listener, host store or owner data. */
+test('notification request bytes preserve UTF-8 and enforce the wire budget', async () => {
+  const {EventEmitter} = require('node:events');
+  const src = readFileSync(new URL('../../utils/notificationsAPI.js', import.meta.url), 'utf8');
+  const start = src.indexOf('function readBody(req)');
+  const end = src.indexOf('const server = http.createServer', start);
+  assert.ok(start >= 0 && end > start);
+  const readBody = new Function(src.slice(start, end) + '\nreturn readBody;')();
+  async function feed(chunks) {
+    const req = new EventEmitter();
+    req.destroy = () => {};
+    const result = readBody(req);
+    for (const chunk of chunks) req.emit('data', chunk);
+    req.emit('end');
+    return result;
+  }
+  const original = JSON.stringify({routes:{a:{notifications:[{text:'caf\u00e9 \ud83c\udf0a'}]}}});
+  const bytes = Buffer.from(original);
+  assert.equal(await feed(Array.from(bytes, b => Buffer.from([b]))), original);
+  await assert.rejects(feed([Buffer.from('\u00e9'.repeat(1_000_001))]), e => e.status === 413);
+  await assert.rejects(feed([Buffer.from([0xc3]), Buffer.from([0x28])]), e => e.status === 400);
+  await assert.rejects(feed([Buffer.from([0xc3])]), e => e.status === 400);
+  const exact = '\u00e9'.repeat(1_000_000);
+  assert.equal(await feed([Buffer.from(exact)]), exact);
+});

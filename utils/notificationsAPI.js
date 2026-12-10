@@ -135,16 +135,44 @@ function sendJson(res, status, obj, evidence = {}) {
 
 function readBody(req) {
   return new Promise((resolve, reject) => {
-    let buf = '';
+    const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+    let buf = '', bytes = 0, settled = false;
+    function fail(error) {
+      if (settled) return;
+      settled = true;
+      buf = '';
+      reject(error);
+    }
+    function invalidEncoding() {
+      fail(Object.assign(new Error('Invalid UTF-8'), { status: 400 }));
+    }
     req.on('data', (chunk) => {
-      buf += chunk;
-      if (buf.length > 2_000_000) { // 2MB guard
-        reject(new Error('Payload too large'));
-        req.destroy();
+      if (settled) return;
+      const data = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      bytes += data.length;
+      if (bytes > 2_000_000) {
+        fail(Object.assign(new Error('Payload too large'), { status: 413 }));
+        return;
+      }
+      try {
+        buf += decoder.decode(data, { stream: true });
+      } catch {
+        invalidEncoding();
       }
     });
-    req.on('end', () => resolve(buf));
-    req.on('error', reject);
+    req.on('end', () => {
+      if (settled) return;
+      try {
+        buf += decoder.decode();
+      } catch {
+        invalidEncoding();
+        return;
+      }
+      settled = true;
+      resolve(buf);
+    });
+    req.on('error', fail);
+    req.on('aborted', () => fail(Object.assign(new Error('Request aborted'), { status: 400 })));
   });
 }
 
@@ -180,6 +208,7 @@ const server = http.createServer(async (req, res) => {
   } catch (err) {
     if (err?.status === 400) return sendJson(res, 400, { error: 'Invalid notification store or revision' });
     if (err?.status === 412) return sendJson(res, 412, { error: 'Notification store revision changed' });
+    if (err?.status === 413) return sendJson(res, 413, { error: 'Notification payload too large' }, { Connection: 'close' });
     return sendJson(res, 500, { error: 'Notification store unavailable' });
   }
 });
