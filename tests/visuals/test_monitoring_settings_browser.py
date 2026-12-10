@@ -246,5 +246,42 @@ class MonitoringSettingsTests(unittest.TestCase):
                 self.assertEqual(self.posts(),[])
         self.clean()
 
+
+    def test_stalled_post_body_requires_deliberate_reconciliation(self):
+        p=self.open(390,844,"dark")
+        self.ready(p)
+        # Keep the actual component, real intercepted HTTP request and its
+        # deadline. Hold only the POST response body at the browser boundary.
+        p.evaluate("""() => {
+          const original = window.fetch.bind(window);
+          window.fetch = async (url, options) => {
+            const response = await original(url, options);
+            if (options.method !== 'POST') return response;
+            return {ok: response.ok, json: () => new Promise(resolve => {
+              window.releaseLateAutoScanBody = () => resolve({
+                ok:true, settings:{enabled:true,intervalSeconds:45}
+              });
+            })};
+          };
+        }""")
+        p.locator("#autoScanInterval").fill("45")
+        p.locator("#autoScanSave").click()
+        p.wait_for_function("typeof window.releaseLateAutoScanBody === 'function'")
+        expect(p.get_by_text("Save outcome uncertain",exact=True)).to_be_visible(timeout=15000)
+        expect(p.locator("#autoScanReportedLabel")).to_have_text("Previous reported configuration")
+        expect(p.locator("#autoScanEditLegend")).to_have_text("Your retained draft")
+        expect(p.locator("#autoScanInterval")).to_have_value("45")
+        expect(p.locator("#autoScanSave")).to_be_disabled()
+        self.assertEqual(len(self.posts()),1)
+        self.get_reply=(200,{"ok":True,"settings":{"enabled":True,"intervalSeconds":40}})
+        p.get_by_role("button",name="Check configuration").click()
+        expect(p.locator("#autoScanReported")).to_have_text("Enabled · 40 s")
+        expect(p.locator("#autoScanInterval")).to_have_value("45")
+        p.evaluate("window.releaseLateAutoScanBody()")
+        expect(p.locator("#autoScanReported")).to_have_text("Enabled · 40 s")
+        expect(p.get_by_text("Unsaved changes",exact=True)).to_be_visible()
+        self.assertEqual(len(self.posts()),1)
+        self.clean()
+
 if __name__=="__main__":
     unittest.main()
