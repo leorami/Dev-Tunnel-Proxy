@@ -13,6 +13,7 @@
     </script>
     <!-- Lucide Icons -->
     <script src="/status/vendor/lucide.min.js"></script>
+    <script src="/status/visual-language.v233-eaeec457c0d3.js"></script>
     <style>
       :root{--bg:#0b1220;--bg2:#0e1627;--panel:#101827;--panelGlass:rgba(16,24,39,.92);--appBgGlass:rgba(13,20,36,.95);--border:#1f2a44;--muted:#8a9bb7;--text:#e4ecfa;--heading:#cfe0ff;--chip:#1a2440;--chipBg:#132140;--chipBorder:#263455;--chipText:#b8c8e6;--ok:#16c784;--warn:#f59e0b;--err:#ef4444;--lnk:#7fb0ff;--sea-glass:#7ec8c3;--pacific:#3aa7d6;--btnBg:rgba(19,42,77,.45);--btnBorder:rgba(58,110,174,.55);--btnText:#cfe0ff;--btnBgHover:rgba(22,52,95,.6);--headerBg:rgba(10,16,30,.55);--codeBg:#0a1223;--codeBorder:#1b2a48;--glowOpacity:.10;--summaryGap:24px;--cardGap:16px;--font-display:"Avenir Next Condensed","Avenir Next",Montserrat,"Segoe UI",sans-serif;--font-body:ui-sans-serif,"Avenir Next","Segoe UI",Helvetica,Arial,sans-serif}
       :root[data-theme="light"]{--bg:#edf2fb;--bg2:#f7faff;--panel:#ffffff;--panelGlass:rgba(255,255,255,.88);--appBgGlass:rgba(255,255,255,.9);--border:#d6e0f5;--muted:#5b6b8a;--text:#0b1220;--heading:#0b1220;--chip:#e8eefc;--chipBg:#eef2ff;--chipBorder:#cddcff;--chipText:#0b1220;--ok:#0f9d6a;--warn:#b7791f;--err:#c24141;--lnk:#2d6cdf;--sea-glass:#2a9d8f;--pacific:#1d7aad;--btnBg:#eef2ff;--btnBorder:#bfd1ff;--btnText:#0b1220;--btnBgHover:#e2e8ff;--headerBg:rgba(255,255,255,.78);--codeBg:#f6f8ff;--codeBorder:#d6e0f5;--glowOpacity:.14;--cardGap:16px}
@@ -672,7 +673,17 @@
       body[data-page="status"] .app-card-identity{min-width:0;flex:1 1 120px}
       body[data-page="status"] .app-card-name{font-family:var(--font-body);font-size:17px;line-height:1.3;letter-spacing:-.015em;overflow-wrap:anywhere;color:var(--heading)}
       body[data-page="status"] .app-card-route{font:12px/1.5 ui-monospace,monospace;color:var(--muted);overflow-wrap:anywhere}
-      body[data-page="status"] .app-card-health{padding:4px 9px;border-radius:8px;max-width:100%;font-size:11px;line-height:1.4;font-weight:650;background:var(--chipBg);color:var(--text);overflow-wrap:anywhere}
+      body[data-page="status"] .app-card-health{display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:8px;max-width:100%;font-size:11px;line-height:1.4;font-weight:650;background:var(--chipBg);color:var(--text);overflow-wrap:anywhere}
+      body[data-page="status"] .visual-mark{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;line-height:0;vertical-align:middle}
+      @media(max-width:480px){body[data-page="status"] .app-card-health .visual-mark{display:none}}
+      body[data-page="status"] .icon-badge.is-text-only{display:none}
+      body[data-page="status"] .route-name{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%}
+      body[data-page="status"] .evidence-path{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+      body[data-page="status"] .evidence-path li{display:flex;align-items:center;gap:6px;min-width:0;max-width:100%;padding:4px 8px;border:1px solid var(--border);border-radius:8px;background:var(--panel);font-size:12px;line-height:1.4}
+      body[data-page="status"] .evidence-reading{font-weight:650;overflow-wrap:anywhere}
+      body[data-page="status"] .evidence-note,body[data-page="status"] .evidence-path-text{margin:6px 0 0;font-size:12px;line-height:1.4;color:var(--muted)}
+      body[data-page="status"] img.visual-state{display:block;width:min(160px,100%);height:auto;margin:8px 0 0}
+      @media (prefers-reduced-motion: reduce){body[data-page="status"] .evidence-path{transition:none}}
       body[data-page="status"] .app-card-health[data-attention="failing"]{color:var(--err);border:1px solid var(--err)}
       body[data-page="status"] .app-card-health:is([data-attention="warning"],[data-attention="mixed"],[data-attention="transport"]){color:var(--warn);border:1px solid var(--warn)}
       body[data-page="status"] .app-card-issue{margin:0;font-size:12px;line-height:1.5;font-weight:600;overflow-wrap:anywhere;color:var(--text)}
@@ -757,7 +768,7 @@
         <div class="card overviewCard">
           <div class="card-header-row">
             <div class="header-main">
-              <span class="icon-badge status"><i data-lucide="activity" stroke-width="2.5" style="width:18px;height:18px;"></i></span>
+              <span class="icon-badge status" data-visual-meaning="section.workspace" data-visual-purpose="section"></span>
               <div>
                 <p class="card-title">Workspace evidence</p>
                 <p class="card-subtitle">Last scan only; not live health. Open Health for the separate proxy observation.</p>
@@ -830,7 +841,7 @@
         <div class="card" id="appsCard">
           <div class="card-header-row">
             <div class="header-main">
-              <span class="icon-badge apps"><i data-lucide="boxes" stroke-width="2.5" style="width:18px;height:18px;"></i></span>
+              <span class="icon-badge apps" data-visual-meaning="section.applications" data-visual-purpose="section"></span>
               <div>
                 <p class="card-title">Applications</p>
                 <p class="card-subtitle">See what responded, what needs attention and the routes behind each application.</p>
@@ -845,7 +856,7 @@
           <div class="card hidden" id="conflictCard" data-dismissible="true">
             <div class="card-header-row">
               <div class="header-main">
-                <span class="icon-badge settings"><i data-lucide="alert-triangle" stroke-width="2.5" style="width:18px;height:18px;"></i></span>
+                <span class="icon-badge settings" data-visual-meaning="section.conflicts" data-visual-purpose="section"></span>
                 <div>
                   <p class="card-title">Route Conflicts</p>
                   <p class="card-subtitle">Historical observations; verify current configuration before acting</p>
@@ -891,6 +902,12 @@
                     <option value="depth">By depth</option>
                   </select>
                 </div>
+                <fieldset class="detail-level" id="visualMode">
+                  <legend>Visuals</legend>
+                  <label><input type="radio" name="visualMode" value="adaptive" checked /> Adaptive</label>
+                  <label><input type="radio" name="visualMode" value="icons" /> Icons</label>
+                  <label><input type="radio" name="visualMode" value="text" /> Text only</label>
+                </fieldset>
               </details>
               <div class="field app-search-field">
                 <label class="label" for="routeFilter">Search applications or routes</label>
@@ -908,7 +925,7 @@
           <summary>
             <div class="card-header-row">
               <div class="header-main">
-                <span class="icon-badge settings"><i data-lucide="settings" stroke-width="2.5" style="width:18px;height:18px;"></i></span>
+                <span class="icon-badge settings" data-visual-meaning="section.settings" data-visual-purpose="section"></span>
                 <div>
                   <p class="card-title">Settings</p>
                   <p class="card-subtitle">Notifications, logging, Auto-Scan</p>
@@ -993,6 +1010,70 @@
           window.lucide.createIcons();
         }
       }
+      function currentVisualMode(){
+        const value = preferences && preferences.visualMode;
+        return value === 'icons' || value === 'text' || value === 'adaptive' ? value : 'adaptive';
+      }
+      function currentThemeName(){
+        return document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+      }
+      function forcedColorsActive(){
+        try { return window.matchMedia('(forced-colors: active)').matches; } catch (error) { return false; }
+      }
+      function placeVisual(parent, meaning, purpose, size){
+        const language = window.OriginVisualLanguage;
+        if (!language || !parent) return null;
+        const resolved = language.resolveVisual(meaning, purpose, currentThemeName(), currentVisualMode(), { forcedColors: forcedColorsActive() });
+        if (!resolved || resolved.kind === 'text') return null;
+        const mark = language.createMark(resolved, { size: size, meaning: meaning });
+        if (!mark) return null;
+        const wrap = document.createElement('span');
+        wrap.className = 'visual-mark';
+        if (resolved.kind !== 'illustration') wrap.setAttribute('aria-hidden', 'true');
+        wrap.appendChild(mark);
+        parent.appendChild(wrap);
+        return wrap;
+      }
+      function applySectionVisuals(){
+        const language = window.OriginVisualLanguage;
+        document.querySelectorAll('[data-visual-meaning]').forEach((node) => {
+          node.replaceChildren();
+          if (!language) {
+            node.classList.add('is-text-only');
+            return;
+          }
+          const resolved = language.resolveVisual(node.dataset.visualMeaning, node.dataset.visualPurpose || 'section', currentThemeName(), currentVisualMode(), { forcedColors: forcedColorsActive() });
+          node.classList.toggle('is-text-only', !resolved || resolved.kind === 'text');
+          if (!resolved || resolved.kind === 'text') return;
+          const mark = language.createMark(resolved, { size: 18, meaning: node.dataset.visualMeaning });
+          if (mark) node.appendChild(mark);
+        });
+        refreshIcons();
+      }
+      function appendStateIllustration(slot, meaning){
+        const language = window.OriginVisualLanguage;
+        if (!slot || !language) return;
+        const resolved = language.resolveVisual(meaning, 'state', currentThemeName(), currentVisualMode(), { forcedColors: forcedColorsActive() });
+        if (!resolved || resolved.kind !== 'illustration') return;
+        const mark = language.createMark(resolved, { size: 160, meaning: meaning });
+        if (mark) slot.appendChild(mark);
+      }
+      function refreshThemedIllustrations(){
+        const language = window.OriginVisualLanguage;
+        if (!language) return;
+        document.querySelectorAll('img.visual-state[data-meaning]').forEach((image) => {
+          const resolved = language.resolveVisual(image.dataset.meaning, 'state', currentThemeName(), currentVisualMode(), { forcedColors: forcedColorsActive() });
+          if (!resolved || resolved.kind !== 'illustration') {
+            image.remove();
+            return;
+          }
+          if (!String(image.getAttribute('src') || '').endsWith('/' + resolved.file)) {
+            image.dataset.expectedSha256 = resolved.sha256;
+            image.src = '/status/' + resolved.file;
+          }
+        });
+        applySectionVisuals();
+      }
 
       // Bridge to open dashboard route creator modal from status page
       function initTheme(){
@@ -1024,6 +1105,7 @@
         tbtn.appendChild(createIcon(next==='light' ? 'moon' : 'sun', 18));
         tbtn.setAttribute('title', next==='light'?'Switch to dark':'Switch to light');
         refreshIcons();
+        refreshThemedIllustrations();
       }
       // Make logo/title clickable for branding
       (function enableHomeClicks(){
@@ -1816,10 +1898,8 @@
         const displayRoute = route.replace(/^\/+|\/+$/g, '');
         const routeName = document.createElement('span');
         routeName.className = 'route-name';
-        const routeIcon = createIcon('route', 14);
-        routeIcon.style.marginRight = '6px';
-        routeIcon.style.opacity = '0.7';
-        routeName.appendChild(routeIcon);
+        const roleMeaning = window.OriginVisualLanguage ? window.OriginVisualLanguage.meaningForRole(route) : 'role.route';
+        placeVisual(routeName, roleMeaning, 'navigation', 14);
         routeName.appendChild(document.createTextNode(displayRoute));
         titleSection.appendChild(routeName);
         header.appendChild(titleSection);
@@ -2052,6 +2132,7 @@
           for (const [label, value] of [['Applications', projected.cards.length], ['Technical routes', technical]]) {
             const chip = chipEl('', '');
             chip.dataset.appMetric = '1';
+            placeVisual(chip, label === 'Applications' ? 'nav.applications' : 'nav.technical', 'navigation', 14);
             const strong = document.createElement('strong');
             strong.textContent = label;
             chip.append(strong, document.createTextNode(' ' + String(value)));
@@ -2079,6 +2160,9 @@
         const paint = (card, forceOpen) => {
           const article = document.createElement('article');
           article.className = 'app app-card';
+          article.dataset.route = card.route || '';
+          article.dataset.upstream = (meta[card.route] && meta[card.route].upstream) || '';
+          try { article.dataset.signals = JSON.stringify(card.signals || {}); } catch (error) { article.dataset.signals = '{}'; }
           const title = document.createElement('h2');
           title.className = 'app-card-name';
           title.textContent = card.name || card.route;
@@ -2091,7 +2175,11 @@
           let label = card.disposition === 'transport' ? 'Transport problem' : (APP_ATTENTION_LABEL[card.attention] || 'Unknown');
           if (projected.freshness === 'stale') label += ' · stale scan';
           else if (projected.freshness === 'unknown') label += ' · scan time unknown';
-          health.textContent = label;
+          const attentionMeaning = projected.freshness === 'stale'
+            ? 'attention.stale'
+            : (window.OriginVisualLanguage ? window.OriginVisualLanguage.meaningForAttention(card.attention, card.disposition) : 'attention.unknown');
+          placeVisual(health, attentionMeaning, 'card', 14);
+          health.appendChild(document.createTextNode(label));
           const heading = document.createElement('div');
           heading.className = 'app-card-heading';
           const identity = document.createElement('div');
@@ -2157,6 +2245,38 @@
           summary.dataset.more = more;
           summary.textContent = detailLevel === 'essentials' ? 'View evidence' : more;
           details.appendChild(summary);
+          const pathWrap = document.createElement('div');
+          pathWrap.className = 'evidence-path-wrap';
+          const language = window.OriginVisualLanguage;
+          const steps = language ? language.evidenceSteps(card, { detailLevel: detailLevel, upstream: row.upstream || '' }) : [];
+          if (!language || currentVisualMode() === 'text') {
+            const sentence = document.createElement('p');
+            sentence.className = 'evidence-path-text';
+            sentence.textContent = language ? language.evidenceSentence(steps) : 'Last scan only; not live health.';
+            pathWrap.appendChild(sentence);
+          } else {
+            const list = document.createElement('ol');
+            list.className = 'evidence-path';
+            steps.forEach((step) => {
+              const item = document.createElement('li');
+              item.className = 'evidence-step';
+              item.dataset.meaning = step.meaning;
+              placeVisual(item, step.meaning, 'transition', 14);
+              const name = document.createElement('span');
+              name.className = 'evidence-name';
+              name.textContent = step.name;
+              const reading = document.createElement('span');
+              reading.className = 'evidence-reading';
+              reading.textContent = step.reading;
+              item.append(name, document.createTextNode(' '), reading);
+              list.appendChild(item);
+            });
+            const note = document.createElement('p');
+            note.className = 'evidence-note';
+            note.textContent = 'Last scan only; not live health.';
+            pathWrap.append(list, note);
+          }
+          details.appendChild(pathWrap);
           controls.forEach(route => details.appendChild(createRouteCard({route, source: sourceBase(route)}, targetsArr, routes, meta, promotions)));
           if (forceOpen) details.dataset.forceOpen = '1';
           if (openedByUser.has(card.route)) details.dataset.userOpen = '1';
@@ -2189,7 +2309,8 @@
           infra.className = 'app-infrastructure';
           if ((filterParts.length || !shown) && infraHits.length) infra.open = true;
           const summary = document.createElement('summary');
-          summary.textContent = 'Infrastructure (' + projected.infrastructure.length + ' routes, ownership unknown)';
+          placeVisual(summary, 'nav.infrastructure', 'navigation', 14);
+          summary.appendChild(document.createTextNode('Infrastructure (' + projected.infrastructure.length + ' routes, ownership unknown)'));
           infra.appendChild(summary);
           infraHits.forEach(item => infra.appendChild(createRouteCard({route: item.route, source: sourceBase(item.route)}, targetsArr, routes, meta, promotions)));
           appsEl.appendChild(infra);
@@ -2201,7 +2322,8 @@
           box.className = 'app-ungrouped';
           if (filterParts.length && ungroupedHits.length) box.open = true;
           const summary = document.createElement('summary');
-          summary.textContent = 'Not grouped in this view (' + ungrouped.length + ')';
+          placeVisual(summary, 'nav.ungrouped', 'navigation', 14);
+          summary.appendChild(document.createTextNode('Not grouped in this view (' + ungrouped.length + ')'));
           const note = document.createElement('p');
           note.textContent = 'These routes remain in the inventory. They are not absent. Search reaches the full inventory.';
           box.append(summary, note);
@@ -2215,7 +2337,8 @@
         }
         if (!shown && filterParts.length && !infraHits.length && !ungroupedHits.length) {
           const empty = document.createElement('p');
-          empty.textContent = 'No application or route matches that search.';
+          placeVisual(empty, 'state.empty', 'state', 14);
+          empty.appendChild(document.createTextNode('No application or route matches that search.'));
           appsEl.appendChild(empty);
         }
         const evidence = document.getElementById('applicationEvidence');
@@ -2226,6 +2349,8 @@
             (projected.partial ? ' · Partial grouping; search includes ungrouped routes' : '') +
             ' · Last scan only; not live health.';
         }
+        appsEl.dataset.visualMode = currentVisualMode();
+        refreshIcons();
         return true;
       }
 
@@ -2750,6 +2875,7 @@
         const secondary = document.createElement('p');
         secondary.textContent = 'Connection review does not repair this report.';
         slot.append(note, retry, secondary, reviewConnectionLink());
+        appendStateIllustration(slot, 'state.unavailable');
         if (restore) retry.focus();
       }
       function appendUnmatchedObservations(observations) {
@@ -2802,6 +2928,7 @@
             const note = document.createElement('p');
             note.textContent = 'No recorded inventory in the last scan report. This does not mean no applications are configured.';
             slot.append(note, reviewConnectionLink());
+            appendStateIllustration(slot, 'state.first-use');
           }
           return;
         }
@@ -2814,6 +2941,7 @@
 
       (async function init(){
         preferences = loadPrefs();
+        applySectionVisuals();
         try {
           if (!window.runCalliopeHealth) {
             window.runCalliopeHealth = function(route){
@@ -3072,7 +3200,34 @@
               const user = details.dataset.userOpen === '1';
               const forced = details.dataset.forceOpen === '1';
               details.open = level === 'advanced' || user || forced;
+              if (window.OriginVisualLanguage) {
+                let signals = {};
+                try { signals = JSON.parse(card.dataset.signals || '{}'); } catch (error) { signals = {}; }
+                const steps = window.OriginVisualLanguage.evidenceSteps({
+                  route: card.dataset.route || '',
+                  signals: signals,
+                }, { detailLevel: level, upstream: card.dataset.upstream || '' });
+                const sentence = card.querySelector('.evidence-path-text');
+                if (sentence) sentence.textContent = window.OriginVisualLanguage.evidenceSentence(steps);
+                steps.forEach((step) => {
+                  const reading = card.querySelector('.evidence-step[data-meaning="' + step.meaning + '"] .evidence-reading');
+                  if (reading) reading.textContent = step.reading;
+                });
+              }
             });
+          });
+        }
+        const visualField = document.getElementById('visualMode');
+        if (visualField) {
+          const storedMode = currentVisualMode();
+          const storedVisual = visualField.querySelector('input[value="' + storedMode + '"]');
+          if (storedVisual) storedVisual.checked = true;
+          visualField.addEventListener('change', (event) => {
+            const value = event.target && event.target.value;
+            preferences.visualMode = value === 'icons' || value === 'text' ? value : 'adaptive';
+            savePrefs(preferences);
+            applySectionVisuals();
+            rebuildApps({ fetch: false });
           });
         }
         if (filterEl){
