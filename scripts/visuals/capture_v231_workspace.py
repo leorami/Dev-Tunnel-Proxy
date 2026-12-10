@@ -228,13 +228,15 @@ def capture_visual(browser, out: Path, source: str, frames: list) -> None:
                     page.locator(".app-secondary-controls > summary").click()
                 page.locator(f"#visualMode input[value='{mode}']").check()
                 page.wait_for_function(
-                    "(mode) => document.querySelector('#visualMode input:checked').value === mode",
+                    "(mode) => document.querySelector('#apps').dataset.visualMode === mode",
                     arg=mode,
                 )
-            if name == "visual-desktop-light" and mode in ("adaptive", "icons", "original"):
-                summary = page.locator(".app-card .app-technical > summary")
-                if summary.count():
-                    summary.first.click()
+                if page.locator(".app-secondary-controls[open]").count():
+                    page.locator(".app-secondary-controls > summary").click()
+            if name == "visual-desktop-light" and mode in ("adaptive", "icons", "text", "original"):
+                summary = page.locator(".app-card .app-technical > summary").first
+                if summary.count() and not summary.locator("xpath=..").evaluate("el => el.open"):
+                    summary.click()
             page.evaluate("(value) => { document.documentElement.dataset.captureName = value }", f"{name}-{mode}")
             shoot(page, out, source, "/status/status.html", width, height, theme, frames)
         session.close_page()

@@ -2349,6 +2349,7 @@
             (projected.partial ? ' · Partial grouping; search includes ungrouped routes' : '') +
             ' · Last scan only; not live health.';
         }
+        appsEl.dataset.visualMode = currentVisualMode();
         refreshIcons();
         return true;
       }
