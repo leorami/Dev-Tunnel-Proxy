@@ -2,6 +2,26 @@
  * The caller must supply the exact revision-bound prior rule for an edit.
  * No transport, authority, persistence, or notification delivery.
  */
+// Derive the display from the reviewed store and its exact observed baseline.
+// A caller-provided previous field is not independent evidence.
+function notificationReviewChange(opened, current) {
+  const change = opened?.change;
+  if (!change || !current || current.kind !== 'observed' ||
+      current.revision !== opened.revision ||
+      !['edit', 'create'].includes(change.origin) ||
+      typeof change.routeKey !== 'string' || typeof change.rule?.id !== 'string') return null;
+  const rules = (store) => {
+    const bucket = store?.routes && Object.hasOwn(store.routes, change.routeKey) ? store.routes[change.routeKey] : null;
+    return Array.isArray(bucket?.notifications) ? bucket.notifications.filter(r => r?.id === change.rule.id) : [];
+  };
+  const before = rules(current.store), after = rules(opened.store);
+  const canon = v => Array.isArray(v) ? v.map(canon) :
+    v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, canon(v[k])])) : v;
+  if (after.length !== 1 ||
+      JSON.stringify(canon(after[0])) !== JSON.stringify(canon(change.rule)) ||
+      before.length !== (change.origin === 'edit' ? 1 : 0)) return null;
+  return JSON.parse(JSON.stringify({...change, previous: before[0] ?? null, rule: after[0]}));
+}
 function notificationReviewRows(change) {
   const fields = [
     ['Enabled', r => r?.enabled],
