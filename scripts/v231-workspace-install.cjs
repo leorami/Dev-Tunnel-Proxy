@@ -26,7 +26,7 @@ const {
 
 const ROOTS = new Set(['status', 'dashboard']);
 const DEST_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,180}$/;
-const IMMUTABLE = /^(?:common|monitoring-settings)\.v[0-9]+-[0-9a-f]{12}\.(?:css|js)$/;
+const IMMUTABLE = /^(?:common|monitoring-settings|notification-rules)\.v[0-9]+-[0-9a-f]{12}\.(?:css|js)$/;
 const TEMP_NAME = /^\.v216-[0-9a-f]{16}$/;
 
 function killAt(point) {

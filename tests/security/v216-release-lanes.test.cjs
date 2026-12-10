@@ -63,6 +63,7 @@ test('every discovered test is in exactly one release lane', () => {
 
 test('the nginx lane is the real fixture files and security tests are not blocked', () => {
   assert.deepEqual(manifest.lanes['nginx-fixture'].slice().sort(), [
+    'tests/security/notification-store-nginx.test.cjs',
     'tests/security/v171-four-auth-prefix-nginx.test.cjs',
     'tests/security/v190-eight-api-native-nginx.test.cjs',
     'tests/security/v215-frontend-install-nginx.test.cjs',

@@ -44,7 +44,7 @@ const LEGACY_V216 = Object.freeze({
   installer: 'scripts/v216-frontend-install.cjs',
   advertisedAsCurrentInstaller: false,
 });
-const ASSET_REF = /\/status\/((?:common|monitoring-settings)\.v[0-9]+-[0-9a-f]{12}\.(?:css|js))/g;
+const ASSET_REF = /\/status\/((?:common|monitoring-settings|notification-rules)\.v[0-9]+-[0-9a-f]{12}\.(?:css|js))/g;
 
 function sha256(bytes) {
   return crypto.createHash('sha256').update(bytes).digest('hex');
@@ -175,7 +175,7 @@ function referencedAssets(root, commit) {
 
 function retainedOpenTabAssets(root) {
   return git(root, ['ls-files', '--', 'status']).split('\n').filter((rel) => (
-    /^status\/(?:common|monitoring-settings)\.v[0-9]+-[0-9a-f]{12}\.(?:css|js)$/.test(rel)
+    /^status\/(?:common|monitoring-settings|notification-rules)\.v[0-9]+-[0-9a-f]{12}\.(?:css|js)$/.test(rel)
   )).sort();
 }
 
@@ -198,16 +198,17 @@ function workspaceDestinations(root, commit) {
       immutable: true,
       referenced: referenced.has(source),
     }));
-  const component = 'status/monitoring-settings.js';
-  const extra = git(root, ['ls-files', '--', component]) === component
-    ? [{
-      path: component,
-      root: 'status',
-      dest: 'monitoring-settings.js',
-      sha256: sha256(trackedBytes(root, commit, component)),
-      immutable: false,
-    }]
-    : [];
+  const extra = ['status/monitoring-settings.js', 'status/notification-rules.js'].flatMap((component) => (
+    git(root, ['ls-files', '--', component]) === component
+      ? [{
+        path: component,
+        root: 'status',
+        dest: component.slice('status/'.length),
+        sha256: sha256(trackedBytes(root, commit, component)),
+        immutable: false,
+      }]
+      : []
+  ));
   return [...documents, ...assets, ...extra];
 }
 

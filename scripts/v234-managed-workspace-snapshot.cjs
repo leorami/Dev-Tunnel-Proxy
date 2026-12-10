@@ -22,7 +22,7 @@ const DOCUMENTS = Object.freeze([
   ['status', 'reports.html'],
   ['dashboard', 'index.html'],
 ]);
-const HASHED = /^(?:common|monitoring-settings)\.v[0-9]+-[0-9a-f]{12}\.(?:css|js)$/;
+const HASHED = /^(?:common|monitoring-settings|notification-rules)\.v[0-9]+-[0-9a-f]{12}\.(?:css|js)$/;
 const PART = /^[A-Za-z0-9._-]+$/;
 const LIVE_NAMES = new Set(['dev-proxy', 'dev-proxy-config-api', 'dev-ngrok']);
 
