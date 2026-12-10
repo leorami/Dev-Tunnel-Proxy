@@ -44,3 +44,24 @@ test('directory at store path is unavailable', () => fixture(target => {
   fs.mkdirSync(target);
   assert.throws(() => read(fs, target, crypto), /^Error: Notification store unavailable$/);
 }));
+
+
+test('malformed UTF-8 inside otherwise valid JSON is unavailable, not replaced', () => fixture(target => {
+  const raw = Buffer.concat([Buffer.from('{"routes":{"a":{"notifications":[{"text":"'),Buffer.from([0xc3,0x28]),Buffer.from('"}]}}}')]);
+  fs.writeFileSync(target, raw);
+  assert.throws(() => read(fs, target, crypto), /^Error: Notification store unavailable$/);
+  assert.deepEqual(fs.readFileSync(target), raw);
+}));
+
+test('valid international text and intentional replacement characters remain readable', () => fixture(target => {
+  const store = {routes:{a:{notifications:[{text:'caf\u00e9 \ud83c\udf0a \ufffd'}]}}};
+  const raw = Buffer.from(JSON.stringify(store));
+  fs.writeFileSync(target, raw);
+  assert.deepEqual(read(fs, target, crypto), {state:'present',store,revision:'"pierloom-' + crypto.createHash('sha256').update(raw).digest('hex') + '"'});
+}));
+
+test('UTF-8 BOM is not silently removed from the persisted JSON contract', () => fixture(target => {
+  const raw = Buffer.concat([Buffer.from([0xef,0xbb,0xbf]),Buffer.from('{"routes":{}}')]);
+  fs.writeFileSync(target,raw);
+  assert.throws(() => read(fs,target,crypto), /^Error: Notification store unavailable$/);
+}));

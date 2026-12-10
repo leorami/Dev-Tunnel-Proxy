@@ -68,7 +68,8 @@ function readStore() {
     try { fs.closeSync(fd); } catch { throw new Error('Notification store unavailable'); }
   }
   try {
-    const store = JSON.parse(raw);
+    const decoded = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(raw);
+    const store = JSON.parse(decoded);
     if (!validStore(store)) throw new Error('Invalid store');
     return {state:'present', store, revision:storeRevision(raw)};
   } catch {
