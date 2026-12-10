@@ -16,7 +16,7 @@ async function run(html) {
   }
   function node(k){if(!nodes.has(k))nodes.set(k,make());return nodes.get(k);}
   const doc={getElementById:node,querySelector:node,querySelectorAll:()=>[],createElement:make};
-  const f=new Function('document','window','fetch',html.slice(start,end)+'\nreturn {select:n=>{selectedNames=n;return refreshSelection()},load,compareClient,validObserved};')(
+  const f=new Function('document','window','fetch',html.slice(start,end)+'\nreturn {select:n=>{selectedNames=n;return refreshSelection()},load,compareClient,validObserved,reread:typeof rereadSelectedReports==="function"?rereadSelectedReports:null};')(
     doc,{DTP:{config:{apiPath:x=>x}}},async url=>new Promise(resolve=>pending.push({url,resolve})));
   const response=body=>({ok:true,json:async()=>body});
   const report=name=>({ok:true,name,kind:'health-json',text:JSON.stringify({target:'local',generatedAt:'2026-12-08T12:00:00Z',status:'ok'}),truncated:false,mtimeMs:1760000000000,observedAt:'2026-12-08T12:00:00Z'});
@@ -90,6 +90,22 @@ async function run(html) {
   p=f.select([]);
   await p;
   check('Clearing selection removes all tray controls and reports zero selected',list.children.length===0&&summary.textContent.includes('0 of 2'),summary.textContent);
+  const reread=node('rereadSelectedReports');
+  p=f.select([A]);pending.shift().resolve(response(report(A)));await p;
+  check('Settled selection offers an explicit read-only retry',reread.attrs['aria-disabled']==='false'&&typeof f.reread==='function',reread.attrs);
+  if(typeof f.reread==='function'){
+    p=f.reread();
+    const request=pending.shift();
+    check('Reread hides old raw evidence, binds the same filename and suppresses duplicate requests',request?.url.endsWith('name='+A)&&node('[data-report-text]').hidden&&reread.attrs['aria-disabled']==='true'&&(await f.reread())===undefined&&pending.length===0,{url:request?.url,hidden:node('[data-report-text]').hidden});
+    request.resolve(response({ok:false}));await p;
+    check('Unsuccessful reread preserves selection and enables recovery without stale data',node('reportSelected').attrs['data-report-phase']==='unavailable'&&node('[data-report-text]').hidden&&reread.attrs['aria-disabled']==='false',node('reportSelected').attrs);
+    p=f.reread();pending.shift().resolve(response(report(A)));await p;
+    check('Successful recovery restores evidence for the same selected report',node('reportSelected').attrs['data-report-phase']==='ready'&&!node('[data-report-text]').hidden&&node('reportSelected').attrs['data-report-selected']===A,node('reportSelected').attrs);
+  }else{
+    for(const name of ['Reread hides old raw evidence, binds the same filename and suppresses duplicate requests','Unsuccessful reread preserves selection and enables recovery without stale data','Successful recovery restores evidence for the same selected report'])check(name,false,'No reread action');
+  }
+  await f.select([]);
+  check('No selected report means no reread request',reread.attrs['aria-disabled']==='true'&&(typeof f.reread==='function'?(await f.reread())===undefined&&pending.length===0:false),reread.attrs);
   return {checks,passed:checks.filter(c=>c.pass).length,failed:checks.filter(c=>!c.pass).length,networkRequests:0};
 }
 module.exports={run};
@@ -100,7 +116,7 @@ if(require.main===module){
   const assert=require('node:assert/strict');
   test('actual Reports evidence renderer: all committed regression checks',async()=>{
     const result=await run(fs.readFileSync(path.resolve(__dirname,'../../status/reports.html'),'utf8'));
-    assert.equal(result.checks.length,23,'all acceptance checks must execute');
+    assert.equal(result.checks.length,28,'all acceptance checks must execute');
     for(const check of result.checks) assert.equal(check.pass,true,check.name+': '+JSON.stringify(check.actual));
   });
 }
