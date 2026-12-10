@@ -458,6 +458,24 @@ class StatusBrowser:
             self.traffic.append(record)
             route.fulfill(status=int(status), content_type="application/json", body=_json(payload))
             return
+        if (
+            fixture
+            and request.method == "POST"
+            and (parsed.path or "/") == "/devproxy/api/reports/prune"
+        ):
+            if self._take_hold(parsed.path or "/"):
+                record["outcome"] = "held"
+                self.traffic.append(record)
+                self.held_routes.append({"path": parsed.path or "/", "route": route, "record": record})
+                return
+            record["outcome"] = "fulfill"
+            self.traffic.append(record)
+            route.fulfill(
+                status=200,
+                content_type="application/json",
+                body=_json({"ok": True, "deletedCount": 1, "deleted": ["health-synthetic.json"]}),
+            )
+            return
         if not fixture or request.method not in ("GET", "HEAD"):
             if fixture and request.method not in ("GET", "HEAD"):
                 record["outcome"] = "deny-fixture"

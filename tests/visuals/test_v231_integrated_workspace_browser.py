@@ -95,12 +95,45 @@ class IntegratedWorkspace(unittest.TestCase):
         compared = page.locator('[data-report-comparison="available"]')
         compared.wait_for(timeout=8000)
         text = compared.inner_text()
-        self.assertIn("Distinct", text)
-        self.assertIn("Left target", text)
-        self.assertIn("Right target", text)
+        self.assertIn("Different targets or observation times", text)
+        self.assertIn("do not establish a live health change", text)
+        cards = compared.locator(".comparison-observation")
+        self.assertEqual(cards.count(), 2)
+        self.assertEqual(cards.locator(".comparison-name").all_inner_texts(),
+                         ["health-synthetic.json", "health-synthetic-older.json"])
+        for i, target in enumerate(["example-tunnel.invalid", "other.invalid"]):
+            card = cards.nth(i)
+            self.assertEqual(card.locator("dt").all_inner_texts(),
+                             ["Target", "Observed at (UTC)", "Reported status"])
+            self.assertEqual(card.locator("dd").first.inner_text(), target)
         self.assertNotIn("undefined", text)
-        button.click()
+        for width in [390, 1365]:
+            page.set_viewport_size({"width": width, "height": 900})
+            self.assertLessEqual(page.evaluate("() => document.documentElement.scrollWidth"), width)
+            for card in cards.all():
+                self.assertTrue(card.is_visible())
+                self.assertTrue(card.evaluate("el => el.scrollWidth <= el.clientWidth + 1"))
+        tray = page.locator("#reportSelectionList")
+        self.assertIn("2 of 2", page.locator("#reportSelectionSummary").inner_text())
+        self.assertEqual(tray.locator("li span").all_inner_texts(),
+                         ["health-synthetic.json", "health-synthetic-older.json"])
+        tray.get_by_role("button", name="Remove health-synthetic.json from selection", exact=True).click()
         self.assertEqual(button.get_attribute("aria-pressed"), "false")
+        self.assertEqual(tray.locator("li span").all_inner_texts(), ["health-synthetic-older.json"])
+        self.assertIn("1 of 2", page.locator("#reportSelectionSummary").inner_text())
+        self.assertEqual(page.evaluate("() => document.activeElement.id"), "reportSelectionSummary")
+        page.wait_for_selector('[data-report-selected="health-synthetic-older.json"][data-report-phase="ready"]', timeout=8000)
+        self.assertEqual(page.locator("#reportComparison").get_attribute("data-report-comparison"), "unavailable")
+        reread = page.get_by_role("button", name="Re-read selected reports", exact=True)
+        self.assertEqual(reread.get_attribute("aria-disabled"), "false")
+        reread.click()
+        page.wait_for_selector('[data-report-selected="health-synthetic-older.json"][data-report-phase="ready"]', timeout=8000)
+        self.assertEqual(reread.get_attribute("aria-disabled"), "false")
+        self.assertEqual(page.evaluate("() => document.activeElement.id"), "rereadSelectedReports")
+        self.assertEqual(tray.locator("li span").all_inner_texts(), ["health-synthetic-older.json"])
+        tray.get_by_role("button", name="Remove health-synthetic-older.json from selection", exact=True).click()
+        self.assertEqual(reread.get_attribute("aria-disabled"), "true")
+        self.assertTrue(page.locator("[data-report-text]").is_hidden())
         bare = self.session.open("/status/reports.html", 390, 844, "dark", ready="header", reports="bare")
         bare.wait_for_selector("[data-report-catalog='populated']", timeout=8000)
         dark_button = bare.locator('[data-report-name="health-bare-a.json"]')
@@ -116,6 +149,82 @@ class IntegratedWorkspace(unittest.TestCase):
         self.assertNotIn("Like-for-like", unavailable)
         self.assertNotIn("undefined", unavailable)
         self.assertLessEqual(bare.evaluate("() => document.documentElement.scrollWidth"), 390)
+
+    def _report_reads(self):
+        return [
+            item for item in self.session.traffic
+            if item["method"] == "GET" and item["path"] == "/devproxy/api/reports/read"
+        ]
+
+    def _prune_requests(self):
+        return [
+            item for item in self.session.traffic
+            if item["method"] == "POST" and item["path"] == "/devproxy/api/reports/prune"
+        ]
+
+    def test_reread_and_cleanup_send_one_request_and_keep_focus(self):
+        page = self.session.open("/status/reports.html", 1365, 900, "light", ready="header", reports="pair")
+        page.wait_for_selector("[data-report-catalog='populated']", timeout=8000)
+        page.locator('[data-report-name="health-synthetic.json"]').click()
+        page.locator('[data-report-name="health-synthetic-older.json"]').click()
+        page.wait_for_selector('[data-report-comparison="available"]', timeout=8000)
+        identity = page.locator("#reportSelectionList li span").all_inner_texts()
+        self.assertEqual(identity, ["health-synthetic.json", "health-synthetic-older.json"])
+        before = len(self._report_reads())
+        self.session.hold_once = ["/devproxy/api/reports/read"]
+        reread = page.get_by_role("button", name="Re-read selected reports", exact=True)
+        reread.click()
+        page.wait_for_selector('[data-report-phase="pending"]', timeout=8000)
+        page.evaluate("() => document.getElementById('rereadSelectedReports').click()")
+        self.assertEqual(len(self.session.held_routes), 1, self._report_reads())
+        self.assertEqual(len(self._report_reads()) - before, 1)
+        released = self.session.release_held(
+            "/devproxy/api/reports/read",
+            body=self.session._report_read_body("name=health-synthetic.json"),
+        )
+        self.assertEqual(released, 1)
+        page.wait_for_selector(
+            '[data-report-selected="health-synthetic-older.json"][data-report-phase="ready"]',
+            timeout=8000,
+        )
+        added = self._report_reads()[before:]
+        self.assertEqual(
+            [item["query"] for item in added],
+            ["name=health-synthetic.json", "name=health-synthetic-older.json"],
+        )
+        self.assertEqual(page.locator("#reportSelectionList li span").all_inner_texts(), identity)
+        self.assertEqual(page.evaluate("() => document.activeElement.id"), "rereadSelectedReports")
+        self.assertIn("other.invalid", page.locator("[data-report-text]").inner_text())
+        page.locator("#reportCleanup summary").click()
+        self.session.hold_once = ["/devproxy/api/reports/prune"]
+        page.locator("#prune7").click()
+        page.locator(".dialog-btn-ok").click()
+        page.wait_for_function(
+            """() => document.getElementById('prune7').disabled
+              && /pending/i.test(document.getElementById('reportCleanupStatus').textContent)""",
+            timeout=8000,
+        )
+        page.locator("#prune7").click(force=True)
+        self.assertEqual(len(self._prune_requests()), 1, self._prune_requests())
+        self.assertEqual(len(self.session.held_routes), 1)
+        self.session.release_held(
+            "/devproxy/api/reports/prune",
+            body=b'{"ok":true,"deletedCount":1,"deleted":["health-synthetic.json"]}',
+        )
+        page.wait_for_function(
+            "() => /Server reported 1 report deleted/.test(document.getElementById('reportCleanupStatus').textContent)",
+            timeout=8000,
+        )
+        self.assertEqual(len(self._prune_requests()), 1)
+        self.assertEqual(page.locator("#reportSelectionList li span").count(), 0)
+        self.assertEqual(page.locator("#reportSelected").get_attribute("data-report-phase"), "empty")
+        self.assertTrue(page.locator("[data-report-text]").is_hidden())
+        self.assertNotIn("other.invalid", page.locator("[data-report-inspection]").inner_text())
+        self.assertNotIn("example-tunnel.invalid", page.locator("[data-report-inspection]").inner_text())
+        self.assertNotIn("example-tunnel.invalid", page.locator("#reportComparison").inner_text())
+        self.assertNotIn("other.invalid", page.locator("#reportComparison").inner_text())
+        self.assertEqual(page.locator('[data-report-name="health-synthetic.json"]').get_attribute("aria-pressed"), "false")
+        self.assertEqual(page.evaluate("() => document.activeElement.id"), "prune7")
 
     def test_compact_conflicted_applications_keep_the_first_card_in_reach(self):
         page = self.session.open("/status/status.html", 390, 844, "light", conflict_key="ambiguous")

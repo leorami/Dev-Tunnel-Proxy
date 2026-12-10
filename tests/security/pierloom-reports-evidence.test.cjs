@@ -16,7 +16,7 @@ async function run(html) {
   }
   function node(k){if(!nodes.has(k))nodes.set(k,make());return nodes.get(k);}
   const doc={getElementById:node,querySelector:node,querySelectorAll:()=>[],createElement:make};
-  const f=new Function('document','window','fetch',html.slice(start,end)+'\nreturn {select:n=>{selectedNames=n;return refreshSelection()},load,compareClient,validObserved};')(
+  const f=new Function('document','window','fetch',html.slice(start,end)+'\nreturn {select:n=>{selectedNames=n;return refreshSelection()},load,compareClient,validObserved,reread:typeof rereadSelectedReports==="function"?rereadSelectedReports:null};')(
     doc,{DTP:{config:{apiPath:x=>x}}},async url=>new Promise(resolve=>pending.push({url,resolve})));
   const response=body=>({ok:true,json:async()=>body});
   const report=name=>({ok:true,name,kind:'health-json',text:JSON.stringify({target:'local',generatedAt:'2026-12-08T12:00:00Z',status:'ok'}),truncated:false,mtimeMs:1760000000000,observedAt:'2026-12-08T12:00:00Z'});
@@ -69,6 +69,43 @@ async function run(html) {
   check('Successful range recovery retains its own explanation',node('[data-report-note]').textContent.includes('outside the catalog'),node('[data-report-note]').textContent);
   p=f.load(1);pending.shift().resolve(response({ok:true,items:[{name:A}],pagination:{total:1}}));await p;
   check('Later ordinary read clears obsolete range recovery explanation',node('[data-report-note]').textContent==='',node('[data-report-note]').textContent);
+  p=f.select([A,B]);
+  pending.shift().resolve(response(report(A)));
+  for(let turn=0;turn<32&&!pending.length;turn++) await Promise.resolve();
+  if(!pending.length)throw Error('Expected second report read');
+  pending.shift().resolve(response(report(B)));await p;
+  const root=node('[data-report-comparison-text]');
+  const cards=root.children.find(el=>el.className==='comparison-evidence')?.children || [];
+  check('Each selected report has its exact filename and structured observation fields',cards.length===2&&cards.every((card,i)=>card.children.some(el=>el.className==='comparison-name'&&el.textContent===[A,B][i])&&card.children.some(el=>el.tag==='dl'&&el.children.some(field=>field.tag==='dt'&&field.textContent==='Observed at (UTC)')&&el.children.some(field=>field.tag==='dd'&&field.textContent==='2026-12-08T12:00:00.000Z')&&el.children.some(field=>field.tag==='dd'&&field.textContent==='ok'))),cards.map(card=>card.children.map(el=>el.textContent)));
+  p=f.select([C]);
+  check('Starting another read removes both old comparison observations',!root.children.some(el=>el.className==='comparison-evidence')&&node('reportComparison').attrs['data-report-comparison']==='pending',root.children.map(el=>el.className));
+  pending.shift().resolve(response(report(C)));await p;
+  const summary=node('reportSelectionSummary'),list=node('reportSelectionList');
+  p=f.select([A,B]);
+  check('Pending reads expose both exact selected filenames independently of the catalog',list.children.length===2&&list.children.every((li,i)=>li.children.some(el=>el.textContent===[A,B][i])&&li.children.some(el=>el.tag==='button'&&el.attrs['aria-label']==='Remove '+[A,B][i]+' from selection'))&&summary.textContent.includes('2 of 2'),{summary:summary.textContent,items:list.children.length});
+  pending.shift().resolve(response(report(A)));
+  for(let turn=0;turn<32&&!pending.length;turn++)await Promise.resolve();
+  if(!pending.length)throw Error('Expected second report read');
+  pending.shift().resolve(response(report(B)));await p;
+  p=f.select([]);
+  await p;
+  check('Clearing selection removes all tray controls and reports zero selected',list.children.length===0&&summary.textContent.includes('0 of 2'),summary.textContent);
+  const reread=node('rereadSelectedReports');
+  p=f.select([A]);pending.shift().resolve(response(report(A)));await p;
+  check('Settled selection offers an explicit read-only retry',reread.attrs['aria-disabled']==='false'&&typeof f.reread==='function',reread.attrs);
+  if(typeof f.reread==='function'){
+    p=f.reread();
+    const request=pending.shift();
+    check('Reread hides old raw evidence, binds the same filename and suppresses duplicate requests',request?.url.endsWith('name='+A)&&node('[data-report-text]').hidden&&reread.attrs['aria-disabled']==='true'&&(await f.reread())===undefined&&pending.length===0,{url:request?.url,hidden:node('[data-report-text]').hidden});
+    request.resolve(response({ok:false}));await p;
+    check('Unsuccessful reread preserves selection and enables recovery without stale data',node('reportSelected').attrs['data-report-phase']==='unavailable'&&node('[data-report-text]').hidden&&reread.attrs['aria-disabled']==='false',node('reportSelected').attrs);
+    p=f.reread();pending.shift().resolve(response(report(A)));await p;
+    check('Successful recovery restores evidence for the same selected report',node('reportSelected').attrs['data-report-phase']==='ready'&&!node('[data-report-text]').hidden&&node('reportSelected').attrs['data-report-selected']===A,node('reportSelected').attrs);
+  }else{
+    for(const name of ['Reread hides old raw evidence, binds the same filename and suppresses duplicate requests','Unsuccessful reread preserves selection and enables recovery without stale data','Successful recovery restores evidence for the same selected report'])check(name,false,'No reread action');
+  }
+  await f.select([]);
+  check('No selected report means no reread request',reread.attrs['aria-disabled']==='true'&&(typeof f.reread==='function'?(await f.reread())===undefined&&pending.length===0:false),reread.attrs);
   return {checks,passed:checks.filter(c=>c.pass).length,failed:checks.filter(c=>!c.pass).length,networkRequests:0};
 }
 module.exports={run};
@@ -79,7 +116,7 @@ if(require.main===module){
   const assert=require('node:assert/strict');
   test('actual Reports evidence renderer: all committed regression checks',async()=>{
     const result=await run(fs.readFileSync(path.resolve(__dirname,'../../status/reports.html'),'utf8'));
-    assert.equal(result.checks.length,19,'all acceptance checks must execute');
+    assert.equal(result.checks.length,28,'all acceptance checks must execute');
     for(const check of result.checks) assert.equal(check.pass,true,check.name+': '+JSON.stringify(check.actual));
   });
 }
