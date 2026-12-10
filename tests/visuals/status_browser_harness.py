@@ -6,6 +6,14 @@ Nothing is sent to the owner app, the network, or a public host.
 from __future__ import annotations
 
 import json
+import os
+import shutil
+import socket
+import subprocess
+import tempfile
+import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -122,6 +130,13 @@ class StatusBrowser:
         # None denies every POST, including route review. A test may set a
         # responder for the one existing create-route call and nothing else.
         self.create_route_responder = None
+        # Opt-in loopback proxy to a disposable notificationsAPI.js process.
+        self.notifications_port = None
+        self.notifications_fault = None
+        self.allow_bridge_test = False
+        self._notifications_proc = None
+        self._notifications_dir = None
+        self._notifications_owned = False
 
     def open(
         self,
@@ -211,6 +226,163 @@ class StatusBrowser:
         self.held_routes = keep
         return released
 
+    def start_notifications_backend(self) -> int:
+        """Disposable notificationsAPI.js on loopback. The store is a temp file."""
+        if self.notifications_port:
+            return self.notifications_port
+        node = shutil.which("node")
+        if not node:
+            raise RuntimeError("node_required")
+        probe = socket.socket()
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+        probe.close()
+        directory = tempfile.TemporaryDirectory(prefix="pierloom-notifications-")
+        store = Path(directory.name) / "route-notifications.json"
+        env = os.environ.copy()
+        env["NOTIFICATIONS_API_PORT"] = str(port)
+        env["NOTIFICATIONS_ARTIFACT_DIR"] = directory.name
+        env["NOTIFICATIONS_STORE_PATH"] = str(store)
+        proc = subprocess.Popen(
+            [node, "utils/notificationsAPI.js"],
+            cwd=self.repo,
+            env=env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        deadline = time.time() + 8
+        health = f"http://127.0.0.1:{port}/devproxy/api/notifications/health"
+        while time.time() < deadline:
+            if proc.poll() is not None:
+                directory.cleanup()
+                raise RuntimeError("notifications_api_exited")
+            try:
+                with urllib.request.urlopen(health, timeout=0.4) as response:
+                    if response.status == 200:
+                        break
+            except Exception:
+                time.sleep(0.05)
+        else:
+            proc.kill()
+            directory.cleanup()
+            raise RuntimeError("notifications_api_not_ready")
+        self._notifications_dir = directory
+        self._notifications_proc = proc
+        self._notifications_owned = True
+        self.notifications_port = port
+        return port
+
+    def borrow_notifications_backend(self, port: int) -> None:
+        self.notifications_port = port
+        self._notifications_owned = False
+
+    def stop_notifications_backend(self) -> None:
+        if self._notifications_owned and self._notifications_proc is not None:
+            if self._notifications_proc.poll() is None:
+                self._notifications_proc.terminate()
+                try:
+                    self._notifications_proc.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    self._notifications_proc.kill()
+            if self._notifications_dir is not None:
+                self._notifications_dir.cleanup()
+        self._notifications_proc = None
+        self._notifications_dir = None
+        self._notifications_owned = False
+        self.notifications_port = None
+
+    def _fault_for(self, method: str):
+        fault = self.notifications_fault
+        if isinstance(fault, dict):
+            return fault.get(method) or fault.get("*")
+        return fault
+
+    def _proxy_notifications(self, route, request, record) -> None:
+        method = request.method
+        fault = self._fault_for(method)
+        record["if_match"] = request.headers.get("if-match")
+        if request.post_data:
+            record["body"] = request.post_data
+
+        def finish(status: int, body: bytes, headers: dict | None = None, outcome: str = "fulfill"):
+            record["outcome"] = outcome
+            record["status"] = status
+            if headers and headers.get("ETag"):
+                record["etag"] = headers["ETag"]
+            if headers and headers.get("X-Pierloom-Store-State"):
+                record["state"] = headers["X-Pierloom-Store-State"]
+            self.traffic.append(record)
+            if outcome == "abort":
+                route.abort()
+                return
+            if outcome == "held":
+                self.held_routes.append({"path": "/devproxy/api/notifications", "route": route, "record": record})
+                return
+            route.fulfill(
+                status=status,
+                headers={key: value for key, value in (headers or {}).items() if value},
+                content_type="application/json",
+                body=body,
+            )
+
+        if fault == "abort":
+            finish(0, b"", outcome="abort")
+            return
+        if fault == "hold":
+            finish(0, b"", outcome="held")
+            return
+        if fault == "forbidden":
+            finish(403, b'{"error":"denied"}')
+            return
+        if fault == "login-redirect":
+            record["outcome"] = "fulfill"
+            record["status"] = 302
+            self.traffic.append(record)
+            route.fulfill(status=302, headers={"Location": FIXTURE_ORIGIN + "/status/login.html"}, body=b"")
+            return
+        if fault == "unavailable":
+            finish(500, b'{"error":"Notification store unavailable"}')
+            return
+        if fault == "invalid-shape":
+            finish(200, b'{"ok":true}')
+            return
+        if fault == "unverified":
+            finish(200, b'{"routes":{}}')
+            return
+        payload = request.post_data.encode("utf-8") if request.method == "POST" and request.post_data else None
+        headers = {}
+        if request.method == "POST":
+            headers["Content-Type"] = request.headers.get("content-type") or "application/json"
+            if request.headers.get("if-match"):
+                headers["If-Match"] = request.headers["if-match"]
+        upstream = urllib.request.Request(
+            f"http://127.0.0.1:{self.notifications_port}/devproxy/api/notifications",
+            data=payload,
+            headers=headers,
+            method=request.method,
+        )
+        try:
+            with urllib.request.urlopen(upstream, timeout=5) as response:
+                status = response.status
+                body = response.read()
+                proxied = {
+                    "ETag": response.headers.get("ETag"),
+                    "X-Pierloom-Store-State": response.headers.get("X-Pierloom-Store-State"),
+                    "Cache-Control": response.headers.get("Cache-Control"),
+                }
+        except urllib.error.HTTPError as error:
+            status = error.code
+            body = error.read()
+            proxied = {
+                "ETag": error.headers.get("ETag"),
+                "X-Pierloom-Store-State": error.headers.get("X-Pierloom-Store-State"),
+                "Cache-Control": error.headers.get("Cache-Control"),
+            }
+        if fault == "bad-receipt":
+            finish(200, b'{"routes":{"unrelated":{"notifications":[]}}}')
+            return
+        finish(status, body, proxied)
+
     def _take_hold(self, path: str) -> bool:
         for index, item in enumerate(self.hold_once):
             prefix = item[:-1] if item.endswith("*") else None
@@ -245,6 +417,27 @@ class StatusBrowser:
             record["outcome"] = "local-notification-probe"
             self.traffic.append(record)
             route.abort()
+            return
+        if (
+            parsed.scheme == "http"
+            and parsed.hostname == "127.0.0.1"
+            and parsed.port == 17888
+            and (parsed.path or "/") == "/test"
+            and request.method == "POST"
+            and self.allow_bridge_test
+        ):
+            record["outcome"] = "fulfill"
+            record["status"] = 200
+            self.traffic.append(record)
+            route.fulfill(status=200, content_type="application/json", body=b'{"ok":true}')
+            return
+        if (
+            fixture
+            and self.notifications_port
+            and (parsed.path or "/") == "/devproxy/api/notifications"
+            and request.method in ("GET", "POST")
+        ):
+            self._proxy_notifications(route, request, record)
             return
         if (
             fixture
