@@ -350,3 +350,156 @@ Draft #372, based on #369 exact diagnosis candidate 2bbba98fbe80ac24db5b7069525e
 The #365 observed shared-result stale preview defect is corrected at the owning connection draft: preview pending, error, and generated configuration never replace the unrelated tools panel. Generated evidence is text-only in an expandable modal section, invalidated with download and consent on change/close/preset; late responses cannot resurrect it. Installation is still separately explicit, only against the reviewed draft, with existing uncertainty lock and server-side authorization unchanged. The actual dialog has a name and description, initial focus, background inertness, keyboard containment, Escape close when not installing, prior focus/inert restoration, and compact viewport bounded body scrolling. No new endpoint, ticket, persistence, repair authority, or host changes.
 
 RED source-bound ownership cases 1948a2cf1f764856d39171d78dbc40db26bb1318, focus regression 8f908fef6375c484a8c95573c42d138ad9419cb9. Isolated actual-handler execution 11/11 passed at e548547e90b1774781acd7a60a50a2d13ba8f771. These are not native hosted or owner runtime results. Actual-page browser regression and exact-source synthetic desktop/mobile capture added; hosted results, original visual inspection, and owner UAT remain independent gates. Wider guided Connect flow, shared shell, monitoring, and first-run proposals remain distinct opportunities.
+
+
+## Designer-I independent candidate review and Connect consent contrast (2026-12-09)
+
+**Disposition: bounded synthetic visual review plus implementation-ready design CSS, not a new production-source owner.** Exact #372 base 2c6e5576a678b5c77c02b6de7a9e9abba7815911; existing consolidated Design Bible blob 5818692d6ca0f356ff88b847c6ca30f327a2a19d contains all of #370 prior proposal bytes, plus CTO diagnosis and Connect dispositions. Preserve all. #271/7561029083 records primary READY / NOT STARTED for frozen first-use/focus handoff 5e1e809665ee88e1bfae99217670f38cbd622809. #373 independent notification backend lane does not change Dashboard blob. No competing application source edit, primary dispatch, runtime mutation or release approval.
+
+### Original candidate review
+
+#369 exact 2bbba98fbe80ac24db5b7069525e4f113e2239cf: independently downloaded original artifact 16299433003, computed ZIP SHA256 cf3e6518d1963dcebf7c2840238928bbba6cf078453dcf0c2e168b34adf90158, verified 27/27 original image SHA256, dimensions, viewport and source fields against manifest. Capture checkout 20db56a7e15807d3c05ea6d641db58aabda00cfa and candidate share tree 59a0a001e43a1cb9d857b88bc96559023a285e84. Personally inspected selected-route desktop light and 390 dark original pixels: /beta-api/ local HEAD 503, redirects not followed, no repair attempted, model consent unchecked, desktop report clearly historical. Bounded synthetic visual intent supported; #369/7561120544. CTO recorded six green workflows / 14/14 V216; no owner UAT or wider diagnosis-layout acceptance.
+
+#372 exact 2c6e5576a678b5c77c02b6de7a9e9abba7815911: independently downloaded artifact 16301760288, computed ZIP SHA256 2463617ad2212cbab183c2d89473c0ac7a6941a6bc09a30bdcd1e8f0698a77bd, verified 29/29 original PNG records, capture checkout 5fbbe497412edb992a335488722b54df0ee1743a and candidate share tree 93dd83ff704a069768de428194575450b0fffe0f. Actual desktop light and 390 dark review show scoped generated output within modal, visible review-no-install statement and unchecked consent/disabled install. Neither pixels nor the independent adapter validate actual focus; known V216 13/14 and routeName focus failure remain assigned to primary. Do not claim full qualification. The original mobile frame e475649fb0b7809ffadd9264f386080eb2aa653b2b55d3fe7420fbd37cb9beae shows actual full-color text pixels #5b6b8a on dominant nearby panel #10192a, computed WCAG relative-luminance ratio 3.277:1 across the explanatory subtitle, exposure choice and review message (three separately sampled regions). This is below the normal-text 4.5:1 target. Actual source Dashboard blob e768d79223a668b8cc5b50551db3a13b56d435ac lines 13–54, 227–250, 352–399 and 795–854: light inherits the dark muted token, .input-group label outranks .checkbox-row and unexpectedly renders consent as muted uppercase block. Direct CTO referral resolved with source and pixel evidence in #372/7561121625.
+
+### Narrow visual correction, not a behavioral fork
+
+Use opaque modal panel for stable local contrast; scope readable muted colors to Connect only. Sentence-case native checkbox rows with aligned checkbox and readable full text, a distinct 44px-minimum exposure label (not prechecked), high-contrast input boundary and focus, and a solid accessible Review action color. The user should not have to decipher operational-risk disclosure. Do not alter routeInstall/btnCreateRoute state, reviewed fingerprint, pending/error behavior, modal ownership, download, preview/install endpoints or permissions. Keep the existing checkbox label text and IDs; CSS alone does not grant consent. Preserve compact scroll and actual focus correction assigned to primary. Wider guided flow remains separate.
+
+Proposed insertion at end of Dashboard inline stylesheet (implementation team may choose equivalent scoped selectors; current tested Chromium supports :has; validate supported browser baseline and actual focus behavior):
+
+```css
+/* Proposed scoped design correction for #372. No JS or authorization change. */
+#routeModal .modal {
+  --muted: #a8bad5;
+  --route-control-border: #7d94b9;
+  --route-focus: #8cbbff;
+  background: var(--panel);
+}
+:root[data-theme="light"] #routeModal .modal {
+  --muted: #465875;
+  --route-control-border: #4c6283;
+  --route-focus: #2458b5;
+}
+#routeModal .input-group label.checkbox-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: normal;
+  min-height: 32px;
+  overflow-wrap: anywhere;
+}
+#routeModal .checkbox-row input[type="checkbox"] {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+}
+#routeModal .checkbox-row:has(#routeInstall) {
+  border: 1px solid var(--route-control-border);
+  padding: 10px;
+  border-radius: 8px;
+  min-height: 44px;
+  font-weight: 600;
+}
+#routeModal input[type="text"], #routeModal select {
+  border-color: var(--route-control-border);
+  min-width: 0;
+}
+#routeModal :is(button, a, input, select, summary, [tabindex="-1"]):focus-visible {
+  outline: 2px solid var(--route-focus);
+  outline-offset: 2px;
+}
+#routeModal button.primary {
+  background: #2459c3;
+}
+#routeModal button.primary:hover:not(:disabled) {
+  background: #194aa8;
+}
+@media (forced-colors: active) {
+  #routeModal .modal { background: Canvas; }
+  #routeModal .checkbox-row:has(#routeInstall),
+  #routeModal input[type="text"], #routeModal select { border-color: ButtonText; }
+  #routeModal :is(button, a, input, select, summary, [tabindex="-1"]):focus-visible { outline-color: Highlight; }
+}
+```
+
+### Executed local verification and actual integration gate
+
+Final local source-derived modal specimen `pierloom-contrast-review/index.html` SHA256 761f4ffd8c379c8d355f2192f7ecd9c070bf24c3ae1c2c2e7814cc392b02bf2e, scoped `contrast.css` SHA256 363ebf9634ab364f45128784d0c6c44b9845d40ac1d187ea013311506a1e6071, `verify.py` SHA256 86c60499b46a3bad5d2b2808e8a89aa66ebb7ef0571f50dc8ee615d0338ab46d. Actual original pixel sampling plus standalone Chromium computed-style/layout and simulated native consent checks: 343/343 final assertions, 320x640/390x844/768x900/1365x900 both themes and normal/forced colors, reduced-motion context, zero network/page errors. Original source specificity reproduced in baseline specimen; proposed minimum checked normal text 7.209:1; primary enabled text >=4.5:1 and field border against adjacent colors >=3:1; focus outline, 44px exposure label, no horizontal body overflow, keyboard scroll, unchecked consent and disabled install initially. Initial light field-border assertion failed with #667c9d; corrected #4c6283 and reran complete suite. Original captures inspected and actual proposed desktop/mobile pixels inspected. Final capture hashes: 320 dark 2bed9a1ffc8b354cc7c7ea0576bb9cae8ae6c9b86246a3a73c384bedeeb692d2, 390 dark bf737a4cae695022fde9cf0d733982ebf2a1298f6ac200955613e7cec68eaa07, 1365 light abe104703eb8400f303a3b8a939b2683a841a16dca95e3ca5a8a4bb85bcebbe5. Specimen uses extracted relevant CSS/markup, fictional local controls and sample values, not complete actual page or actual production handlers. Not an exhaustive accessibility audit, actual zoom, native screen reader, owner UAT, real installation or final source qualification.
+
+RED-first actual source acceptance: normal text contrast for description, all input labels, reviewed/pending/uncertain/error messages, exposure label and enabled action in both themes; control and focus contrast against adjacent backgrounds, sentence-case checkbox layout, 44px consent target, actual touch/keyboard and short viewport scroll, no obscured required review evidence; retain disabled install until exact reviewed draft and explicit opt-in, no new POST or behavior changes. Verify existing focus RED independently (do not use simulated focus success to waive it), actual browser flow, forced colors, enlarged text/zoom and original source-bound light/dark compact/desktop frames. No changes to unrelated Dashboard controls, protected branch, owner runtime or release gates. CTO may integrate at nonoverlapping boundary after primary return or coordinate with the current source owner. 
+
+
+## Designer-I: executable Reports evidence-selection contract (2026-12-09)
+
+**Disposition: isolated design implementation and test fixtures, not production integration or release qualification.** Extend #374 exact 05af700bd5624cd5295b47df3dfb36f3699dd40a, preserving consolidated Bible and all prior content. Actual Reports source at #373 8ec162444f2e6d80b338e49ccc2b2187867ac86b is unchanged: `status/reports.html` f97e5226d6257aadf484d208b3f64daa30954f26, `utils/reports-read.cjs` 6ea3229991db483a679bb632870c5f2b64a70c9c, `utils/reports-list-catalog.cjs` aaac30ef26670c0f0af9a2481768caec81a5d91e. This advances the prior #357 independent Inspect and stable A/B direction into runnable code and acceptance fixtures. Preserve existing frozen first-use/focus handoff 5e1e809665ee88e1bfae99217670f38cbd622809, #271/7561733071 STOPPED / NOT RETURNED and #271/7563944036 exact reissue; no competing source owner. #373 backend notification lane and #374 contrast proposal untouched.
+
+### Source-exact RED evidence
+
+Committed `docs/design/fixtures/reports-selection-source-repro.cjs` blob 4a7ade8125be5027eb87881a8c886151a8a03ced. Executed readback bytes against exact fetched current Reports source, isolated DOM and deferred stub fetch; **0/5 acceptance conditions passed, 5 RED**, zero actual network requests. A raw evidence remains visible while requested B is pending; B request with valid-shaped C response shows selected identity B but displayed C; {ok:true,name:A} without text is accepted as a readable report; synthetic partial catalog with one returned item/total ten says Showing 1–10 of 10; subsequent complete one-item response retains obsolete partial warning. These are controlled source reproductions, not evidence of actual server mismatch or partial-success production response. Actual list implementation returns ok:false/incomplete:true on metadata failure, and enumerates ordinary files including names the read API rejects. Preserve those metadata entries without claiming read eligibility. Direct early CTO coordination #357/7563987516. Run source reproduction in checkout: node docs/design/fixtures/reports-selection-source-repro.cjs status/reports.html. It intentionally exits 1 on current RED; legacy extraction seam must be adapted after refactor, not acceptance conditions weakened. Not added to release test discovery.
+
+### Executable reference controller
+
+`docs/design/fixtures/report-selection.js` blob 900e7b98bb0d742c6439e993e55bd0671019b399 and `docs/design/fixtures/verify-controller.cjs` blob c5d997c0caff36eec017d6f8295ba382b77fe5aa are byte-identical to locally executed files (Git blob hashes independently matched after write/readback). Native Node 22 **14/14** reference tests passed, zero skipped/failures. Invoke node --test docs/design/fixtures/verify-controller.cjs. No app imports, network, persistence, owner data, new endpoint or mutation. Three independent lanes (Inspect, A, B); explicit slot assignment, occupied/duplicate rejection, per-lane generation fence, pending clears prior raw content, exact requested identity/kind/text/truncation and modified-time validation, separately validated observation time/target/status. Readable raw text and comparable JSON are distinct. Require same supported kind; nonmatching target/time presented side by side, no causal or live-health inference. Retry explicit and lane-local; cleanup invalidation clears all generations without implying deletion. Catalog counts actual returned rows for partial, resets note from current response, rejects malformed complete page, preserves metadata-only aliases or unsupported names without activating read. Actual API failure remains unavailable. Reference selection validation is not an authorization boundary; preserve actual server path/alias/symlink/race/size protections and role policy. Strict observation-time coherence and full modified-time receipt are proposed presentation rules; validate against complete supported backend fixtures before integrating. No new scan, delete or endpoint.
+
+### Browser design implementation and verification
+
+Self-contained offline `pierloom-report-contract/index.html` SHA256 adb3e993fadbcb069c86816beb77220669a94a17c7813bb103094f8f20edb7ae embeds exact reference controller. Final **322/322** Chromium assertions (320x640, 390x844, 768x900, 1365x900 light/dark; two forced-colors contexts; reduced motion and 200% root-text overflow stress), zero requests/errors. Explicit A/B, independent inspector, wrong identity, pending raw removal, out-of-order response, explicit retry, pagination, metadata-only alias, partial count and note recovery, unavailable catalog, selection invalidation, focus fallback and containment. Original initial visual inspection found unnecessarily narrow vertically stacked A/B cards at desktop; corrected responsive grid and focus fallback when selected row button becomes disabled; final full rerun. Actual final desktop original inspected. Capture hashes: desktop be480497db17c0276f561e1c1f998ec98e1f7f2843f091cdc01caa7c08cc03ad, mobile b8557c449e5df662688e3daf1048cd125a9bf4714ffed833b9adcaa2c9eba45a, pending desktop 3d2a67d8d33cbdf860431312321d89df49b2b64274cf8b32c2527cd115a0e812, unavailable mobile 65062ea41973e12f8fa02a29ad48716364782c0541be685309d5b3639fa2c673. Reproducible local browser suite verify.py SHA256 1119d52a3a5ca53ad0b323344e1a40828155215d86675ec84176832f81e6b59d. Fixture uses fictional filenames/data and manual deferred response controls, illustrative nav, one explicit stub read per lane; no actual API, filesystem, retention deletion, auth, full UI accessibility audit, browser zoom, or owner UAT. Reference code and tests are durable in the design branch; interactive study and captures delivered separately. Retention UI deliberately omitted from this focused specimen, never remove it from actual product.
+
+### Bounded integration acceptance
+
+CTO-I: independently implement the narrow Reports evidence selection vertical when appropriate, using #357 and these executable contracts, without interrupting primary. Preserve existing list/read/retention API, pagination and security tests, source-scoped raw text, auth, confirmed cleanup and uncertainty lock (#359); actual retained selection must invalidate on cleanup as previously required. Test actual source and browser RED-first for all five reproduced defects plus deliberate stable A/B, no request on theme/pagination, same-kind observation requirements, raw safe text, identity mismatch, pending and late generation, failed catalog preserving visibly scoped known read evidence, non-readable metadata, compact focus and actual cleanup reconciliation. A source-derived fixture is not a production implementation, and 14/14 + 322/322 reference results are not release qualification. Require existing hosted applicable source/release/package/inverse gates and actual source-bound original synthetic screenshots before owner acceptance. No new assignment, protected merge, deployment, activation or live host change.
+
+
+## Designer-I implementation reference: notification maintenance receipts (2026-12-09)
+
+**Disposition: design-only executable contract, building on #367 and actual #375 backend candidate.** Exact #376 base 877502c1c88c92fc1ee6e808c7dd6ee366c158b3 retains #374 and the runnable Reports acceptance material. Engineer-I STARTED #271/7566741718 on frozen first-use/focus handoff 5e1e809665ee88e1bfae99217670f38cbd622809. Do not edit or interrupt that lane. Read #375 exact 74a92ef8e8a61f22c78d9ebff3d3c88f46e1b878; actual macos/notifications-bridge.js blob a54e83a463990dd90b19d58c7f9bc8333b103f16, lines 152–245 and 250–380. CTO reported isolated backend fixture pass, not native qualification; no host actions. UI in #375 unchanged.
+
+### Actual contract reconciliation
+
+- Engine definition requires regular file observation, absent only on ENOENT. Exact job identity and positive PID support reported running; loaded/stopped differs from absent. Unreadable job/definition or loaded orphan results in unavailable, not false. The status response contains nested engine.installed and engine.running plus aggregate top-level installed/running and bridge fields. Aggregate false must not erase positive engine evidence. Bridge running flag remains derived from definition presence, so do not present it as a second PID check. Separate existing health response, pairing authorization, engine definition and process. No inference of message delivery.
+- Install/reinstall POST success returns nested engine status; generic “installed and started” message does not prove running when engine.running=false. Uninstall success returns **flat** installed:false/running:false. Require HTTP 200, ok:true, operation-specific exact boolean evidence and coherent fields. Reject malformed/aggregate-only/wrong-shape response; no success inferred solely from HTTP status or prose.
+- #375 attempts unload when loaded, requires observed job absence before removing definition, then checks definition/job absence. An unload rejection or unobservable read may preserve the definition; later confirmation failure can occur after removal. A 500 or lost response does not establish rollback or absence. Present unknown outcome; preserve previous read as prior and actual operation receipt separately. Explicit 401/403 indicates authorization rejection under existing pre-handler authorization; existing per-tab token invalidation stays intact. Other status failures are not proof of missing pairing.
+- Deliberate review owns an operation lock before confirmation, cancel restores prior current state, one returned intent per confirmation. After any attempted write, require an independent explicit status read before another maintenance intent, even after a valid receipt. This extra read-before-next-intent is a proposed design gate, not transactional CAS or a new server requirement. A failed reread retains the receipt and labelled prior observation; only a successful fresh status supersedes the receipt for action eligibility. No implicit retry, polling, repair, token storage, delivery test, restart, or rollback. Preserve existing authorization, platform, logs, rule persistence and Auto-Scan contracts. Earlier #367 review/reinstall wording still applies.
+
+### Executed reference and visual verification
+
+Two new design-only executable fixtures under docs/design/fixtures: notification-maintenance-reference.cjs blob 918aa78c806a2340ad2c6ba08d39333c8ed2d156 and notification-maintenance-reference.test.cjs blob 7410055487f96a90f2fd0cca5ab6c53f487d2004. Executed final exact committed readback in isolated JavaScript module adapter: **27/27 cases passed**, no skipped/failed, zero actual network or host actions. Covers nested vs flat receipts, aggregate vs engine, incoherence, missing pairing vs rejected authorization, status failure, same-operation reentrancy, cancellation, receipt retention, independent reconciliation and stale completion. Initial 26 cases passed; refinement preserves receipt during failed reread and adds 27th regression. These files are reference only, not runtime and not native launchctl tests. Run locally from repo with node docs/design/fixtures/notification-maintenance-reference.test.cjs.
+
+Separate offline visual specimen pierloom-maintenance-receipts/index.html SHA256 02f0e50b675185280b36d85cee13876e8a0607a5da6eebf7574eda17e833a8c4 uses simulated receipt presentation, not the actual reference controller or service. Final **418/418 local Chromium assertions**, 320x640, 390x844, 768x900, 1365x900 light/dark; zero network/page errors. Corrected current/prior heading and bridge/auth labels after successful reread, scenario reset generation, install prior state, and case-sensitive test mismatch from uppercase CSS. Verified failure retains receipt, re-review stays locked, fresh read enables correct maintenance review and stale simulated response cannot overwrite new scenario. Final original screenshot hashes: removal desktop 988ff4420d23777ad5385832dc5e23654a105afa63c508622936723e35b5b20b; removal dark mobile b1690b86ec121abf21a817b57ffaadabd77016981ff6db60c2fd5f3625230a42; installation desktop a1c1888b6eca21279808d72569723d062a4fd977be4099a5d521b900eb2eef69. Personally inspected original removal desktop and mobile. Design intentionally retains the earlier visual language and makes prior read and receipt distinct. No real status, tokens, operations, notification delivery or app source implementation; actual browser accessibility/zoom/forced colors and native macOS/owner UAT remain unverified.
+
+CTO-I: use these fixtures to drive actual #367 service UI RED/GREEN after preserving #375 backend intent and authorization; verify actual HTML status/error/confirmation/focus/response handling with stubbed endpoint, no production calls; revalidate platform, log and rule behavior and existing release tests. Current backend #375 itself must independently qualify; do not claim host readiness or interrupt the STARTED first-use/focus assignment. No protected merge, activation, deployment, owner runtime or new dispatch.
+
+
+## Designer-I proposal: trustworthy notification rule persistence (2026-12-09)
+
+**Design-only continuation of #378, exact base 051643453c8422ee10a2ad2776573117245aa0f5.** Separate from notification service maintenance, and from Engineer-I's STARTED first-use/focus #379 candidate 1b4d2730043f9c8324807b8925a07844028e0a0d. Actual inspection at CTO Reports #377 71e0d2b2a12a8211d8a157b6b2b9b61837eabdb7. Both candidate V231 original workflows in progress/no artifact at initial observation; no visual qualification claim for either. No app-source edit, new authority or interruption.
+
+### Source evidence and RED
+
+Actual utils/notificationsAPI.js blob d6fead203853bdac9a49ea307aa8bb33b898f4f7: readStore catches all filesystem/parse errors and returns {routes:{}}; accepts arrays as objects; GET returns that object with HTTP 200. POST writes the entire store and returns the stored object, not an {ok:true} envelope. writeStore performs direct synchronous file write, no revision precondition or atomic compare-and-set contract. Do not treat preflight GET as protection against a concurrent write. Actual Status blob da7a792bff067071d877f71253da8e97c72dbb32 lines 1257–1299 load caches HTTP-ok JSON and falls back to localStorage; save writes local cache first, ignores HTTP status and catches transport errors. Lines 1652–1662 opening an editor for a missing route writes an empty route record. Lines 2183–2193 Save mutates local store and exits to list regardless of acknowledgment; existing toggle/remove callers also await the same helper. Preserve all genuine conditions, recipients, message fields, test controls, enable/disable/delete and engine semantics. Do not collect extra recipient data, export private values, or add new logging. 
+
+New design fixture docs/design/fixtures/notification-store-source-repro.cjs blob 4b1e7c4e394af35f3137b395c47355a80d177452, committed readback executed against exact two fetched blobs: five expected acceptance failures (permission error and malformed JSON indistinguishable from valid empty; array accepted; rejected and lost-response writes resolve after one local cache write each). Missing ENOENT and valid empty currently also indistinguishable; fixture does not assert missing store is invalid, but backend must explicitly establish absent vs corrupt/unknown. Zero network/filesystem writes. CLI is intentionally RED against current source. No claim of real corruption, lost rule or actual concurrent overwrite.
+
+### Proposed persistence interaction and backend dependency
+
+- Separate current verified configuration, explicitly prior/cache-only read, unsaved working copy, reviewed immutable submission, and operation receipt. Opening an editor is read-only. Unknown/corrupt/denied responses do not become zero rules; local fallback is labelled prior or unverified, not authoritative. Permit editing an in-memory draft if desired, but block writes until an authoritative baseline is established. Cache only verified reads/confirmed receipts under existing policy; never promote unconfirmed draft to saved cache. Keep unknown fields/other route rules, route/source identity, IDs, and all notification behavior intact. No newly persistent draft/recipient store.
+- Actual legacy GET response cannot distinguish corrupt from valid empty. Backend contract change is a prerequisite to claiming trusted empty or reliably safe editing. Propose explicit absent/valid/unavailable semantics with schema validation and revision-bound write acceptance, preserving existing authenticated endpoint/Origin/authorization and engine compatibility. A full-store overwrite must preserve unrelated rules and unknown compatible fields, reject stale baseline at the server within the same serialized/atomic write boundary. If implementation chooses narrower authorized per-rule mutation instead, equivalent concurrency and receipt guarantees required. No new endpoint is approved by this design; CTO owns contract choice and security/test review. Preflight reads alone are not compare-and-set. Until trustworthy receipt/read support exists, do not claim conflict protection or verified save.
+- Review exact before/after condition, recipient/action/message and affected rule identity, never obscure side effects. One lock before confirmation, explicit cancel, one intent per reviewed snapshot; no auto-save on opening, toggling or closing. Existing delivery test is a separate user-authorized action; saving never sends a message. Explicit rejected (including authorization) vs conflict vs ambiguous response; HTTP 200 without exact coherent store/operation evidence not success. A rejected or lost response does not justify retry or overwrite. Preserve working copy and previous observation, reconcile with deliberate read; do not silently discard, rebase, auto-merge, replay or restore. Receipt stays bound to submitted draft even if user makes another edit before reread. After conflict, show actual newer observed values and require renewed explicit review; no invisible last-writer-wins.
+- Proposed compact presentation prioritizes uncertainty and re-read before detail; show previous value, current draft, and pending/receipt as distinct sections. Existing three-step wizard may remain, with review at its final boundary; no requirement for a new navigation page. Actual prototype simplified condition/message fields deliberately, not permission to remove recipients/action/options/test controls or real editor functionality. Revision IDs are fictional proposed contract demonstrations, not existing server fields.
+
+### Executed visual study and acceptance
+
+Offline pierloom-rule-receipts/index.html SHA256 67e7a90535739b60deb29558b9782fc7516b856885801fa3a62d8d1ddd15b813. Final **554/554 Chromium assertions** at 320x640,390x844,768x900,1365x900 light/dark, reduced-motion contexts; zero network/page errors. Simulated verified read, ambiguous legacy empty, conflict, lost response, mismatched receipt, matching receipt, native review/cancel, one intent, retained prior/draft, deliberate reread, no replay, new edit after receipt cannot appear saved. Initial visual review identified a misleading scenario-selector display after programmatic reset and recovery detail too low in mobile editor; corrected selector, moved receipt explanation into top recovery summary, simplified implementation jargon, expanded condition/message diff, then fixed submitted-snapshot binding and added regression. Final original capture hashes review desktop 7ed9f3df13e53749e251222d73bc3d8b46c040b70edfd442b761644a53cee5c9, conflict desktop 582197645d0123db7e458a3e8b46d725cd47065d6dac9a106c6618f3670a1dd2, uncertain mobile 1a5b19e953e6965dcfa47362b045236bf9016777ccec5d6b08d069ef69c33adc. Initial desktop/mobile inspected; final render verification below. No real files/store/recipients, actual endpoint, CAS, actual application zoom, assistive technology or owner UAT.
+
+RED-first acceptance: error vs ENOENT vs valid empty, array/malformed roots, denied/transport/invalid write receipt, no write on open/cancel, exact reviewed submission, preserved unrelated rules, two-tab conflicting updates under actual backend atomic precondition (not preflight only), deliberate conflict recovery, one operation, retained draft and verified cache provenance, no hidden send, stale completion fences, keyboard and source-bound compact originals. Existing rule editor and service controls, auth, engine compatibility, security, full release and owner gates must hold. CTO-I: independent design specification and runnable RED fixture, not a competing assignment or production implementation. Coordinate after #379 source ownership and #375/#377 qualification; no protected merge, deployment or activation.
+
+
+## Engineer-I disposition: consolidated workspace and implemented Connect contrast (2026-12-09)
+
+The four Designer-I sections above are copied unchanged from #380 exact `fb757d016d95f5afec11cd783361bc08630010e8`. They do not replace the newer CTO dispositions already in this Bible. This branch implements only the scoped Connect contrast CSS from #374 in the actual Dashboard, after an actual-page acceptance fails on the unchanged source. The #376 Reports selection contract, the #378 notification maintenance receipts, and the #380 rule-persistence proposal remain proposed design evidence, not implemented product work. Their executable fixtures stay on those design branches and are not copied here. Notification UI and rule persistence are not part of this qualification.

@@ -213,10 +213,11 @@ def main() -> None:
         page = session.open("/status/reports.html", 1365, 900, "light", ready="header", reports="pair")
         page.wait_for_selector("[data-report-catalog='populated']", timeout=8000)
         page.locator('[data-report-name="health-synthetic.json"]').click()
-        page.wait_for_selector('[data-report-selected="health-synthetic.json"]', timeout=8000)
+        page.wait_for_selector('[data-report-selected="health-synthetic.json"][data-report-phase="ready"]', timeout=8000)
         page.evaluate("() => { document.documentElement.dataset.captureName = 'reports-selected-desktop' }")
         shoot(page, out, source, "/status/reports.html", 1365, 900, "light", frames)
         page.locator('[data-report-name="health-synthetic-older.json"]').click()
+        page.wait_for_selector('[data-report-selected="health-synthetic-older.json"][data-report-phase="ready"]', timeout=8000)
         page.wait_for_selector('[data-report-comparison="available"]', timeout=8000)
         page.evaluate("() => { document.documentElement.dataset.captureName = 'reports-compared-desktop' }")
         shoot(page, out, source, "/status/reports.html", 1365, 900, "light", frames)
@@ -226,6 +227,7 @@ def main() -> None:
         page.wait_for_selector("[data-report-catalog='populated']", timeout=8000)
         page.locator('[data-report-name="health-bare-a.json"]').click()
         page.locator('[data-report-name="health-bare-b.json"]').click()
+        page.wait_for_selector('[data-report-selected="health-bare-b.json"][data-report-phase="ready"]', timeout=8000)
         page.wait_for_selector('[data-report-comparison="unavailable"]', timeout=8000)
         page.evaluate("() => { document.documentElement.dataset.captureName = 'reports-unavailable-compact' }")
         shoot(page, out, source, "/status/reports.html", 390, 844, "dark", frames)
@@ -358,6 +360,45 @@ def main() -> None:
             page.evaluate("(name) => { document.documentElement.dataset.captureName = name }", name)
             shoot(page, out, source, "/dashboard/#create-route", width, height, theme, frames)
             session.close_page()
+
+        for name, width, height, theme in (
+            ("connect-disclosure-desktop-light", 1365, 900, "light"),
+            ("connect-disclosure-desktop-dark", 1365, 900, "dark"),
+            ("connect-disclosure-mobile-light", 390, 844, "light"),
+            ("connect-disclosure-mobile-dark", 390, 844, "dark"),
+            ("connect-disclosure-compact-light", 320, 640, "light"),
+            ("connect-disclosure-compact-dark", 320, 640, "dark"),
+        ):
+            page = session.open("/dashboard/#create-route", width, height, theme, ready="dashboard")
+            page.wait_for_selector("#routeModal.open", timeout=8000)
+            script = Script()
+            session.create_route_responder = script
+            page.locator("#routeName").fill("sample-app")
+            page.locator("#routeBase").fill("/sample/")
+            page.locator("#routeUpstream").fill("http://sample.invalid:3000")
+            page.locator("#btnPreviewRoute").click()
+            page.wait_for_function(
+                """() => {
+                  const text = document.getElementById('routeReviewMessage').textContent || '';
+                  return text.includes('No route installed') && !text.includes('Reviewing the connection');
+                }""",
+                timeout=8000,
+            )
+            consent = page.locator("label.checkbox-row:has(#routeInstall)")
+            consent.scroll_into_view_if_needed()
+            rendered = consent.inner_text()
+            box = consent.bounding_box()
+            review = [item for item in session.non_get() if item["path"] == "/devproxy/api/apps/create-route"]
+            if ("Install this reviewed route" not in rendered or not box or box["height"] < 44
+                    or script.install_count() or len(script.posts) != 1 or len(review) != 1
+                    or script.posts[0]["options"]["install"] is not False):
+                raise RuntimeError("connect disclosure capture is not a settled, readable consent state")
+            page.locator("#routeReviewMessage").scroll_into_view_if_needed()
+            page.mouse.move(0, 0)
+            page.evaluate("(name) => { document.documentElement.dataset.captureName = name }", name)
+            shoot(page, out, source, "/dashboard/#create-route", width, height, theme, frames)
+            session.close_page()
+            session.create_route_responder = None
 
         page = session.open("/status/status.html", 390, 844, "light")
         page.wait_for_selector("#settingsCard", timeout=8000)

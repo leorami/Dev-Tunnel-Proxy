@@ -31,6 +31,7 @@
       "tests/security/notification-bridge-readonly-policy-probe.test.cjs",
       "tests/security/notification-bridge-status-thirdparty-script-trust.test.cjs",
       "tests/security/p0-restoration-evidence.test.cjs",
+      "tests/security/pierloom-reports-evidence.test.cjs",
       "tests/security/private-config-snapshot.test.mjs",
       "tests/security/private-rollback-export.test.mjs",
       "tests/security/production-packaging-gate.test.mjs",
@@ -232,7 +233,8 @@
       "tests/visuals/test_verified_public_login_artifact.py",
       "tests/visuals/test_pierloom_adaptive_applications_browser.py",
       "tests/visuals/test_pierloom_route_review_browser.py",
-      "tests/visuals/test_pierloom_first_use_recovery_browser.py"
+      "tests/visuals/test_pierloom_first_use_recovery_browser.py",
+      "tests/visuals/test_pierloom_connect_contrast_browser.py"
     ],
     "blocked-capability": [
       {

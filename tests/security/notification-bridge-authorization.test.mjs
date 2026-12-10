@@ -110,3 +110,145 @@ test('runtime/UI integration never directly expose unauthenticated macOS operati
  assert.match(ui,/sessionStorage/);
  assert.doesNotMatch(ui,/localStorage\.setItem\(['"]notifBridgeToken/);
 });
+
+/** Read the actual bridge helper without loading the server or touching launchd. */
+const engineLabel = 'com.leorami.devtunnelproxy.notifications';
+const launchRows = (...rows) => ['PID\tStatus\tLabel', ...rows, ''].join('\n');
+const launchCases = [
+  ['exact running engine', launchRows('123\t0\t'+engineLabel), true],
+  ['loaded but stopped engine', launchRows('-\t1\t'+engineLabel), false],
+  ['running bridge only', launchRows('124\t0\t'+engineLabel+'.bridge'), false],
+  ['missing engine', launchRows(), false],
+  ['malformed engine PID', launchRows('x\t0\t'+engineLabel), 'throws'],
+  ['duplicate engine identity', launchRows('123\t0\t'+engineLabel,'124\t0\t'+engineLabel), 'throws'],
+  ['unrecognized output', 'unexpected\n123\t0\t'+engineLabel, 'throws'],
+  ['failed query', null, 'throws'],
+];
+for (const [name, output, expected] of launchCases) {
+  test('launchd evidence: '+name, () => {
+    const server = readFileSync(new URL('../../macos/notifications-bridge.js', import.meta.url), 'utf8');
+    const start = server.indexOf('function isLaunchAgentRunning()');
+    const end = server.indexOf('function getLaunchAgentStatus()', start);
+    assert.ok(start >= 0 && end > start);
+    const evaluate = new Function('LABEL', 'execSync', 'spawnSync',
+      server.slice(start, end)+'\nreturn isLaunchAgentRunning();');
+    const legacy = () => {
+      if (output === null) throw Error('failed query');
+      const matches = output.split('\n').filter(line => line.includes(engineLabel));
+      if (!matches.length) throw Error('no match');
+      return matches.join('\n');
+    };
+    const observe = (command, args, options) => {
+      assert.equal(command, '/bin/launchctl');
+      assert.deepEqual(args, ['list']);
+      assert.equal(options.encoding, 'utf8');
+      return {status: output === null ? 1 : 0, stdout: output || ''};
+    };
+    if (expected === 'throws') assert.throws(() => evaluate(engineLabel, legacy, observe), /LaunchAgent status unavailable/);
+    else assert.equal(evaluate(engineLabel, legacy, observe), expected);
+  });
+}
+
+for (const [name, installed, running, expected] of [
+  ['absent plist and absent process', false, false, false],
+  ['installed but stopped', true, false, false],
+  ['installed and running', true, true, true],
+  ['running orphan with missing plist', false, true, 'throws'],
+  ['unobservable engine with missing plist', false, 'throws', 'throws'],
+]) {
+  test('launchd evidence: '+name, () => {
+    const server = readFileSync(new URL('../../macos/notifications-bridge.js', import.meta.url), 'utf8');
+    const start = server.indexOf('function getLaunchAgentStatus()');
+    const end = server.indexOf('function installLaunchAgent()', start);
+    assert.ok(start >= 0 && end > start);
+    const evaluate = new Function('isLaunchAgentInstalled','isLaunchAgentRunning','readLaunchAgentJob','fs','path','os','LABEL','PLIST_PATH','ROOT_DIR',
+      server.slice(start, end)+'\nreturn getLaunchAgentStatus();');
+    let reads = 0;
+    const observe = () => {
+      reads++;
+      if (running === 'throws') throw Error('LaunchAgent status unavailable');
+      return running;
+    };
+    const invoke = () => evaluate(() => installed, observe, () => { const running=observe(); return {loaded:running,running}; }, {existsSync:()=>false},
+      {join:(...parts)=>parts.join('/')}, {homedir:()=>'/synthetic'}, engineLabel, '/synthetic/engine.plist', '/synthetic');
+    if (expected === 'throws') assert.throws(invoke, /LaunchAgent status unavailable/);
+    else assert.equal(invoke().engine.running, expected);
+    assert.equal(reads, 1, 'a missing plist must not suppress the process observation');
+  });
+}
+
+for (const [name, states, unloadOk, expected] of [
+  ['unload rejected', ['loaded'], false, false],
+  ['unload accepted but job remains', ['loaded','loaded'], true, false],
+  ['post-unload read unavailable', ['loaded','unknown'], true, false],
+  ['already unloaded', ['absent','absent','absent'], false, true],
+  ['unload verified', ['loaded','absent','absent'], true, true],
+  ['initial read unavailable', ['unknown'], true, false],
+]) {
+  test('maintenance evidence: '+name, () => {
+    const server = readFileSync(new URL('../../macos/notifications-bridge.js', import.meta.url), 'utf8');
+    const start = server.indexOf('function uninstallLaunchAgent()');
+    const end = server.indexOf('const server = http.createServer', start);
+    assert.ok(start >= 0 && end > start);
+    const evaluate = new Function('fs','PLIST_PATH','execSync','readLaunchAgentJob','isLaunchAgentInstalled','spawnSync',
+      server.slice(start,end)+'\nreturn uninstallLaunchAgent();');
+    let exists = true, removed = 0, reads = 0, unloads = 0;
+    const observe = () => {
+      const state = states[reads++] ?? states.at(-1);
+      if (state === 'unknown') throw Error('LaunchAgent status unavailable');
+      return {loaded:state === 'loaded', running:false};
+    };
+    const unload = () => {
+      unloads++;
+      if (!unloadOk) throw Error('unload rejected');
+    };
+    const spawn = (command,args,options) => {
+      assert.equal(command,'/bin/launchctl');
+      assert.deepEqual(args,['unload','/synthetic/engine.plist']);
+      assert.ok(options.timeout > 0);
+      try { unload(); return {status:0}; } catch { return {status:1}; }
+    };
+    const fs = {existsSync:()=>exists, unlinkSync:()=>{removed++; exists=false;}};
+    const invoke = () => evaluate(fs,'/synthetic/engine.plist',unload,observe,()=>exists,spawn);
+    if (expected) assert.deepEqual(invoke(), {installed:false,running:false});
+    else assert.throws(invoke);
+    assert.equal(removed,expected ? 1 : 0,'preserve definition without positive absence evidence');
+    assert.equal(unloads,states[0] === 'loaded' ? 1 : 0);
+  });
+}
+
+for (const [name, kind, expected] of [
+  ['regular definition', 'file', true],
+  ['missing definition', 'ENOENT', false],
+  ['permission denied', 'EACCES', 'throws'],
+  ['definition is directory', 'directory', 'throws'],
+  ['definition is symbolic link', 'symlink', 'throws'],
+]) {
+  test('definition evidence: '+name, () => {
+    const server = readFileSync(new URL('../../macos/notifications-bridge.js', import.meta.url), 'utf8');
+    const start=server.indexOf('function isLaunchAgentInstalled()');
+    const end=server.indexOf('function isLaunchAgentRunning()',start);
+    assert.ok(start>=0 && end>start);
+    const evaluate=new Function('fs','PLIST_PATH',server.slice(start,end)+'\nreturn isLaunchAgentInstalled();');
+    const fs={
+      existsSync:()=>kind!=='ENOENT' && kind!=='EACCES',
+      lstatSync:()=>{
+        if (kind==='ENOENT'||kind==='EACCES') throw Object.assign(Error(kind),{code:kind});
+        return {isFile:()=>kind==='file'};
+      }
+    };
+    const invoke=()=>evaluate(fs,'/synthetic/engine.plist');
+    if(expected==='throws') assert.throws(invoke,/LaunchAgent definition unavailable/);
+    else assert.equal(invoke(),expected);
+  });
+}
+test('definition evidence: loaded but stopped orphan is not known absent', () => {
+  const server=readFileSync(new URL('../../macos/notifications-bridge.js', import.meta.url),'utf8');
+  const start=server.indexOf('function getLaunchAgentStatus()');
+  const end=server.indexOf('function installLaunchAgent()',start);
+  const evaluate=new Function('isLaunchAgentInstalled','isLaunchAgentRunning','readLaunchAgentJob','fs','path','os','LABEL','PLIST_PATH','ROOT_DIR',
+    server.slice(start,end)+'\nreturn getLaunchAgentStatus();');
+  assert.throws(()=>evaluate(()=>false,()=>false,()=>({loaded:true,running:false}),{existsSync:()=>false},
+    {join:(...parts)=>parts.join('/')},{homedir:()=>'/synthetic'},engineLabel,'/synthetic/engine.plist','/synthetic'),
+    /LaunchAgent status unavailable/);
+});
