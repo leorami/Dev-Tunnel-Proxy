@@ -219,7 +219,17 @@ def capture_visual(browser, out: Path, source: str, frames: list) -> None:
     )
     for name, width, height, theme in shots:
         page = session.open("/status/status.html", width, height, theme)
-        page.wait_for_selector(".app-card, #applicationRecovery", timeout=8000)
+        # Recovery sits earlier in the document and is hidden once cards render.
+        # A combined selector latches that hidden node and never accepts the cards.
+        page.wait_for_function(
+            """() => {
+              const card = document.querySelector('.app-card');
+              const recovery = document.getElementById('applicationRecovery');
+              const shown = (node) => !!(node && !node.hidden && node.getClientRects().length);
+              return shown(card) || shown(recovery);
+            }""",
+            timeout=8000,
+        )
         has_mode = page.locator("#visualMode").count() > 0
         modes = ("adaptive", "icons", "text") if has_mode else ("original",)
         for mode in modes:
