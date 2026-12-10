@@ -26,6 +26,17 @@
       .report-name{font-family:ui-monospace,monospace;font-size:12px;background:transparent;color:inherit;border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-weight:650;min-height:44px;min-width:44px;width:100%;text-align:left}
       .report-name[aria-pressed="true"]{background:var(--panel);border-color:var(--accent);outline:2px solid var(--accent);outline-offset:2px}
       .report-name:focus-visible{outline:3px solid var(--accent);outline-offset:4px}
+      .report-selection{margin:0 0 16px;padding:12px;border:1px solid var(--border);border-radius:8px;min-width:0}
+      .report-selection h3{font-size:14px;margin:0 0 6px;color:var(--heading)}
+      .report-selection ul{list-style:none;padding:0;margin:8px 0 0;display:grid;gap:6px}
+      .report-selection ul:empty{margin:0}
+      .report-selection li{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+      .report-selection li span{font-family:ui-monospace,monospace;font-size:12px;overflow-wrap:anywhere;min-width:0}
+      .report-selection li button{min-height:44px;min-width:44px;flex-shrink:0}
+      .report-selection button:focus-visible,.report-selection h3:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+      #rereadSelectedReports{min-height:44px;margin-bottom:6px}
+      #rereadSelectedReports[aria-disabled="true"]{cursor:default;opacity:.65}
+      #rereadSelectedReports:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
       .report-utc{display:block;color:var(--muted);font-size:11px}
       .report-cleanup summary{cursor:pointer;font-weight:700;color:var(--heading)}
       .cleanup-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
@@ -41,6 +52,36 @@
       }
     </style>
   
+    <style data-report-comparison-presentation>
+/* Scoped to Reports content, not shared immutable assets. */
+body[data-page="reports"] .container {
+  --muted: #a8bad5;
+}
+:root[data-theme="light"] body[data-page="reports"] .container {
+  --muted: #465875;
+}
+body[data-page="reports"] #reportComparison { min-width: 0; }
+body[data-page="reports"] .comparison-note { color: var(--muted); margin: 0 0 12px; font-size: .875rem; overflow-wrap: anywhere; }
+body[data-page="reports"] .comparison-evidence { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 10px; }
+body[data-page="reports"] .comparison-observation { min-width: 0; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 12px; overflow-wrap: anywhere; }
+body[data-page="reports"] .comparison-kicker { font-size: .75rem; color: var(--muted); margin: 0 0 6px; }
+body[data-page="reports"] .comparison-name { font: 600 .8125rem/1.5 ui-monospace, monospace; margin: 0 0 12px; overflow-wrap: anywhere; }
+body[data-page="reports"] .comparison-fields { margin: 0; }
+body[data-page="reports"] .comparison-fields dt { font-size: .75rem; color: var(--muted); margin-top: 10px; }
+body[data-page="reports"] .comparison-fields dd { margin: 2px 0 0; font-size: .875rem; }
+body[data-page="reports"] .comparison-status { font-weight: 700; }
+@media (forced-colors: active) {
+  body[data-page="reports"] .comparison-observation { border-color: CanvasText; }
+}
+/* Avoid stretching a short catalog to the height of its evidence inspector. */
+body[data-page="reports"] .reports-layout > #reportCatalog { align-self: start; }
+@media (min-width: 360px) {
+  body[data-page="reports"] .comparison-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2.2fr); gap: 8px 10px; align-items: baseline; }
+  body[data-page="reports"] .comparison-fields dt,
+  body[data-page="reports"] .comparison-fields dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+}
+
+    </style>
     <style data-workspace-grammar>
       body > header nav[aria-label="Workspace"] a {
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -63,6 +104,11 @@
       <div class="reports-layout">
         <section class="card" id="reportCatalog">
           <h2>Catalog</h2>
+          <section class="report-selection" aria-labelledby="reportSelectionSummary">
+            <h3 id="reportSelectionSummary" tabindex="-1" aria-live="polite">0 of 2 reports selected</h3>
+            <p class="scope-note">Choose up to two saved reports. Selecting a third replaces the oldest selection.</p>
+            <ul id="reportSelectionList" aria-label="Selected reports"></ul>
+          </section>
           <p data-report-note></p>
           <div id="pagination-info" class="pagination-info" data-report-total></div>
           <table>
@@ -83,12 +129,14 @@
         <div>
           <section class="card" id="reportSelected" data-report-selected="" data-report-phase="empty">
             <h2>Selected report</h2>
+            <button type="button" id="rereadSelectedReports" aria-disabled="true">Re-read selected reports</button>
+            <p class="scope-note">Reads saved evidence only, not live health.</p>
             <p data-report-inspection>No report selected. Choose a name in the catalog to inspect that saved observation.</p>
             <pre class="report-text" data-report-text hidden></pre>
           </section>
           <section class="card" id="reportComparison" data-report-comparison="unavailable">
             <h2>Comparison</h2>
-            <p data-report-comparison-text>Comparison is unavailable until two like-for-like reports are selected.</p>
+            <div data-report-comparison-text aria-live="polite"><p class="comparison-note">Comparison is unavailable until two like-for-like reports are selected.</p></div>
           </section>
         </div>
       </div>
@@ -271,28 +319,43 @@
         };
       }
 
-      function paintComparison(result){
+      /* Render named, validated historical evidence without interpreting a live change. */
+      function paintComparison(result, names = []) {
         const panel = document.getElementById('reportComparison');
-        const text = panel.querySelector('[data-report-comparison-text]');
-        if (!result || result.available !== true) {
+        const root = panel.querySelector('[data-report-comparison-text]');
+        root.replaceChildren();
+        const append = (parent, tag, text, cls) => {
+          const el = document.createElement(tag);
+          if (cls) el.className = cls;
+          el.textContent = text;
+          parent.appendChild(el);
+          return el;
+        };
+        if (!result || result.available !== true || names.length !== 2 || names.some(n => typeof n !== 'string' || !n)) {
           panel.setAttribute('data-report-comparison', 'unavailable');
-          text.textContent = (result && result.reason) || 'Comparison is unavailable until two like-for-like reports are selected.';
+          append(root, 'p', (result && result.reason) || 'Comparison is unavailable until two readable like-for-like reports are selected.', 'comparison-note');
           return;
         }
         panel.setAttribute('data-report-comparison', 'available');
         const distinct = result.distinctTargets || result.distinctTimes;
-        const lines = [
-          distinct
-            ? 'Distinct ' + result.kind + ' observations. Different targets or times are not the same observation and do not show a live health change.'
-            : 'Like-for-like ' + result.kind + ' comparison.',
-        ];
-        (result.pairs || []).forEach((pair) => {
-          lines.push('Left ' + pair.label.toLowerCase() + ': ' + pair.left);
-          lines.push('Right ' + pair.label.toLowerCase() + ': ' + pair.right);
-        });
-        if (result.status) lines.push('Status ' + result.status.left + ' -> ' + result.status.right);
-        text.textContent = lines.join('\n');
+        append(root, 'p', distinct ? 'Different targets or observation times. These saved reports do not establish a live health change.' : 'Like-for-like saved observations. These reports do not establish current health.', 'comparison-note');
+        const grid = append(root, 'div', '', 'comparison-evidence');
+        for (const [index, side] of ['left', 'right'].entries()) {
+          const card = append(grid, 'section', '', 'comparison-observation');
+          append(card, 'h3', 'Report ' + (index + 1), 'comparison-kicker');
+          append(card, 'p', names[index], 'comparison-name');
+          const list = append(card, 'dl', '', 'comparison-fields');
+          for (const pair of result.pairs || []) {
+            append(list, 'dt', pair.label === 'Observed at' ? 'Observed at (UTC)' : pair.label);
+            append(list, 'dd', String(pair[side]));
+          }
+          if (result.status) {
+            append(list, 'dt', 'Reported status');
+            append(list, 'dd', String(result.status[side]), 'comparison-status');
+          }
+        }
       }
+      
 
       function readableReportName(name){
         return typeof name === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,180}$/.test(name) &&
@@ -308,7 +371,40 @@
           (data.fileModifiedMs == null || data.mtimeMs == null || data.fileModifiedMs === data.mtimeMs);
       }
 
+      function renderReportSelection(){
+        const summary = document.getElementById('reportSelectionSummary');
+        const list = document.getElementById('reportSelectionList');
+        const label = selectedNames.length + ' of 2 reports selected';
+        if (summary.textContent !== label) summary.textContent = label;
+        list.replaceChildren();
+        selectedNames.forEach((name) => {
+          const row = document.createElement('li');
+          const filename = document.createElement('span');
+          filename.textContent = name;
+          const remove = document.createElement('button');
+          remove.type = 'button';
+          remove.textContent = 'Remove';
+          remove.setAttribute('aria-label', 'Remove ' + name + ' from selection');
+          remove.addEventListener('click', () => {
+            toggleSelected(name);
+            summary.focus();
+          });
+          row.appendChild(filename);
+          row.appendChild(remove);
+          list.appendChild(row);
+        });
+      }
+
+      function rereadSelectedReports(){
+        const panel = document.getElementById('reportSelected');
+        if (!selectedNames.length || panel.getAttribute('data-report-phase') === 'pending') return;
+        return refreshSelection();
+      }
+
       async function refreshSelection(){
+        renderReportSelection();
+        const reread = document.getElementById('rereadSelectedReports');
+        reread.setAttribute('aria-disabled', 'true');
         const epoch = ++selectedEpoch;
         const panel = document.getElementById('reportSelected');
         const inspection = panel.querySelector('[data-report-inspection]');
@@ -347,6 +443,7 @@
           }
         }
         if (epoch !== selectedEpoch) return;
+        reread.setAttribute('aria-disabled', 'false');
         panel.setAttribute('data-report-selected', selectedNames[selectedNames.length - 1]);
         const shown = reads[reads.length - 1];
         if (shown.error) {
@@ -366,7 +463,7 @@
           paintComparison({ available: false, reason: 'Comparison is unavailable until two readable like-for-like reports are selected.' });
           return;
         }
-        paintComparison(compareClient(reads[0], reads[1]));
+        paintComparison(compareClient(reads[0], reads[1]), names);
       }
 
       function toggleSelected(name){
@@ -551,6 +648,8 @@
         setPrunePhase('idle', message + (['populated','partial','empty'].includes(outcome)
           ? ' Report list re-read.' : ' Report list could not be confirmed; re-read it before drawing conclusions.'));
       }
+
+      document.getElementById('rereadSelectedReports').onclick = rereadSelectedReports;
 
       document.getElementById('prune7').onclick = () => prune(
         { olderThanDays: 7 },
