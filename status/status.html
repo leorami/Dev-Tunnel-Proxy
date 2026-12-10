@@ -649,7 +649,7 @@
       body[data-page="status"] .app-secondary-controls>summary{min-height:44px;display:flex;align-items:center;gap:8px;cursor:pointer}
       body[data-page="status"] .app-secondary-controls>summary::before{content:"";width:7px;height:7px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg);margin-inline:3px}
       body[data-page="status"] .app-secondary-controls[open]>summary::before{transform:rotate(45deg)}
-      body[data-page="status"] #conflictDetail > summary{min-height:44px;display:flex;align-items:center}
+      body[data-page="status"] #conflictDetail > summary{min-height:24px;display:flex;align-items:center}
       body[data-page="status"] #conflictCard .card-header-row{margin-bottom:8px;gap:8px}
       body[data-page="status"] #conflictCard .card-title{font-size:16px;line-height:1.25;letter-spacing:0}
       body[data-page="status"] #conflictCard .card-subtitle{font-size:12px;line-height:1.4}
@@ -666,7 +666,9 @@
         body[data-page="status"] .overviewCard{padding:8px 12px;margin-bottom:8px}
         body[data-page="status"] #conflictCard{padding:10px 12px}
         body[data-page="status"] #conflicts{grid-template-columns:minmax(0,1fr)}
-        body[data-page="status"] #appsCard > .card-header-row{margin-bottom:12px}
+        body[data-page="status"] #appsCard > .card-header-row{margin-bottom:4px}
+        body[data-page="status"] #conflictCard{margin-bottom:4px}
+        body[data-page="status"] #applicationEvidence{margin:0}
       }
       body[data-page="status"] #apps[data-layout="applications"]{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-flow:row;gap:14px;align-items:start}
       body[data-page="status"] #apps[data-layout="applications"] .app-card{border:1px solid var(--border);border-radius:16px;background:var(--panel);padding:16px;gap:12px;min-width:0;box-shadow:none;transform:none;color:var(--text)}
@@ -701,7 +703,7 @@
       body[data-page="status"] #apps[data-layout="applications"] > :is(.app-infrastructure,.app-ungrouped,.app-view-unavailable){grid-column:1/-1;min-width:0}
       body[data-page="status"] #appsCard :is(button,a,input,select,summary):focus-visible{outline:2px solid var(--lnk);outline-offset:3px}
       body[data-page="status"] #appsCard{animation:none !important}
-      body[data-page="status"] .app-card-eyebrow{display:flex;align-items:center;gap:6px;margin:0 0 4px;font-size:11px;line-height:1.3;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);font-weight:650}
+      body[data-page="status"] .app-card-eyebrow{display:flex;align-items:center;gap:6px;margin:0;font-size:11px;line-height:1;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);font-weight:650}
       body[data-page="status"] #expressionForm{display:flex;flex-direction:column;gap:8px;max-width:100%}
       body[data-page="status"] #expressionForm fieldset{min-width:0;margin:0}
       body[data-page="status"] #expressionForm label{min-height:24px}
@@ -719,6 +721,11 @@
       body[data-page="status"] .expression-guide{margin:6px 0 0;font-size:13px;line-height:1.45;color:var(--text)}
       body[data-page="status"] .inline-word{display:inline-block;width:1em;height:1em;margin-right:.15em;vertical-align:-.125em;line-height:0}
       body[data-page="status"] .read-aloud{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0;max-width:100%}
+      body[data-page="status"] #applicationReadAloud{margin:0}
+      body[data-page="status"] #applicationReadAloud .read-aloud{margin:0}
+      body[data-page="status"] #applicationReadAloudNote{margin:0;font-size:12px;line-height:1.3;color:var(--muted)}
+      body[data-page="status"] #applicationReadAloudNote :is(p){margin:0}
+      body[data-page="status"] #readAloudStatus{margin:0}
       body[data-page="status"] .read-aloud .btn{min-height:44px;box-shadow:none}
       body[data-page="status"] .read-aloud-live,body[data-page="status"] .read-aloud-unavailable{flex:1 1 160px;margin:0;font-size:12px;line-height:1.4;color:var(--muted)}
       @media (prefers-reduced-motion: reduce){body[data-page="status"] #appsCard,body[data-page="status"] #appsCard *{animation:none;transition:none}}
@@ -732,7 +739,7 @@
         body[data-page="status"] #appsCard > .card-header-row{gap:6px}
         body[data-page="status"] #appsCard .appsHeader .toolbar{align-items:stretch}
         body[data-page="status"] #appsCard .app-search-field{flex-basis:100%}
-        body[data-page="status"] #apps[data-layout="applications"] .app-card{padding:12px}
+        body[data-page="status"] #apps[data-layout="applications"] .app-card{padding:8px 12px;gap:8px}
         body[data-page="status"] .app-card-actions .btn{flex:1}
       }
     </style>
@@ -972,6 +979,7 @@
             </div>
           </div>
           <p class="application-evidence" id="applicationEvidence" role="status" aria-live="polite" data-expression-prose>Loading last scan evidence. Not live health.</p>
+          <div id="applicationReadAloudNote"></div>
           <p id="readAloudStatus" role="status"></p>
           <div class="apps" id="apps">Loading…</div>
         </div>
@@ -1272,12 +1280,15 @@
       }
       function ensureSummaryReadAloud(){
         const evidence = document.getElementById('applicationEvidence');
-        if (!evidence) return;
+        const toolbar = document.querySelector('#appsCard .appsHeader .toolbar');
+        const search = toolbar && toolbar.querySelector('.app-search-field');
+        const noteHolder = document.getElementById('applicationReadAloudNote');
+        if (!evidence || !toolbar || !search || !noteHolder) return;
         let slot = document.getElementById('applicationReadAloud');
         if (!slot) {
           slot = document.createElement('div');
           slot.id = 'applicationReadAloud';
-          evidence.insertAdjacentElement('afterend', slot);
+          toolbar.insertBefore(slot, search);
         }
         if (summaryPlayer) {
           const index = activeReadAloud.indexOf(summaryPlayer);
@@ -1285,7 +1296,14 @@
           summaryPlayer = null;
         }
         slot.replaceChildren();
+        noteHolder.replaceChildren();
         summaryPlayer = mountReadAloud(slot, () => evidence.textContent || '');
+        const listen = slot.querySelector('.read-aloud-listen');
+        if (listen) listen.setAttribute('aria-describedby', 'applicationEvidence');
+        // The button shares the toolbar row. The availability or progress sentence
+        // stays with the summary so a phone page does not gain a second 44px row.
+        const note = slot.querySelector('.read-aloud-unavailable, .read-aloud-live');
+        if (note) noteHolder.appendChild(note);
       }
       function applyInlineWords(){
         const language = window.OriginVisualLanguage;

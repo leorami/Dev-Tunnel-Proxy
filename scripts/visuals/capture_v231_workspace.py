@@ -272,7 +272,9 @@ def capture_expression(browser, out: Path, source: str, frames: list) -> None:
     try:
         for name, width, height, theme, mode in shots:
             page = session.open("/status/status.html", width, height, theme, ready="header", extra_init=speech)
-            page.wait_for_selector(".app-card, #applicationRecovery", timeout=8000)
+            # The recovery slot is earlier in the document and stays hidden once cards render.
+            # Waiting on the combined selector latches that hidden node and never sees the cards.
+            page.wait_for_selector(".app-card", timeout=8000)
             if mode == "personal":
                 page.locator("#expressionPanel > summary").click()
                 page.locator("#visualMode input[value='icons']").check()
