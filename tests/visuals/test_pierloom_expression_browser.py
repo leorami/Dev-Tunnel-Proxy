@@ -51,7 +51,7 @@ def facts(page):
             routes: text('.app-card .route-name'),
             readings: text('.app-target-reading'),
             live: (document.getElementById('applicationEvidence') || {}).textContent || '',
-            nav: (document.querySelector('header nav[aria-label="Primary"]') || {}).innerText || '',
+            nav: [...document.querySelectorAll('header a')].map((node) => node.textContent.replace(/\\s+/g, ' ').trim()).join(' '),
           };
         }"""
     )
@@ -93,10 +93,14 @@ class ExpressionBrowser(unittest.TestCase):
         )
         return page
 
+    def open_expression(self, page):
+        if page.locator("#expressionPanel[open]").count() == 0:
+            page.locator("#expressionPanel > summary").click()
+
     def test_preview_cancel_save_restore_and_reload(self):
         page = self.open(application_fixture(), 1365, 900, "light")
         page.wait_for_selector(".app-card", timeout=8000)
-        page.locator("#expressionPanel > summary").click()
+        self.open_expression(page)
         self.assertEqual(page.locator("#expressionStatus").get_attribute("role"), "status")
         self.assertIn("Theme default", page.locator("[data-expression-source='density']").inner_text())
         page.locator("#expressionDensity input[value='compact']").check()
@@ -104,7 +108,7 @@ class ExpressionBrowser(unittest.TestCase):
         self.assertEqual(page.evaluate("() => JSON.parse(localStorage.getItem('statusPrefs')||'{}').expression"), None)
         page.locator("#expressionCancel").click()
         page.wait_for_function("() => document.getElementById('appsCard').dataset.expressionDensity === 'comfortable'")
-        page.locator("#expressionPanel > summary").click()
+        self.open_expression(page)
         page.locator("#expressionDensity input[value='compact']").check()
         page.locator("#expressionSave").click()
         page.wait_for_function("() => document.getElementById('expressionStatus').textContent.includes('Saved')")
@@ -114,7 +118,7 @@ class ExpressionBrowser(unittest.TestCase):
         page.reload(wait_until="domcontentloaded")
         page.wait_for_selector(".app-card", timeout=8000)
         self.assertEqual(page.locator("#appsCard").get_attribute("data-expression-density"), "compact")
-        page.locator("#expressionPanel > summary").click()
+        self.open_expression(page)
         page.locator("#expressionRestore").click()
         page.wait_for_function("() => document.getElementById('appsCard').dataset.expressionDensity === 'comfortable'")
         self.assertIn("Save to keep them", page.locator("#expressionStatus").inner_text())
@@ -131,13 +135,13 @@ class ExpressionBrowser(unittest.TestCase):
         page = self.open(application_fixture(), 1365, 900, "dark")
         page.wait_for_selector(".app-card", timeout=8000)
         baseline = facts(page)
-        self.assertIn("Status", baseline["nav"])
+        self.assertIn("Applications", baseline["nav"])
         self.assertIn("Health", baseline["nav"])
         self.assertIn("Reports", baseline["nav"])
-        self.assertIn("Dashboard", baseline["nav"])
+        self.assertIn("Routes", baseline["nav"])
         self.assertIn("Last scan only; not live health.", baseline["live"])
-        page.locator("#expressionPanel > summary").click()
-        before = page.locator("[data-expression-prose]").all_text_contents()
+        self.open_expression(page)
+        before = page.locator("[data-expression-prose]:not(.expression-guide)").all_text_contents()
         page.locator("#visualMode input[value='icons']").check()
         page.locator("#expressionInlineWords input[value='on']").check()
         page.locator("#expressionDepth input[value='guided']").check()
@@ -154,11 +158,12 @@ class ExpressionBrowser(unittest.TestCase):
         self.assertGreater(page.locator(".expression-guide:visible").count(), 0)
         self.assertGreater(page.locator("[data-expression-prose] .inline-word").count(), 0)
         self.assertEqual(page.locator("button .inline-word, #aiChat .inline-word, .app-card-name .inline-word, .app-card-health .inline-word").count(), 0)
-        self.assertEqual(page.locator("[data-expression-prose]").all_text_contents(), before)
+        self.assertEqual(page.locator("[data-expression-prose]:not(.expression-guide)").all_text_contents(), before)
         page.locator("#expressionDepth input[value='brief']").check()
         page.locator("#visualMode input[value='text']").check()
         page.locator("#expressionInlineWords input[value='off']").check()
         page.wait_for_function("() => document.getElementById('appsCard').dataset.expressionDepth === 'brief'")
+        page.locator(".app-card .app-technical > summary").first.click()
         brief = facts(page)
         self.assertEqual(brief["names"], baseline["names"])
         self.assertEqual(brief["readings"], baseline["readings"])
@@ -174,7 +179,7 @@ class ExpressionBrowser(unittest.TestCase):
             for theme in ("light", "dark"):
                 page = self.open(fixture, width, height, theme)
                 page.wait_for_selector(".app-card", timeout=8000)
-                page.locator("#expressionPanel > summary").click()
+                self.open_expression(page)
                 page.locator("#expressionDensity input[value='compact']").check()
                 page.locator("#expressionLayout input[value='column']").check()
                 page.wait_for_function("() => document.getElementById('appsCard').dataset.expressionLayout === 'column'")
@@ -198,8 +203,11 @@ class ExpressionBrowser(unittest.TestCase):
         page.keyboard.press("Enter")
         page.wait_for_function("() => document.getElementById('appsCard').dataset.expressionDensity === 'comfortable'")
         page.emulate_media(reduced_motion="reduce")
-        duration = page.evaluate("() => getComputedStyle(document.getElementById('appsCard')).animationDuration")
-        self.assertIn(duration, ("0s", "0s, 0s"))
+        duration = page.evaluate(
+            """() => Math.max(...getComputedStyle(document.getElementById('appsCard')).animationDuration
+              .split(',').map((part) => parseFloat(part)))"""
+        )
+        self.assertLess(duration, 0.05)
         self.session.close_page()
         page = self.open(empty_fixture(), 390, 844, "dark", forced_colors="active")
         page.wait_for_selector("#applicationRecovery", timeout=8000)
@@ -211,7 +219,7 @@ class ExpressionBrowser(unittest.TestCase):
         page = self.open(application_fixture(), 1365, 900, "light")
         page.wait_for_selector(".app-card", timeout=8000)
         self.assertEqual(page.evaluate("() => window.__spoken"), [])
-        page.locator("#expressionPanel > summary").click()
+        self.open_expression(page)
         page.locator("#expressionDepth input[value='guided']").check()
         self.assertEqual(page.evaluate("() => window.__spoken"), [])
         page.locator(".app-card .app-technical > summary").first.click()

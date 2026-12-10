@@ -224,14 +224,20 @@ def capture_visual(browser, out: Path, source: str, frames: list) -> None:
         modes = ("adaptive", "icons", "text") if has_mode else ("original",)
         for mode in modes:
             if has_mode and mode != "adaptive":
-                if page.locator(".app-secondary-controls[open]").count() == 0:
+                panel = page.locator("#expressionPanel")
+                if panel.count():
+                    if page.locator("#expressionPanel[open]").count() == 0:
+                        page.locator("#expressionPanel > summary").click()
+                elif page.locator(".app-secondary-controls[open]").count() == 0:
                     page.locator(".app-secondary-controls > summary").click()
                 page.locator(f"#visualMode input[value='{mode}']").check()
                 page.wait_for_function(
                     "(mode) => document.querySelector('#apps').dataset.visualMode === mode",
                     arg=mode,
                 )
-                if page.locator(".app-secondary-controls[open]").count():
+                if page.locator("#expressionPanel[open]").count():
+                    page.locator("#expressionPanel > summary").click()
+                elif page.locator(".app-secondary-controls[open]").count():
                     page.locator(".app-secondary-controls > summary").click()
             if name == "visual-desktop-light" and mode in ("adaptive", "icons", "text", "original"):
                 summary = page.locator(".app-card .app-technical > summary").first
@@ -239,6 +245,68 @@ def capture_visual(browser, out: Path, source: str, frames: list) -> None:
                     summary.click()
             page.evaluate("(value) => { document.documentElement.dataset.captureName = value }", f"{name}-{mode}")
             shoot(page, out, source, "/status/status.html", width, height, theme, frames)
+        session.close_page()
+
+
+def capture_expression(browser, out: Path, source: str, frames: list) -> None:
+    """Applications frames for the default, a saved personal reading, and read-aloud."""
+    session = StatusBrowser(SOURCE_ROOT, browser)
+    speech = (
+        "window.__pierloomSpeechHarness={"
+        "getVoices(){return [{name:'Local',localService:true,lang:'en-US'}];},"
+        "cancel(){},"
+        "speak(utterance){this.pending=utterance;},"
+        "addEventListener(){},removeEventListener(){}"
+        "};"
+        "window.SpeechSynthesisUtterance=function(text){this.text=text;this.voice=null;this.onend=null;};"
+    )
+    shots = (
+        ("ahe-baseline-desktop-light", 1365, 900, "light", None),
+        ("ahe-baseline-mobile-dark", 390, 844, "dark", None),
+        ("ahe-baseline-compact-light", 320, 700, "light", None),
+        ("ahe-personal-desktop-light", 1365, 900, "light", "personal"),
+        ("ahe-personal-mobile-dark", 390, 844, "dark", "personal"),
+        ("ahe-text-brief-desktop-dark", 1365, 900, "dark", "brief"),
+        ("ahe-text-brief-mobile-light", 390, 844, "light", "brief"),
+    )
+    try:
+        for name, width, height, theme, mode in shots:
+            page = session.open("/status/status.html", width, height, theme, ready="header", extra_init=speech)
+            page.wait_for_selector(".app-card, #applicationRecovery", timeout=8000)
+            if mode == "personal":
+                page.locator("#expressionPanel > summary").click()
+                page.locator("#visualMode input[value='icons']").check()
+                page.locator("#expressionInlineWords input[value='on']").check()
+                page.locator("#expressionDepth input[value='guided']").check()
+                page.locator("#expressionDensity input[value='compact']").check()
+                page.locator("#expressionLayout input[value='column']").check()
+                page.wait_for_function("() => document.getElementById('appsCard').dataset.expressionLayout === 'column'")
+                page.locator("#expressionPanel > summary").click()
+            elif mode == "brief":
+                page.locator("#expressionPanel > summary").click()
+                page.locator("#visualMode input[value='text']").check()
+                page.locator("#expressionDepth input[value='brief']").check()
+                page.wait_for_function("() => document.getElementById('appsCard').dataset.expressionDepth === 'brief'")
+                page.locator("#expressionPanel > summary").click()
+            page.evaluate("(value) => { document.documentElement.dataset.captureName = value }", name)
+            shoot(page, out, source, "/status/status.html", width, height, theme, frames)
+            session.close_page()
+        page = session.open("/status/status.html", 1365, 900, "light", ready="header", extra_init=speech)
+        page.wait_for_selector(".app-card", timeout=8000)
+        page.locator("#expressionPanel > summary").click()
+        page.locator("#expressionDensity input[value='compact']").check()
+        page.wait_for_function("() => document.getElementById('appsCard').dataset.expressionDensity === 'compact'")
+        page.evaluate("() => { document.documentElement.dataset.captureName = 'ahe-preview-desktop-light' }")
+        shoot(page, out, source, "/status/status.html", 1365, 900, "light", frames)
+        session.close_page()
+        page = session.open("/status/status.html", 1365, 900, "dark", ready="header", extra_init=speech)
+        page.wait_for_selector(".app-card", timeout=8000)
+        page.locator(".app-card .app-technical > summary").first.click()
+        page.locator(".app-card .read-aloud-listen").first.click()
+        page.wait_for_function("() => document.body.innerText.includes('Reading sentence 1 of')")
+        page.evaluate("() => { document.documentElement.dataset.captureName = 'ahe-reading-desktop-dark' }")
+        shoot(page, out, source, "/status/status.html", 1365, 900, "dark", frames)
+    finally:
         session.close_page()
 
 
@@ -545,6 +613,7 @@ def main() -> None:
         capture_settings(browser, out, source, frames)
         capture_notification_rules(browser, out, source, frames)
         capture_visual(browser, out, source, frames)
+        capture_expression(browser, out, source, frames)
         browser.close()
     manifest = {"source": source, "integratedWorkspace": True, "frames": frames}
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
