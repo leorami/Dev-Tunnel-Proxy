@@ -31,6 +31,7 @@
       "tests/security/notification-bridge-readonly-policy-probe.test.cjs",
       "tests/security/notification-bridge-status-thirdparty-script-trust.test.cjs",
       "tests/security/p0-restoration-evidence.test.cjs",
+      "tests/security/pierloom-autoscan-deadline.test.cjs",
       "tests/security/pierloom-reports-evidence.test.cjs",
       "tests/security/private-config-snapshot.test.mjs",
       "tests/security/private-rollback-export.test.mjs",

@@ -78,13 +78,13 @@ code{font-size:12px;overflow-wrap:anywhere;background:var(--ms-surface);padding:
     <span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg></span>
   </div>
   <div class="evidence" aria-label="Configuration and runtime evidence">
-    <div class="fact"><small>Reported configuration</small><strong id="autoScanReported">Reading…</strong></div>
+    <div class="fact"><small id="autoScanReportedLabel">Reported configuration</small><strong id="autoScanReported">Reading…</strong></div>
     <div class="fact"><small>Running service</small><strong>Runtime not verified</strong></div>
   </div>
   <div class="state" id="autoScanStatus" role="status" aria-live="polite" aria-atomic="true"><strong id="autoScanState">Reading configuration</strong><p id="autoScanDetail">Waiting for the settings service.</p><button id="autoScanRead" type="button" hidden>Retry read</button></div>
   <form id="autoScanForm" novalidate>
     <fieldset>
-      <legend>Edit preferences</legend>
+      <legend id="autoScanEditLegend">Edit preferences</legend>
       <div class="row"><div><label for="autoScanEnabled">Automatic route scans</label><small>Check configured routes on a recurring schedule.</small></div><div class="switch"><input id="autoScanEnabled" type="checkbox" disabled><span id="autoScanEnabledLabel">Unknown</span></div></div>
       <div class="row"><div><label for="autoScanInterval">Scan interval (seconds)</label><small>Whole seconds, from 5 to 300. Used when scans are enabled.</small></div><input id="autoScanInterval" type="number" inputmode="numeric" min="5" max="300" step="1" aria-describedby="autoScanValidation" disabled></div>
       <p id="autoScanValidation" class="validation" hidden>Enter a whole number from 5 to 300.</p>
@@ -110,6 +110,9 @@ code{font-size:12px;overflow-wrap:anywhere;background:var(--ms-surface);padding:
       form.setAttribute('aria-busy',String(['saving','loading','checking','preflight'].includes(phase)));
       save.textContent=phase==='saving'?'Saving…':phase==='preflight'?'Checking…':'Save changes';
       by('autoScanEnabledLabel').textContent=!baseline?'Unknown':enabled.checked?'On':'Off';
+      const prior=!!baseline&&['preflight','saving','checking','uncertain','check-unavailable'].includes(phase);
+      by('autoScanReportedLabel').textContent=prior?'Previous reported configuration':'Reported configuration';
+      by('autoScanEditLegend').textContent=prior?'Your retained draft':'Edit preferences';
       by('autoScanReported').textContent=baseline?
         (baseline.enabled?'Enabled':'Disabled')+' · '+baseline.intervalSeconds+' s':'Unavailable';
       if(phase==='loading'&&!baseline)by('autoScanReported').textContent='Reading…';
@@ -132,12 +135,28 @@ code{font-size:12px;overflow-wrap:anywhere;background:var(--ms-surface);padding:
         'The settings service does not verify what the running scanner has applied. No service restart is performed here.';
     }
     async function request(method,value){
-      const response=await global.fetch(url,{method,credentials:'same-origin',cache:'no-store',redirect:'error',
-        headers:method==='POST'?{'Content-Type':'application/json','Accept':'application/json'}:{'Accept':'application/json'},
-        ...(method==='POST'?{body:JSON.stringify(value)}:{})});
-      const body=await response.json();
-      if(!response.ok||!body||body.ok!==true||!valid(body.settings))throw Error('SETTINGS_UNCONFIRMED');
-      return {enabled:body.settings.enabled,intervalSeconds:body.settings.intervalSeconds};
+      // Bound the entire asynchronous exchange, including the body. Abort
+      // ends the client wait; it cannot establish whether a POST was applied.
+      const controller=new global.AbortController();
+      let timer;
+      try{
+        const deadline=new Promise((_,reject)=>{
+          timer=global.setTimeout(()=>{
+            reject(Error('SETTINGS_DEADLINE'));
+            controller.abort();
+          },10000);
+        });
+        const operation=(async()=>{
+          const response=await global.fetch(url,{method,credentials:'same-origin',cache:'no-store',redirect:'error',
+            signal:controller.signal,
+            headers:method==='POST'?{'Content-Type':'application/json','Accept':'application/json'}:{'Accept':'application/json'},
+            ...(method==='POST'?{body:JSON.stringify(value)}:{})});
+          const body=await response.json();
+          if(!response.ok||!body||body.ok!==true||!valid(body.settings))throw Error('SETTINGS_UNCONFIRMED');
+          return {enabled:body.settings.enabled,intervalSeconds:body.settings.intervalSeconds};
+        })();
+        return await Promise.race([deadline,operation]);
+      }finally{global.clearTimeout(timer);}
     }
     async function load(reconcile=false){
       if(reconcile?!['uncertain','check-unavailable'].includes(phase):!['loading','unavailable'].includes(phase))return;
