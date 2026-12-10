@@ -184,6 +184,8 @@ class ExpressionBrowser(unittest.TestCase):
                 page.locator("#expressionLayout input[value='column']").check()
                 page.wait_for_function("() => document.getElementById('appsCard').dataset.expressionLayout === 'column'")
                 self.assertLessEqual(page.evaluate("() => document.documentElement.scrollWidth"), width + 1)
+                columns = page.evaluate("() => getComputedStyle(document.getElementById('apps')).gridTemplateColumns.split(' ').filter(Boolean).length")
+                self.assertEqual(columns, 1)
                 heights = page.evaluate(
                     """() => [...document.querySelectorAll('#appsCard button, #appsCard a.btn, #appsCard summary')]
                       .map((node) => node.getBoundingClientRect().height)
