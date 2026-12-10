@@ -164,7 +164,7 @@ class AdaptiveApplications(unittest.TestCase):
             self.assertGreater(page.locator(".app-card").first.locator("details[open]").count(), 0)
             self.assertTrue(page.locator(".app-card").first.locator(".app-card-issue").is_visible())
 
-        page.locator(".app-secondary-controls > summary").click()
+        page.locator(".app-secondary-controls > summary").filter(has_text="Sort and group").click()
         page.locator("#sortMode").select_option("alpha")
         page.wait_for_timeout(200)
         ordered = [card["name"] for card in inventory(page)]

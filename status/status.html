@@ -13,7 +13,7 @@
     </script>
     <!-- Lucide Icons -->
     <script src="/status/vendor/lucide.min.js"></script>
-    <script src="/status/visual-language.v233-eaeec457c0d3.js"></script>
+    <script src="/status/visual-language.v234-b92f6275a741.js"></script>
     <style>
       :root{--bg:#0b1220;--bg2:#0e1627;--panel:#101827;--panelGlass:rgba(16,24,39,.92);--appBgGlass:rgba(13,20,36,.95);--border:#1f2a44;--muted:#8a9bb7;--text:#e4ecfa;--heading:#cfe0ff;--chip:#1a2440;--chipBg:#132140;--chipBorder:#263455;--chipText:#b8c8e6;--ok:#16c784;--warn:#f59e0b;--err:#ef4444;--lnk:#7fb0ff;--sea-glass:#7ec8c3;--pacific:#3aa7d6;--btnBg:rgba(19,42,77,.45);--btnBorder:rgba(58,110,174,.55);--btnText:#cfe0ff;--btnBgHover:rgba(22,52,95,.6);--headerBg:rgba(10,16,30,.55);--codeBg:#0a1223;--codeBorder:#1b2a48;--glowOpacity:.10;--summaryGap:24px;--cardGap:16px;--font-display:"Avenir Next Condensed","Avenir Next",Montserrat,"Segoe UI",sans-serif;--font-body:ui-sans-serif,"Avenir Next","Segoe UI",Helvetica,Arial,sans-serif}
       :root[data-theme="light"]{--bg:#edf2fb;--bg2:#f7faff;--panel:#ffffff;--panelGlass:rgba(255,255,255,.88);--appBgGlass:rgba(255,255,255,.9);--border:#d6e0f5;--muted:#5b6b8a;--text:#0b1220;--heading:#0b1220;--chip:#e8eefc;--chipBg:#eef2ff;--chipBorder:#cddcff;--chipText:#0b1220;--ok:#0f9d6a;--warn:#b7791f;--err:#c24141;--lnk:#2d6cdf;--sea-glass:#2a9d8f;--pacific:#1d7aad;--btnBg:#eef2ff;--btnBorder:#bfd1ff;--btnText:#0b1220;--btnBgHover:#e2e8ff;--headerBg:rgba(255,255,255,.78);--codeBg:#f6f8ff;--codeBorder:#d6e0f5;--glowOpacity:.14;--cardGap:16px}
@@ -649,6 +649,7 @@
       body[data-page="status"] .app-secondary-controls>summary{min-height:44px;display:flex;align-items:center;gap:8px;cursor:pointer}
       body[data-page="status"] .app-secondary-controls>summary::before{content:"";width:7px;height:7px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg);margin-inline:3px}
       body[data-page="status"] .app-secondary-controls[open]>summary::before{transform:rotate(45deg)}
+      body[data-page="status"] #conflictDetail > summary{min-height:24px;display:flex;align-items:center}
       body[data-page="status"] #conflictCard .card-header-row{margin-bottom:8px;gap:8px}
       body[data-page="status"] #conflictCard .card-title{font-size:16px;line-height:1.25;letter-spacing:0}
       body[data-page="status"] #conflictCard .card-subtitle{font-size:12px;line-height:1.4}
@@ -665,7 +666,9 @@
         body[data-page="status"] .overviewCard{padding:8px 12px;margin-bottom:8px}
         body[data-page="status"] #conflictCard{padding:10px 12px}
         body[data-page="status"] #conflicts{grid-template-columns:minmax(0,1fr)}
-        body[data-page="status"] #appsCard > .card-header-row{margin-bottom:12px}
+        body[data-page="status"] #appsCard > .card-header-row{margin-bottom:4px}
+        body[data-page="status"] #conflictCard{margin-bottom:4px}
+        body[data-page="status"] #applicationEvidence{margin:0}
       }
       body[data-page="status"] #apps[data-layout="applications"]{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-flow:row;gap:14px;align-items:start}
       body[data-page="status"] #apps[data-layout="applications"] .app-card{border:1px solid var(--border);border-radius:16px;background:var(--panel);padding:16px;gap:12px;min-width:0;box-shadow:none;transform:none;color:var(--text)}
@@ -699,6 +702,33 @@
       body[data-page="status"] .app-card-provenance{margin:0;font:12px/1.5 ui-monospace,monospace;color:var(--muted);overflow-wrap:anywhere}
       body[data-page="status"] #apps[data-layout="applications"] > :is(.app-infrastructure,.app-ungrouped,.app-view-unavailable){grid-column:1/-1;min-width:0}
       body[data-page="status"] #appsCard :is(button,a,input,select,summary):focus-visible{outline:2px solid var(--lnk);outline-offset:3px}
+      body[data-page="status"] #appsCard{animation:none !important}
+      body[data-page="status"] .app-card-eyebrow{display:flex;align-items:center;gap:6px;margin:0;font-size:11px;line-height:1;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);font-weight:650}
+      body[data-page="status"] #expressionForm{display:flex;flex-direction:column;gap:8px;max-width:100%}
+      body[data-page="status"] #expressionForm fieldset{min-width:0;margin:0}
+      body[data-page="status"] #expressionForm label{min-height:24px}
+      body[data-page="status"] .expression-actions{display:flex;flex-wrap:wrap;gap:8px}
+      body[data-page="status"] .expression-actions .btn{min-height:44px;box-shadow:none}
+      body[data-page="status"] .expression-source{font-weight:650;color:var(--muted)}
+      body[data-page="status"] #appsCard[data-expression-layout="column"] #apps[data-layout="applications"]{grid-template-columns:minmax(0,1fr) !important;max-width:72ch}
+      body[data-page="status"] #appsCard[data-expression-density="compact"]{--cardGap:8px}
+      body[data-page="status"] #appsCard[data-expression-density="compact"] #apps[data-layout="applications"]{gap:8px}
+      body[data-page="status"] #appsCard[data-expression-density="compact"] #apps[data-layout="applications"] .app-card{padding:10px;gap:8px;line-height:1.35}
+      body[data-page="status"] #appsCard[data-expression-depth="brief"] .evidence-path,
+      body[data-page="status"] #appsCard[data-expression-depth="brief"] .evidence-note{display:none}
+      body[data-page="status"] #appsCard:not([data-expression-depth="brief"]):not([data-expression-iconography="text"]) .evidence-path-text{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+      body[data-page="status"] #appsCard:not([data-expression-depth="guided"]) .expression-guide{display:none}
+      body[data-page="status"] .expression-guide{margin:6px 0 0;font-size:13px;line-height:1.45;color:var(--text)}
+      body[data-page="status"] .inline-word{display:inline-block;width:1em;height:1em;margin-right:.15em;vertical-align:-.125em;line-height:0}
+      body[data-page="status"] .read-aloud{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0;max-width:100%}
+      body[data-page="status"] #applicationReadAloud{margin:0}
+      body[data-page="status"] #applicationReadAloud .read-aloud{margin:0}
+      body[data-page="status"] #applicationReadAloudNote{margin:0;font-size:12px;line-height:1.3;color:var(--muted)}
+      body[data-page="status"] #applicationReadAloudNote :is(p){margin:0}
+      body[data-page="status"] #readAloudStatus{margin:0}
+      body[data-page="status"] .read-aloud .btn{min-height:44px;box-shadow:none}
+      body[data-page="status"] .read-aloud-live,body[data-page="status"] .read-aloud-unavailable{flex:1 1 160px;margin:0;font-size:12px;line-height:1.4;color:var(--muted)}
+      @media (prefers-reduced-motion: reduce){body[data-page="status"] #appsCard,body[data-page="status"] #appsCard *{animation:none;transition:none}}
       @media(max-width:899px){body[data-page="status"] #apps[data-layout="applications"]{grid-template-columns:minmax(0,1fr)}}
       @media(max-width:480px){
         body[data-page="status"] .content{padding-inline:8px}
@@ -709,7 +739,7 @@
         body[data-page="status"] #appsCard > .card-header-row{gap:6px}
         body[data-page="status"] #appsCard .appsHeader .toolbar{align-items:stretch}
         body[data-page="status"] #appsCard .app-search-field{flex-basis:100%}
-        body[data-page="status"] #apps[data-layout="applications"] .app-card{padding:12px}
+        body[data-page="status"] #apps[data-layout="applications"] .app-card{padding:8px 12px;gap:8px}
         body[data-page="status"] .app-card-actions .btn{flex:1}
       }
     </style>
@@ -771,7 +801,7 @@
               <span class="icon-badge status" data-visual-meaning="section.workspace" data-visual-purpose="section"></span>
               <div>
                 <p class="card-title">Workspace evidence</p>
-                <p class="card-subtitle">Last scan only; not live health. Open Health for the separate proxy observation.</p>
+                <p class="card-subtitle" data-expression-prose>Last scan only; not live health. Open Health for the separate proxy observation.</p>
               </div>
             </div>
           </div>
@@ -844,7 +874,7 @@
               <span class="icon-badge apps" data-visual-meaning="section.applications" data-visual-purpose="section"></span>
               <div>
                 <p class="card-title">Applications</p>
-                <p class="card-subtitle">See what responded, what needs attention and the routes behind each application.</p>
+                <p class="card-subtitle" data-expression-prose>See what responded, what needs attention and the routes behind each application.</p>
               </div>
             </div>
             <a class="icon-btn header-action" id="openRouteCreatorFromStatus" href="/dashboard/#create-route" title="Create New Route">
@@ -859,7 +889,7 @@
                 <span class="icon-badge settings" data-visual-meaning="section.conflicts" data-visual-purpose="section"></span>
                 <div>
                   <p class="card-title">Route Conflicts</p>
-                  <p class="card-subtitle">Historical observations; verify current configuration before acting</p>
+                  <p class="card-subtitle" data-expression-prose>Historical observations; verify current configuration before acting</p>
                 </div>
               </div>
               <div class="header-actions">
@@ -902,12 +932,44 @@
                     <option value="depth">By depth</option>
                   </select>
                 </div>
-                <fieldset class="detail-level" id="visualMode">
-                  <legend>Visuals</legend>
-                  <label><input type="radio" name="visualMode" value="adaptive" checked /> Adaptive</label>
-                  <label><input type="radio" name="visualMode" value="icons" /> Icons</label>
-                  <label><input type="radio" name="visualMode" value="text" /> Text only</label>
-                </fieldset>
+              </details>
+              <details class="app-secondary-controls" id="expressionPanel">
+                <summary>Reading and display</summary>
+                <form id="expressionForm">
+                  <fieldset class="detail-level" id="visualMode">
+                    <legend>Iconography <span class="expression-source" data-expression-source="iconography"></span></legend>
+                    <label><input type="radio" name="visualMode" value="adaptive" checked /> Adaptive</label>
+                    <label><input type="radio" name="visualMode" value="icons" /> Icons</label>
+                    <label><input type="radio" name="visualMode" value="text" /> Text only</label>
+                  </fieldset>
+                  <fieldset class="detail-level" id="expressionInlineWords">
+                    <legend>Illustrated words <span class="expression-source" data-expression-source="inlineWords"></span></legend>
+                    <label><input type="radio" name="inlineWords" value="off" checked /> Off</label>
+                    <label><input type="radio" name="inlineWords" value="on" /> On</label>
+                  </fieldset>
+                  <fieldset class="detail-level" id="expressionDepth">
+                    <legend>Explanatory depth <span class="expression-source" data-expression-source="depth"></span></legend>
+                    <label><input type="radio" name="depth" value="brief" /> Brief</label>
+                    <label><input type="radio" name="depth" value="standard" checked /> Standard</label>
+                    <label><input type="radio" name="depth" value="guided" /> Guided</label>
+                  </fieldset>
+                  <fieldset class="detail-level" id="expressionDensity">
+                    <legend>Density <span class="expression-source" data-expression-source="density"></span></legend>
+                    <label><input type="radio" name="density" value="comfortable" checked /> Comfortable</label>
+                    <label><input type="radio" name="density" value="compact" /> Compact</label>
+                  </fieldset>
+                  <fieldset class="detail-level" id="expressionLayout">
+                    <legend>Reading layout <span class="expression-source" data-expression-source="layout"></span></legend>
+                    <label><input type="radio" name="layout" value="grid" checked /> Grid</label>
+                    <label><input type="radio" name="layout" value="column" /> Column</label>
+                  </fieldset>
+                  <p id="expressionStatus" role="status"></p>
+                  <div class="expression-actions">
+                    <button type="button" class="btn" id="expressionSave">Save</button>
+                    <button type="button" class="btn" id="expressionCancel">Cancel</button>
+                    <button type="button" class="btn" id="expressionRestore">Restore theme defaults</button>
+                  </div>
+                </form>
               </details>
               <div class="field app-search-field">
                 <label class="label" for="routeFilter">Search applications or routes</label>
@@ -916,7 +978,9 @@
               </div>
             </div>
           </div>
-          <p class="application-evidence" id="applicationEvidence" role="status" aria-live="polite">Loading last scan evidence. Not live health.</p>
+          <p class="application-evidence" id="applicationEvidence" role="status" aria-live="polite" data-expression-prose>Loading last scan evidence. Not live health.</p>
+          <div id="applicationReadAloudNote"></div>
+          <p id="readAloudStatus" role="status"></p>
           <div class="apps" id="apps">Loading…</div>
         </div>
 
@@ -928,7 +992,7 @@
                 <span class="icon-badge settings" data-visual-meaning="section.settings" data-visual-purpose="section"></span>
                 <div>
                   <p class="card-title">Settings</p>
-                  <p class="card-subtitle">Notifications, logging, Auto-Scan</p>
+                  <p class="card-subtitle" data-expression-prose>Notifications, logging, Auto-Scan</p>
                 </div>
               </div>
             </div>
@@ -1010,10 +1074,255 @@
           window.lucide.createIcons();
         }
       }
-      function currentVisualMode(){
+      let expressionPreview = null;
+      const activeReadAloud = [];
+      let summaryPlayer = null;
+      function legacyVisualMode(){
         const value = preferences && preferences.visualMode;
         return value === 'icons' || value === 'text' || value === 'adaptive' ? value : 'adaptive';
       }
+      function expressionFallback(explicit){
+        const values = {
+          iconography: legacyVisualMode(),
+          inlineWords: 'off',
+          depth: 'standard',
+          density: 'comfortable',
+          layout: 'grid',
+        };
+        if (explicit && typeof explicit === 'object') {
+          ['iconography', 'inlineWords', 'depth', 'density', 'layout'].forEach((key) => {
+            if (typeof explicit[key] === 'string') values[key] = explicit[key];
+          });
+        }
+        const sources = {};
+        Object.keys(values).forEach((key) => { sources[key] = 'default'; });
+        return { values, sources };
+      }
+      function resolvedExpression(){
+        const language = window.OriginVisualLanguage;
+        const theme = currentThemeName();
+        if (!language || !language.expression) return expressionFallback(expressionPreview);
+        const migrated = language.expression.migrateStored(preferences || {});
+        const explicit = expressionPreview ? language.expression.normalizeExplicit(expressionPreview) : migrated.explicit;
+        return language.expression.resolveExpression({ theme, explicit, inferred: null, consent: null });
+      }
+      function currentVisualMode(){
+        const value = resolvedExpression().values.iconography;
+        return value === 'icons' || value === 'text' || value === 'adaptive' ? value : 'adaptive';
+      }
+      function applyExpressionChrome(){
+        const card = document.getElementById('appsCard');
+        const values = resolvedExpression().values;
+        if (card) {
+          card.dataset.expressionIconography = values.iconography;
+          card.dataset.expressionInlineWords = values.inlineWords;
+          card.dataset.expressionDepth = values.depth;
+          card.dataset.expressionDensity = values.density;
+          card.dataset.expressionLayout = values.layout;
+        }
+        const apps = document.getElementById('apps');
+        if (apps) apps.dataset.visualMode = values.iconography;
+        return values;
+      }
+      function paintExpressionSources(){
+        const sources = resolvedExpression().sources;
+        document.querySelectorAll('[data-expression-source]').forEach((node) => {
+          node.textContent = sources[node.dataset.expressionSource] === 'explicit' ? 'Set by you' : 'Theme default';
+        });
+      }
+      function readExpressionForm(){
+        const value = (name) => {
+          const node = document.querySelector('#expressionForm input[name="' + name + '"]:checked');
+          return node ? node.value : '';
+        };
+        return {
+          iconography: value('visualMode'),
+          inlineWords: value('inlineWords'),
+          depth: value('depth'),
+          density: value('density'),
+          layout: value('layout'),
+        };
+      }
+      function explicitFromForm(form){
+        const language = window.OriginVisualLanguage;
+        if (!language || !language.expression) return form;
+        const defaults = language.expression.resolveExpression({
+          theme: currentThemeName(),
+          explicit: {},
+          inferred: null,
+          consent: null,
+        }).values;
+        const explicit = {};
+        Object.keys(defaults).forEach((key) => {
+          if (form[key] && form[key] !== defaults[key]) explicit[key] = form[key];
+        });
+        return explicit;
+      }
+      function syncExpressionForm(){
+        const values = resolvedExpression().values;
+        const set = (name, value) => {
+          const input = document.querySelector('#expressionForm input[name="' + name + '"][value="' + value + '"]');
+          if (input) input.checked = true;
+        };
+        set('visualMode', values.iconography);
+        set('inlineWords', values.inlineWords);
+        set('depth', values.depth);
+        set('density', values.density);
+        set('layout', values.layout);
+        paintExpressionSources();
+      }
+      function expressionGuide(meaning){
+        const language = window.OriginVisualLanguage;
+        const text = language && language.expression ? language.expression.explanation(meaning) : '';
+        if (!text) return null;
+        const note = document.createElement('p');
+        note.className = 'expression-guide';
+        note.setAttribute('data-expression-prose', '');
+        note.textContent = text;
+        return note;
+      }
+      function labelControl(summary, text){
+        summary.replaceChildren();
+        placeVisual(summary, 'control.evidence', 'control', 14);
+        summary.appendChild(document.createTextNode(text));
+      }
+      function cardReadText(article){
+        const text = (selector) => {
+          const node = article.querySelector(selector);
+          return node ? node.textContent.replace(/\s+/g, ' ').trim() : '';
+        };
+        const parts = [text('.app-card-name'), text('.app-card-health'), text('.evidence-path-text')];
+        if (resolvedExpression().values.depth === 'guided') parts.push(text('.expression-guide'));
+        return parts.filter(Boolean).join(' ');
+      }
+      function stopAllReadAloud(message){
+        const players = activeReadAloud.splice(0);
+        summaryPlayer = null;
+        let stopped = false;
+        players.forEach((player) => {
+          const snap = player.snapshot();
+          if (snap.state === 'playing' || snap.state === 'paused') {
+            player.stop(message);
+            stopped = true;
+          }
+        });
+        if (stopped) {
+          const status = document.getElementById('readAloudStatus');
+          if (status) status.textContent = message;
+        }
+      }
+      function mountReadAloud(container, textFn){
+        const language = window.OriginVisualLanguage;
+        if (!language || !language.readAloud || !container) return null;
+        const synth = window.__pierloomSpeechHarness || window.speechSynthesis || null;
+        const bar = document.createElement('div');
+        bar.className = 'read-aloud';
+        const listen = document.createElement('button');
+        listen.type = 'button';
+        listen.className = 'btn read-aloud-listen';
+        listen.setAttribute('aria-pressed', 'false');
+        placeVisual(listen, 'control.listen', 'control', 14);
+        listen.appendChild(document.createTextNode('Listen'));
+        const pause = document.createElement('button');
+        pause.type = 'button';
+        pause.className = 'btn read-aloud-pause';
+        pause.textContent = 'Pause';
+        pause.hidden = true;
+        const resume = document.createElement('button');
+        resume.type = 'button';
+        resume.className = 'btn read-aloud-resume';
+        resume.textContent = 'Resume';
+        resume.hidden = true;
+        const stop = document.createElement('button');
+        stop.type = 'button';
+        stop.className = 'btn read-aloud-stop';
+        stop.textContent = 'Stop';
+        stop.hidden = true;
+        const live = document.createElement('p');
+        live.className = 'read-aloud-live';
+        live.setAttribute('aria-live', 'polite');
+        let player;
+        const renderState = () => {
+          const snap = player.snapshot();
+          listen.setAttribute('aria-pressed', snap.state === 'playing' || snap.state === 'paused' ? 'true' : 'false');
+          pause.hidden = snap.state !== 'playing';
+          resume.hidden = snap.state !== 'paused';
+          stop.hidden = snap.state !== 'playing' && snap.state !== 'paused';
+          if (snap.state === 'playing') live.textContent = 'Reading sentence ' + (snap.index + 1) + ' of ' + snap.total;
+          else if (snap.state === 'paused') live.textContent = 'Paused at sentence ' + (snap.index + 1) + ' of ' + snap.total;
+          else if (snap.reason === 'ended') live.textContent = 'Finished reading.';
+          else if (snap.reason) live.textContent = snap.reason;
+        };
+        player = language.readAloud.createPlayer(synth || { getVoices(){ return []; }, cancel(){}, speak(){} }, { onChange: renderState });
+        activeReadAloud.push(player);
+        if (!player.available()) {
+          listen.disabled = true;
+          const note = document.createElement('p');
+          note.className = 'read-aloud-unavailable';
+          note.textContent = 'Read aloud is not available in this browser.';
+          bar.append(listen, note);
+          container.appendChild(bar);
+          return player;
+        }
+        listen.addEventListener('click', () => {
+          const snap = player.snapshot();
+          if (snap.state === 'playing') return;
+          if (snap.state === 'paused') { player.resume(); return; }
+          player.load(textFn());
+          player.play();
+        });
+        pause.addEventListener('click', () => player.pause());
+        resume.addEventListener('click', () => player.resume());
+        stop.addEventListener('click', () => player.stop('Reading stopped.'));
+        bar.append(listen, pause, resume, stop, live);
+        container.appendChild(bar);
+        return player;
+      }
+      function ensureSummaryReadAloud(){
+        const evidence = document.getElementById('applicationEvidence');
+        const toolbar = document.querySelector('#appsCard .appsHeader .toolbar');
+        const search = toolbar && toolbar.querySelector('.app-search-field');
+        const noteHolder = document.getElementById('applicationReadAloudNote');
+        if (!evidence || !toolbar || !search || !noteHolder) return;
+        let slot = document.getElementById('applicationReadAloud');
+        if (!slot) {
+          slot = document.createElement('div');
+          slot.id = 'applicationReadAloud';
+          toolbar.insertBefore(slot, search);
+        }
+        if (summaryPlayer) {
+          const index = activeReadAloud.indexOf(summaryPlayer);
+          if (index >= 0) activeReadAloud.splice(index, 1);
+          summaryPlayer = null;
+        }
+        slot.replaceChildren();
+        noteHolder.replaceChildren();
+        summaryPlayer = mountReadAloud(slot, () => evidence.textContent || '');
+        const listen = slot.querySelector('.read-aloud-listen');
+        if (listen) listen.setAttribute('aria-describedby', 'applicationEvidence');
+        // The button shares the toolbar row. The availability or progress sentence
+        // stays with the summary so a phone page does not gain a second 44px row.
+        const note = slot.querySelector('.read-aloud-unavailable, .read-aloud-live');
+        if (note) noteHolder.appendChild(note);
+      }
+      function applyInlineWords(){
+        const language = window.OriginVisualLanguage;
+        const root = document.getElementById('appsCard');
+        if (!language || !language.inlineWords || !root) return;
+        language.inlineWords.clear(root);
+        if (resolvedExpression().values.inlineWords !== 'on') return;
+        language.inlineWords.apply(root);
+        refreshIcons();
+      }
+      function finishExpression(){
+        applyExpressionChrome();
+        applyInlineWords();
+        ensureSummaryReadAloud();
+        refreshIcons();
+      }
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) stopAllReadAloud('Reading stopped because this page is hidden.');
+      });
       function currentThemeName(){
         return document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
       }
@@ -1106,6 +1415,8 @@
         tbtn.setAttribute('title', next==='light'?'Switch to dark':'Switch to light');
         refreshIcons();
         refreshThemedIllustrations();
+        applyExpressionChrome();
+        paintExpressionSources();
       }
       // Make logo/title clickable for branding
       (function enableHomeClicks(){
@@ -2184,7 +2495,11 @@
           heading.className = 'app-card-heading';
           const identity = document.createElement('div');
           identity.className = 'app-card-identity';
-          identity.append(title, path);
+          const eyebrow = document.createElement('p');
+          eyebrow.className = 'app-card-eyebrow';
+          placeVisual(eyebrow, 'nav.applications', 'navigation', 14);
+          eyebrow.appendChild(document.createTextNode('Application'));
+          identity.append(eyebrow, title, path);
           heading.append(identity, health);
           const issue = applicationIssueSummary(card);
           const evidence = document.createElement('p');
@@ -2243,16 +2558,17 @@
           const summary = document.createElement('summary');
           const more = 'Technical details (' + (1 + card.details.length) + ')';
           summary.dataset.more = more;
-          summary.textContent = detailLevel === 'essentials' ? 'View evidence' : more;
+          labelControl(summary, detailLevel === 'essentials' ? 'View evidence' : more);
           details.appendChild(summary);
           const pathWrap = document.createElement('div');
           pathWrap.className = 'evidence-path-wrap';
           const language = window.OriginVisualLanguage;
           const steps = language ? language.evidenceSteps(card, { detailLevel: detailLevel, upstream: row.upstream || '' }) : [];
+          const sentence = document.createElement('p');
+          sentence.className = 'evidence-path-text';
+          sentence.setAttribute('data-expression-prose', '');
+          sentence.textContent = language ? language.evidenceSentence(steps) : 'Last scan only; not live health.';
           if (!language || currentVisualMode() === 'text') {
-            const sentence = document.createElement('p');
-            sentence.className = 'evidence-path-text';
-            sentence.textContent = language ? language.evidenceSentence(steps) : 'Last scan only; not live health.';
             pathWrap.appendChild(sentence);
           } else {
             const list = document.createElement('ol');
@@ -2273,9 +2589,11 @@
             });
             const note = document.createElement('p');
             note.className = 'evidence-note';
+            note.setAttribute('data-expression-prose', '');
             note.textContent = 'Last scan only; not live health.';
-            pathWrap.append(list, note);
+            pathWrap.append(list, note, sentence);
           }
+          mountReadAloud(pathWrap, () => cardReadText(article));
           details.appendChild(pathWrap);
           controls.forEach(route => details.appendChild(createRouteCard({route, source: sourceBase(route)}, targetsArr, routes, meta, promotions)));
           if (forceOpen) details.dataset.forceOpen = '1';
@@ -2290,6 +2608,8 @@
             article.appendChild(note);
           }
           article.append(provenance, actions);
+          const guide = expressionGuide(attentionMeaning);
+          if (guide) article.appendChild(guide);
           if (detailLevel === 'essentials') details.insertBefore(evidence, summary.nextSibling);
           else article.appendChild(evidence);
           article.appendChild(details);
@@ -2337,9 +2657,12 @@
         }
         if (!shown && filterParts.length && !infraHits.length && !ungroupedHits.length) {
           const empty = document.createElement('p');
+          empty.setAttribute('data-expression-prose', '');
           placeVisual(empty, 'state.empty', 'state', 14);
           empty.appendChild(document.createTextNode('No application or route matches that search.'));
           appsEl.appendChild(empty);
+          const emptyGuide = expressionGuide('state.empty');
+          if (emptyGuide) appsEl.appendChild(emptyGuide);
         }
         const evidence = document.getElementById('applicationEvidence');
         if (evidence) {
@@ -2356,6 +2679,7 @@
 
       let applicationRebuildSerial = 0;
       async function rebuildApps(options){
+        stopAllReadAloud('Reading stopped because the report on this page changed.');
         const serial = ++applicationRebuildSerial;
         const routes = routesData;
         const appsEl = document.getElementById('apps');
@@ -2727,8 +3051,7 @@
           });
         }
         
-        // Refresh Lucide icons after rebuilding
-        refreshIcons();
+        finishExpression();
       }
       function sortRoutes(routeGroups, sortMode, targets, routes){
         if (sortMode==='alpha') return routeGroups.slice().sort((a,b)=> a.route.localeCompare(b.route));
@@ -2866,6 +3189,7 @@
         slot.hidden = false;
         slot.textContent = '';
         const note = document.createElement('p');
+        note.setAttribute('data-expression-prose', '');
         note.textContent = routeReportLead(reason) + ' Count and time are unknown.';
         const retry = document.createElement('button');
         retry.type = 'button';
@@ -2875,6 +3199,8 @@
         const secondary = document.createElement('p');
         secondary.textContent = 'Connection review does not repair this report.';
         slot.append(note, retry, secondary, reviewConnectionLink());
+        const unavailableGuide = expressionGuide('state.unavailable');
+        if (unavailableGuide) slot.appendChild(unavailableGuide);
         appendStateIllustration(slot, 'state.unavailable');
         if (restore) retry.focus();
       }
@@ -2926,8 +3252,11 @@
             slot.hidden = false;
             slot.textContent = '';
             const note = document.createElement('p');
+            note.setAttribute('data-expression-prose', '');
             note.textContent = 'No recorded inventory in the last scan report. This does not mean no applications are configured.';
             slot.append(note, reviewConnectionLink());
+            const firstUseGuide = expressionGuide('state.first-use');
+            if (firstUseGuide) slot.appendChild(firstUseGuide);
             appendStateIllustration(slot, 'state.first-use');
           }
           return;
@@ -2941,6 +3270,7 @@
 
       (async function init(){
         preferences = loadPrefs();
+        applyExpressionChrome();
         applySectionVisuals();
         try {
           if (!window.runCalliopeHealth) {
@@ -3103,6 +3433,7 @@
           await rebuildApps();
           if (generation !== routeReportGeneration || routesData !== routes) return;
           presentRecordedInventory(routes);
+          finishExpression();
           appliedRouteReport = { report: routes, label: scanTimeLabel(routes) };
           setTimeout(() => applyMasonryLayout(), 100);
       }
@@ -3196,7 +3527,7 @@
               if (level === 'essentials') details.insertBefore(evidence, summary.nextSibling);
               else card.insertBefore(evidence, details);
               if (provenance) provenance.hidden = level !== 'advanced';
-              summary.textContent = level === 'essentials' ? 'View evidence' : (summary.dataset.more || 'Technical details');
+              labelControl(summary, level === 'essentials' ? 'View evidence' : (summary.dataset.more || 'Technical details'));
               const user = details.dataset.userOpen === '1';
               const forced = details.dataset.forceOpen === '1';
               details.open = level === 'advanced' || user || forced;
@@ -3217,17 +3548,64 @@
             });
           });
         }
-        const visualField = document.getElementById('visualMode');
-        if (visualField) {
-          const storedMode = currentVisualMode();
-          const storedVisual = visualField.querySelector('input[value="' + storedMode + '"]');
-          if (storedVisual) storedVisual.checked = true;
-          visualField.addEventListener('change', (event) => {
-            const value = event.target && event.target.value;
-            preferences.visualMode = value === 'icons' || value === 'text' ? value : 'adaptive';
-            savePrefs(preferences);
+        const expressionForm = document.getElementById('expressionForm');
+        const expressionPanel = document.getElementById('expressionPanel');
+        if (expressionForm) {
+          const previewExpression = () => {
+            expressionPreview = explicitFromForm(readExpressionForm());
+            applyExpressionChrome();
+            paintExpressionSources();
             applySectionVisuals();
             rebuildApps({ fetch: false });
+          };
+          syncExpressionForm();
+          applyExpressionChrome();
+          expressionForm.addEventListener('change', previewExpression);
+          const saveButton = document.getElementById('expressionSave');
+          if (saveButton) saveButton.addEventListener('click', () => {
+            const language = window.OriginVisualLanguage;
+            const explicit = language && language.expression
+              ? language.expression.normalizeExplicit(explicitFromForm(readExpressionForm()))
+              : explicitFromForm(readExpressionForm());
+            preferences.expression = { version: 1, explicit };
+            preferences.visualMode = readExpressionForm().iconography || 'adaptive';
+            savePrefs(preferences);
+            expressionPreview = null;
+            syncExpressionForm();
+            applyExpressionChrome();
+            const status = document.getElementById('expressionStatus');
+            if (status) status.textContent = 'Saved. These choices are set by you.';
+          });
+          const cancelButton = document.getElementById('expressionCancel');
+          if (cancelButton) cancelButton.addEventListener('click', () => {
+            expressionPreview = null;
+            syncExpressionForm();
+            applyExpressionChrome();
+            paintExpressionSources();
+            applySectionVisuals();
+            rebuildApps({ fetch: false });
+          });
+          const restoreButton = document.getElementById('expressionRestore');
+          if (restoreButton) restoreButton.addEventListener('click', () => {
+            expressionPreview = {};
+            syncExpressionForm();
+            applyExpressionChrome();
+            paintExpressionSources();
+            applySectionVisuals();
+            rebuildApps({ fetch: false });
+            const status = document.getElementById('expressionStatus');
+            if (status) status.textContent = 'Theme defaults restored in this preview. Save to keep them.';
+          });
+        }
+        if (expressionPanel) {
+          expressionPanel.addEventListener('toggle', () => {
+            if (!expressionPanel.open && expressionPreview) {
+              expressionPreview = null;
+              syncExpressionForm();
+              applyExpressionChrome();
+              applySectionVisuals();
+              rebuildApps({ fetch: false });
+            }
           });
         }
         if (filterEl){
