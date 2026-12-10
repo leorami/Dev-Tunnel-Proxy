@@ -263,7 +263,7 @@ function withReadDescriptor(fs) {
     constants: require('node:fs').constants,
     openSync(p, flags, ...args) {
       if (typeof flags !== 'number') return fs.openSync(p, flags, ...args);
-      raw = fs.readFileSync(p);
+      raw = Buffer.from(fs.readFileSync(p));
       return fd;
     },
     fstatSync(n) {
