@@ -95,10 +95,24 @@ class IntegratedWorkspace(unittest.TestCase):
         compared = page.locator('[data-report-comparison="available"]')
         compared.wait_for(timeout=8000)
         text = compared.inner_text()
-        self.assertIn("Distinct", text)
-        self.assertIn("Left target", text)
-        self.assertIn("Right target", text)
+        self.assertIn("Different targets or observation times", text)
+        self.assertIn("do not establish a live health change", text)
+        cards = compared.locator(".comparison-observation")
+        self.assertEqual(cards.count(), 2)
+        self.assertEqual(cards.locator(".comparison-name").all_inner_texts(),
+                         ["health-synthetic.json", "health-synthetic-older.json"])
+        for i, target in enumerate(["example-tunnel.invalid", "other.invalid"]):
+            card = cards.nth(i)
+            self.assertEqual(card.locator("dt").all_inner_texts(),
+                             ["Target", "Observed at (UTC)", "Reported status"])
+            self.assertEqual(card.locator("dd").first.inner_text(), target)
         self.assertNotIn("undefined", text)
+        for width in [390, 1365]:
+            page.set_viewport_size({"width": width, "height": 900})
+            self.assertLessEqual(page.evaluate("() => document.documentElement.scrollWidth"), width)
+            for card in cards.all():
+                self.assertTrue(card.is_visible())
+                self.assertTrue(card.evaluate("el => el.scrollWidth <= el.clientWidth + 1"))
         button.click()
         self.assertEqual(button.get_attribute("aria-pressed"), "false")
         bare = self.session.open("/status/reports.html", 390, 844, "dark", ready="header", reports="bare")

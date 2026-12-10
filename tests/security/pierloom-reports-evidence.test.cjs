@@ -69,6 +69,17 @@ async function run(html) {
   check('Successful range recovery retains its own explanation',node('[data-report-note]').textContent.includes('outside the catalog'),node('[data-report-note]').textContent);
   p=f.load(1);pending.shift().resolve(response({ok:true,items:[{name:A}],pagination:{total:1}}));await p;
   check('Later ordinary read clears obsolete range recovery explanation',node('[data-report-note]').textContent==='',node('[data-report-note]').textContent);
+  p=f.select([A,B]);
+  pending.shift().resolve(response(report(A)));
+  for(let turn=0;turn<32&&!pending.length;turn++) await Promise.resolve();
+  if(!pending.length)throw Error('Expected second report read');
+  pending.shift().resolve(response(report(B)));await p;
+  const root=node('[data-report-comparison-text]');
+  const cards=root.children.find(el=>el.className==='comparison-evidence')?.children || [];
+  check('Each selected report has its exact filename and structured observation fields',cards.length===2&&cards.every((card,i)=>card.children.some(el=>el.className==='comparison-name'&&el.textContent===[A,B][i])&&card.children.some(el=>el.tag==='dl'&&el.children.some(field=>field.tag==='dt'&&field.textContent==='Observed at (UTC)')&&el.children.some(field=>field.tag==='dd'&&field.textContent==='2026-12-08T12:00:00.000Z')&&el.children.some(field=>field.tag==='dd'&&field.textContent==='ok'))),cards.map(card=>card.children.map(el=>el.textContent)));
+  p=f.select([C]);
+  check('Starting another read removes both old comparison observations',!root.children.some(el=>el.className==='comparison-evidence')&&node('reportComparison').attrs['data-report-comparison']==='pending',root.children.map(el=>el.className));
+  pending.shift().resolve(response(report(C)));await p;
   return {checks,passed:checks.filter(c=>c.pass).length,failed:checks.filter(c=>!c.pass).length,networkRequests:0};
 }
 module.exports={run};
@@ -79,7 +90,7 @@ if(require.main===module){
   const assert=require('node:assert/strict');
   test('actual Reports evidence renderer: all committed regression checks',async()=>{
     const result=await run(fs.readFileSync(path.resolve(__dirname,'../../status/reports.html'),'utf8'));
-    assert.equal(result.checks.length,19,'all acceptance checks must execute');
+    assert.equal(result.checks.length,21,'all acceptance checks must execute');
     for(const check of result.checks) assert.equal(check.pass,true,check.name+': '+JSON.stringify(check.actual));
   });
 }

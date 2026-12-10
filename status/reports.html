@@ -41,6 +41,36 @@
       }
     </style>
   
+    <style data-report-comparison-presentation>
+/* Scoped to Reports content, not shared immutable assets. */
+body[data-page="reports"] .container {
+  --muted: #a8bad5;
+}
+:root[data-theme="light"] body[data-page="reports"] .container {
+  --muted: #465875;
+}
+body[data-page="reports"] #reportComparison { min-width: 0; }
+body[data-page="reports"] .comparison-note { color: var(--muted); margin: 0 0 12px; font-size: .875rem; overflow-wrap: anywhere; }
+body[data-page="reports"] .comparison-evidence { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 10px; }
+body[data-page="reports"] .comparison-observation { min-width: 0; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 12px; overflow-wrap: anywhere; }
+body[data-page="reports"] .comparison-kicker { font-size: .75rem; color: var(--muted); margin: 0 0 6px; }
+body[data-page="reports"] .comparison-name { font: 600 .8125rem/1.5 ui-monospace, monospace; margin: 0 0 12px; overflow-wrap: anywhere; }
+body[data-page="reports"] .comparison-fields { margin: 0; }
+body[data-page="reports"] .comparison-fields dt { font-size: .75rem; color: var(--muted); margin-top: 10px; }
+body[data-page="reports"] .comparison-fields dd { margin: 2px 0 0; font-size: .875rem; }
+body[data-page="reports"] .comparison-status { font-weight: 700; }
+@media (forced-colors: active) {
+  body[data-page="reports"] .comparison-observation { border-color: CanvasText; }
+}
+/* Avoid stretching a short catalog to the height of its evidence inspector. */
+body[data-page="reports"] .reports-layout > #reportCatalog { align-self: start; }
+@media (min-width: 360px) {
+  body[data-page="reports"] .comparison-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2.2fr); gap: 8px 10px; align-items: baseline; }
+  body[data-page="reports"] .comparison-fields dt,
+  body[data-page="reports"] .comparison-fields dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+}
+
+    </style>
     <style data-workspace-grammar>
       body > header nav[aria-label="Workspace"] a {
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -88,7 +118,7 @@
           </section>
           <section class="card" id="reportComparison" data-report-comparison="unavailable">
             <h2>Comparison</h2>
-            <p data-report-comparison-text>Comparison is unavailable until two like-for-like reports are selected.</p>
+            <div data-report-comparison-text aria-live="polite"><p class="comparison-note">Comparison is unavailable until two like-for-like reports are selected.</p></div>
           </section>
         </div>
       </div>
@@ -271,28 +301,43 @@
         };
       }
 
-      function paintComparison(result){
+      /* Render named, validated historical evidence without interpreting a live change. */
+      function paintComparison(result, names = []) {
         const panel = document.getElementById('reportComparison');
-        const text = panel.querySelector('[data-report-comparison-text]');
-        if (!result || result.available !== true) {
+        const root = panel.querySelector('[data-report-comparison-text]');
+        root.replaceChildren();
+        const append = (parent, tag, text, cls) => {
+          const el = document.createElement(tag);
+          if (cls) el.className = cls;
+          el.textContent = text;
+          parent.appendChild(el);
+          return el;
+        };
+        if (!result || result.available !== true || names.length !== 2 || names.some(n => typeof n !== 'string' || !n)) {
           panel.setAttribute('data-report-comparison', 'unavailable');
-          text.textContent = (result && result.reason) || 'Comparison is unavailable until two like-for-like reports are selected.';
+          append(root, 'p', (result && result.reason) || 'Comparison is unavailable until two readable like-for-like reports are selected.', 'comparison-note');
           return;
         }
         panel.setAttribute('data-report-comparison', 'available');
         const distinct = result.distinctTargets || result.distinctTimes;
-        const lines = [
-          distinct
-            ? 'Distinct ' + result.kind + ' observations. Different targets or times are not the same observation and do not show a live health change.'
-            : 'Like-for-like ' + result.kind + ' comparison.',
-        ];
-        (result.pairs || []).forEach((pair) => {
-          lines.push('Left ' + pair.label.toLowerCase() + ': ' + pair.left);
-          lines.push('Right ' + pair.label.toLowerCase() + ': ' + pair.right);
-        });
-        if (result.status) lines.push('Status ' + result.status.left + ' -> ' + result.status.right);
-        text.textContent = lines.join('\n');
+        append(root, 'p', distinct ? 'Different targets or observation times. These saved reports do not establish a live health change.' : 'Like-for-like saved observations. These reports do not establish current health.', 'comparison-note');
+        const grid = append(root, 'div', '', 'comparison-evidence');
+        for (const [index, side] of ['left', 'right'].entries()) {
+          const card = append(grid, 'section', '', 'comparison-observation');
+          append(card, 'h3', 'Report ' + (index + 1), 'comparison-kicker');
+          append(card, 'p', names[index], 'comparison-name');
+          const list = append(card, 'dl', '', 'comparison-fields');
+          for (const pair of result.pairs || []) {
+            append(list, 'dt', pair.label === 'Observed at' ? 'Observed at (UTC)' : pair.label);
+            append(list, 'dd', String(pair[side]));
+          }
+          if (result.status) {
+            append(list, 'dt', 'Reported status');
+            append(list, 'dd', String(result.status[side]), 'comparison-status');
+          }
+        }
       }
+      
 
       function readableReportName(name){
         return typeof name === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,180}$/.test(name) &&
@@ -366,7 +411,7 @@
           paintComparison({ available: false, reason: 'Comparison is unavailable until two readable like-for-like reports are selected.' });
           return;
         }
-        paintComparison(compareClient(reads[0], reads[1]));
+        paintComparison(compareClient(reads[0], reads[1]), names);
       }
 
       function toggleSelected(name){
