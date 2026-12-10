@@ -8,7 +8,12 @@ async function run(html) {
   const start=html.indexOf('      let currentPage = 1;');
   const end=html.indexOf('      // This is an interaction guard',start);
   if(start<0||end<0)throw Error('Legacy renderer seam not found; adapt harness to the new implementation.');
-  const nodes=new Map(),pending=[];
+  const nodes=new Map(),pending=[],timers=new Map();
+  let timerSeq=0;
+  class Controller { constructor(){this.signal={aborted:false};} abort(){this.signal.aborted=true;} }
+  const clock={AbortController:Controller,setTimeout(fn,ms){timers.set(++timerSeq,{fn,ms});return timerSeq;},clearTimeout(id){timers.delete(id);}};
+  const tick=async()=>{for(let i=0;i<40;i++)await Promise.resolve();};
+  const expire=()=>{for(const timer of [...timers.values()])timer.fn();};
   function make(tag='div'){
     return {tag,textContent:'',dataset:{},children:[],hidden:false,attrs:{},classList:{add(){},remove(){}},style:{},
       setAttribute(k,v){this.attrs[k]=v;},getAttribute(k){return this.attrs[k];},removeAttribute(k){delete this.attrs[k];},
@@ -17,7 +22,7 @@ async function run(html) {
   function node(k){if(!nodes.has(k))nodes.set(k,make());return nodes.get(k);}
   const doc={getElementById:node,querySelector:node,querySelectorAll:()=>[],createElement:make};
   const f=new Function('document','window','fetch',html.slice(start,end)+'\nreturn {select:n=>{selectedNames=n;return refreshSelection()},load,compareClient,validObserved,reread:typeof rereadSelectedReports==="function"?rereadSelectedReports:null};')(
-    doc,{DTP:{config:{apiPath:x=>x}}},async url=>new Promise(resolve=>pending.push({url,resolve})));
+    doc,{...clock,DTP:{config:{apiPath:x=>x}}},async (url,options)=>new Promise(resolve=>pending.push({url,options,resolve})));
   const response=body=>({ok:true,json:async()=>body});
   const report=name=>({ok:true,name,kind:'health-json',text:JSON.stringify({target:'local',generatedAt:'2026-12-08T12:00:00Z',status:'ok'}),truncated:false,mtimeMs:1760000000000,observedAt:'2026-12-08T12:00:00Z'});
   const A='health-alpha.json',B='health-beta.json',C='health-gamma.json';
@@ -106,6 +111,26 @@ async function run(html) {
   }
   await f.select([]);
   check('No selected report means no reread request',reread.attrs['aria-disabled']==='true'&&(typeof f.reread==='function'?(await f.reread())===undefined&&pending.length===0:false),reread.attrs);
+  // Additional bounded selected-read cases. On the legacy source, report the
+  // missing deadline as RED without leaving an unresolved harness promise.
+  p=f.select([A]);let stalled=pending.shift();
+  let settled=false;p.then(()=>{settled=true;});
+  check('Selected read has a bounded deadline and no-store request',timers.size===1&&stalled.options?.cache==='no-store'&&!!stalled.options?.signal,{timers:timers.size,cache:stalled.options?.cache});
+  expire();await tick();
+  check('Stalled headers settle unavailable and unlock deliberate reread',settled&&node('reportSelected').attrs['data-report-phase']==='unavailable'&&reread.attrs['aria-disabled']==='false'&&stalled.options?.signal?.aborted===true,node('reportSelected').attrs);
+  stalled.resolve(response(report(A)));await p;
+  p=f.select([B]);stalled=pending.shift();let lateBody;
+  stalled.resolve({ok:true,json:()=>new Promise(resolve=>{lateBody=resolve;})});await tick();
+  settled=false;p.then(()=>{settled=true;});expire();await tick();
+  check('Stalled response body reaches same deadline and clears raw evidence',settled&&node('[data-report-text]').hidden&&reread.attrs['aria-disabled']==='false'&&timers.size===0,node('reportSelected').attrs);
+  if(settled){
+    const recovery=f.reread();pending.shift().resolve(response(report(B)));await recovery;
+    lateBody(report(C));await p;await tick();
+    check('Late body cannot replace a successful deliberate recovery',node('reportSelected').attrs['data-report-selected']===B&&node('reportSelected').attrs['data-report-phase']==='ready'&&node('[data-report-inspection]').textContent.includes(B)&&timers.size===0,node('reportSelected').attrs);
+  }else{
+    lateBody(report(B));await p;
+    check('Late body cannot replace a successful deliberate recovery',false,'Legacy body never reaches a deadline');
+  }
   return {checks,passed:checks.filter(c=>c.pass).length,failed:checks.filter(c=>!c.pass).length,networkRequests:0};
 }
 module.exports={run};
@@ -116,7 +141,7 @@ if(require.main===module){
   const assert=require('node:assert/strict');
   test('actual Reports evidence renderer: all committed regression checks',async()=>{
     const result=await run(fs.readFileSync(path.resolve(__dirname,'../../status/reports.html'),'utf8'));
-    assert.equal(result.checks.length,28,'all acceptance checks must execute');
+    assert.equal(result.checks.length,32,'all acceptance checks must execute');
     for(const check of result.checks) assert.equal(check.pass,true,check.name+': '+JSON.stringify(check.actual));
   });
 }
