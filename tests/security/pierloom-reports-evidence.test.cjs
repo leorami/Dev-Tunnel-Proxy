@@ -80,6 +80,16 @@ async function run(html) {
   p=f.select([C]);
   check('Starting another read removes both old comparison observations',!root.children.some(el=>el.className==='comparison-evidence')&&node('reportComparison').attrs['data-report-comparison']==='pending',root.children.map(el=>el.className));
   pending.shift().resolve(response(report(C)));await p;
+  const summary=node('reportSelectionSummary'),list=node('reportSelectionList');
+  p=f.select([A,B]);
+  check('Pending reads expose both exact selected filenames independently of the catalog',list.children.length===2&&list.children.every((li,i)=>li.children.some(el=>el.textContent===[A,B][i])&&li.children.some(el=>el.tag==='button'&&el.attrs['aria-label']==='Remove '+[A,B][i]+' from selection'))&&summary.textContent.includes('2 of 2'),{summary:summary.textContent,items:list.children.length});
+  pending.shift().resolve(response(report(A)));
+  for(let turn=0;turn<32&&!pending.length;turn++)await Promise.resolve();
+  if(!pending.length)throw Error('Expected second report read');
+  pending.shift().resolve(response(report(B)));await p;
+  p=f.select([]);
+  await p;
+  check('Clearing selection removes all tray controls and reports zero selected',list.children.length===0&&summary.textContent.includes('0 of 2'),summary.textContent);
   return {checks,passed:checks.filter(c=>c.pass).length,failed:checks.filter(c=>!c.pass).length,networkRequests:0};
 }
 module.exports={run};
@@ -90,7 +100,7 @@ if(require.main===module){
   const assert=require('node:assert/strict');
   test('actual Reports evidence renderer: all committed regression checks',async()=>{
     const result=await run(fs.readFileSync(path.resolve(__dirname,'../../status/reports.html'),'utf8'));
-    assert.equal(result.checks.length,21,'all acceptance checks must execute');
+    assert.equal(result.checks.length,23,'all acceptance checks must execute');
     for(const check of result.checks) assert.equal(check.pass,true,check.name+': '+JSON.stringify(check.actual));
   });
 }
