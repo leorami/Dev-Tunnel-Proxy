@@ -26,6 +26,14 @@
       .report-name{font-family:ui-monospace,monospace;font-size:12px;background:transparent;color:inherit;border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-weight:650;min-height:44px;min-width:44px;width:100%;text-align:left}
       .report-name[aria-pressed="true"]{background:var(--panel);border-color:var(--accent);outline:2px solid var(--accent);outline-offset:2px}
       .report-name:focus-visible{outline:3px solid var(--accent);outline-offset:4px}
+      .report-selection{margin:0 0 16px;padding:12px;border:1px solid var(--border);border-radius:8px;min-width:0}
+      .report-selection h3{font-size:14px;margin:0 0 6px;color:var(--heading)}
+      .report-selection ul{list-style:none;padding:0;margin:8px 0 0;display:grid;gap:6px}
+      .report-selection ul:empty{margin:0}
+      .report-selection li{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+      .report-selection li span{font-family:ui-monospace,monospace;font-size:12px;overflow-wrap:anywhere;min-width:0}
+      .report-selection li button{min-height:44px;min-width:44px;flex-shrink:0}
+      .report-selection button:focus-visible,.report-selection h3:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
       .report-utc{display:block;color:var(--muted);font-size:11px}
       .report-cleanup summary{cursor:pointer;font-weight:700;color:var(--heading)}
       .cleanup-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
@@ -93,6 +101,11 @@ body[data-page="reports"] .reports-layout > #reportCatalog { align-self: start; 
       <div class="reports-layout">
         <section class="card" id="reportCatalog">
           <h2>Catalog</h2>
+          <section class="report-selection" aria-labelledby="reportSelectionSummary">
+            <h3 id="reportSelectionSummary" tabindex="-1" aria-live="polite">0 of 2 reports selected</h3>
+            <p class="scope-note">Choose up to two saved reports. Selecting a third replaces the oldest selection.</p>
+            <ul id="reportSelectionList" aria-label="Selected reports"></ul>
+          </section>
           <p data-report-note></p>
           <div id="pagination-info" class="pagination-info" data-report-total></div>
           <table>
@@ -353,7 +366,32 @@ body[data-page="reports"] .reports-layout > #reportCatalog { align-self: start; 
           (data.fileModifiedMs == null || data.mtimeMs == null || data.fileModifiedMs === data.mtimeMs);
       }
 
+      function renderReportSelection(){
+        const summary = document.getElementById('reportSelectionSummary');
+        const list = document.getElementById('reportSelectionList');
+        const label = selectedNames.length + ' of 2 reports selected';
+        if (summary.textContent !== label) summary.textContent = label;
+        list.replaceChildren();
+        selectedNames.forEach((name) => {
+          const row = document.createElement('li');
+          const filename = document.createElement('span');
+          filename.textContent = name;
+          const remove = document.createElement('button');
+          remove.type = 'button';
+          remove.textContent = 'Remove';
+          remove.setAttribute('aria-label', 'Remove ' + name + ' from selection');
+          remove.addEventListener('click', () => {
+            toggleSelected(name);
+            summary.focus();
+          });
+          row.appendChild(filename);
+          row.appendChild(remove);
+          list.appendChild(row);
+        });
+      }
+
       async function refreshSelection(){
+        renderReportSelection();
         const epoch = ++selectedEpoch;
         const panel = document.getElementById('reportSelected');
         const inspection = panel.querySelector('[data-report-inspection]');
