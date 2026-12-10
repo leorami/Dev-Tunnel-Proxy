@@ -33,6 +33,7 @@
       "tests/security/notification-rule-review.test.cjs",
       "tests/security/notification-store-read.test.mjs",
       "tests/security/p0-restoration-evidence.test.cjs",
+      "tests/security/pierloom-autoscan-deadline.test.cjs",
       "tests/security/pierloom-reports-evidence.test.cjs",
       "tests/security/private-config-snapshot.test.mjs",
       "tests/security/private-rollback-export.test.mjs",
