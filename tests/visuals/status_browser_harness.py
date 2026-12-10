@@ -154,6 +154,7 @@ class StatusBrowser:
         ready: str = "header",
         extra_init: str = "",
         install_clock: bool = False,
+        forced_colors: str | None = None,
     ):
         self.close_page()
         self.traffic = []
@@ -182,6 +183,8 @@ class StatusBrowser:
         if extra_init:
             self.context.add_init_script(extra_init)
         self.page = self.context.new_page()
+        if forced_colors:
+            self.page.emulate_media(forced_colors=forced_colors)
         self.page.route("**/*", self._handle)
         if install_clock:
             self.page.clock.install()

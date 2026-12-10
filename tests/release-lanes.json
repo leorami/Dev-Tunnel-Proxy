@@ -35,6 +35,7 @@
       "tests/security/p0-restoration-evidence.test.cjs",
       "tests/security/pierloom-autoscan-deadline.test.cjs",
       "tests/security/pierloom-reports-evidence.test.cjs",
+      "tests/security/pierloom-visual-language.test.cjs",
       "tests/security/private-config-snapshot.test.mjs",
       "tests/security/private-rollback-export.test.mjs",
       "tests/security/production-packaging-gate.test.mjs",
@@ -239,7 +240,8 @@
       "tests/visuals/test_pierloom_route_review_browser.py",
       "tests/visuals/test_pierloom_first_use_recovery_browser.py",
       "tests/visuals/test_pierloom_connect_contrast_browser.py",
-      "tests/visuals/test_pierloom_notification_rules_browser.py"
+      "tests/visuals/test_pierloom_notification_rules_browser.py",
+      "tests/visuals/test_pierloom_visual_language_browser.py"
     ],
     "blocked-capability": [
       {

@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+SOURCE_ROOT = Path(os.environ["DTP_CAPTURE_ROOT"]).resolve() if os.environ.get("DTP_CAPTURE_ROOT") else ROOT
 sys.path.insert(0, str(ROOT))
 
 from playwright.sync_api import sync_playwright
@@ -118,7 +119,7 @@ def capture_notification_rules(browser, out: Path, source: str, frames: list) ->
     """Actual Status editor against a disposable notifications API. No owner store."""
     import urllib.request
 
-    session = StatusBrowser(ROOT, browser)
+    session = StatusBrowser(SOURCE_ROOT, browser)
     port = session.start_notifications_backend()
     seeded = {
         "routes": {
@@ -208,16 +209,54 @@ def capture_notification_rules(browser, out: Path, source: str, frames: list) ->
         session.stop_notifications_backend()
 
 
+def capture_visual(browser, out: Path, source: str, frames: list) -> None:
+    """Applications frames for the original page, icon mode and adaptive mode."""
+    session = StatusBrowser(SOURCE_ROOT, browser)
+    shots = (
+        ("visual-desktop-light", 1365, 900, "light"),
+        ("visual-mobile-dark", 390, 844, "dark"),
+        ("visual-compact-light", 320, 700, "light"),
+    )
+    for name, width, height, theme in shots:
+        page = session.open("/status/status.html", width, height, theme)
+        page.wait_for_selector(".app-card, #applicationRecovery", timeout=8000)
+        has_mode = page.locator("#visualMode").count() > 0
+        modes = ("adaptive", "icons", "text") if has_mode else ("original",)
+        for mode in modes:
+            if has_mode and mode != "adaptive":
+                if page.locator(".app-secondary-controls[open]").count() == 0:
+                    page.locator(".app-secondary-controls > summary").click()
+                page.locator(f"#visualMode input[value='{mode}']").check()
+                page.wait_for_function(
+                    "(mode) => document.querySelector('#visualMode input:checked').value === mode",
+                    arg=mode,
+                )
+            if name == "visual-desktop-light" and mode in ("adaptive", "icons", "original"):
+                summary = page.locator(".app-card .app-technical > summary")
+                if summary.count():
+                    summary.first.click()
+            page.evaluate("(value) => { document.documentElement.dataset.captureName = value }", f"{name}-{mode}")
+            shoot(page, out, source, "/status/status.html", width, height, theme, frames)
+        session.close_page()
+
+
 def main() -> None:
     out = Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "devproxy-v231-pixels"
     if not out.is_absolute():
         raise SystemExit("capture output must be absolute")
     out.mkdir(parents=True, exist_ok=True)
-    source = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    source = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=SOURCE_ROOT, text=True).strip()
     frames: list[dict] = []
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True)
-        session = StatusBrowser(ROOT, browser)
+        if os.environ.get("DTP_CAPTURE_SCOPE") == "visual":
+            capture_visual(browser, out, source, frames)
+            browser.close()
+            manifest = {"source": source, "integratedWorkspace": True, "scope": "visual", "frames": frames}
+            (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+            print(out)
+            return
+        session = StatusBrowser(SOURCE_ROOT, browser)
         shots = [
             ("applications-compact-closed", "/status/status.html", 390, 844, "light", False),
             ("applications-compact-open", "/status/status.html", 390, 844, "light", True),
@@ -503,6 +542,7 @@ def main() -> None:
         session.close_page()
         capture_settings(browser, out, source, frames)
         capture_notification_rules(browser, out, source, frames)
+        capture_visual(browser, out, source, frames)
         browser.close()
     manifest = {"source": source, "integratedWorkspace": True, "frames": frames}
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")

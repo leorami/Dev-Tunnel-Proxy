@@ -44,7 +44,8 @@ const LEGACY_V216 = Object.freeze({
   installer: 'scripts/v216-frontend-install.cjs',
   advertisedAsCurrentInstaller: false,
 });
-const ASSET_REF = /\/status\/((?:common|monitoring-settings|notification-rules)\.v[0-9]+-[0-9a-f]{12}\.(?:css|js))/g;
+const ASSET_REF = /\/status\/((?:common|monitoring-settings|notification-rules|visual-language)\.v[0-9]+-[0-9a-f]{12}\.(?:css|js))/g;
+const VISUAL_FILE = /visuals\/[a-z0-9-]+\.v233-[0-9a-f]{12}\.png/g;
 
 function sha256(bytes) {
   return crypto.createHash('sha256').update(bytes).digest('hex');
@@ -158,24 +159,37 @@ const WORKSPACE_SOURCES = Object.freeze([
   ['dashboard/public/index.html', 'dashboard', 'index.html'],
 ]);
 
+function collectAssetRefs(text, seen, found) {
+  for (const match of text.matchAll(ASSET_REF)) {
+    const rel = `status/${match[1]}`;
+    if (seen.has(rel)) continue;
+    seen.add(rel);
+    found.push(rel);
+  }
+  for (const match of text.matchAll(VISUAL_FILE)) {
+    const rel = `status/${match[0]}`;
+    if (seen.has(rel)) continue;
+    seen.add(rel);
+    found.push(rel);
+  }
+}
+
 function referencedAssets(root, commit) {
   const found = [];
   const seen = new Set();
   for (const [source] of WORKSPACE_SOURCES) {
-    const html = trackedBytes(root, commit, source).toString('utf8');
-    for (const match of html.matchAll(ASSET_REF)) {
-      const rel = `status/${match[1]}`;
-      if (seen.has(rel)) continue;
-      seen.add(rel);
-      found.push(rel);
-    }
+    collectAssetRefs(trackedBytes(root, commit, source).toString('utf8'), seen, found);
+  }
+  for (const rel of found.filter((item) => item.includes('/visual-language.'))) {
+    collectAssetRefs(trackedBytes(root, commit, rel).toString('utf8'), seen, found);
   }
   return found.sort();
 }
 
 function retainedOpenTabAssets(root) {
   return git(root, ['ls-files', '--', 'status']).split('\n').filter((rel) => (
-    /^status\/(?:common|monitoring-settings|notification-rules)\.v[0-9]+-[0-9a-f]{12}\.(?:css|js)$/.test(rel)
+    /^status\/(?:common|monitoring-settings|notification-rules|visual-language)\.v[0-9]+-[0-9a-f]{12}\.(?:css|js)$/.test(rel)
+    || /^status\/visuals\/[a-z0-9-]+\.v233-[0-9a-f]{12}\.png$/.test(rel)
   )).sort();
 }
 
