@@ -49,7 +49,7 @@ class BlockingBrowser(StatusBrowser):
 
     def _handle(self, route):
         url = route.request.url
-        if self.block == "module" and "visual-language.v233-" in url:
+        if self.block == "module" and "visual-language.v2" in url:
             route.abort()
             return
         if self.block == "image" and "/status/visuals/" in url:
