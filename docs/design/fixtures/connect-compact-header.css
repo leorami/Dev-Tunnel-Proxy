@@ -1,0 +1,36 @@
+/* Connect dialog only; preserve its established contrast and operation guards. */
+#routeModal .modal-close {
+  flex: 0 0 44px;
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  align-self: flex-start;
+  line-height: 1;
+  border-radius: 8px;
+}
+@media (max-width: 560px) {
+  #routeModal .modal-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 44px;
+    gap: 2px 8px;
+    align-items: center;
+    padding: 10px 16px;
+  }
+  #routeModal .modal-header > div { display: contents; }
+  #routeModal #routeModalTitle {
+    grid-column: 1;
+    grid-row: 1;
+    min-width: 0;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+  #routeModal #closeRouteModal { grid-column: 2; grid-row: 1; }
+  #routeModal #routeModalDescription {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+}
