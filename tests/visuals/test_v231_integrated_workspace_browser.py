@@ -113,8 +113,17 @@ class IntegratedWorkspace(unittest.TestCase):
             for card in cards.all():
                 self.assertTrue(card.is_visible())
                 self.assertTrue(card.evaluate("el => el.scrollWidth <= el.clientWidth + 1"))
-        button.click()
+        tray = page.locator("#reportSelectionList")
+        self.assertIn("2 of 2", page.locator("#reportSelectionSummary").inner_text())
+        self.assertEqual(tray.locator("li span").all_inner_texts(),
+                         ["health-synthetic.json", "health-synthetic-older.json"])
+        tray.get_by_role("button", name="Remove health-synthetic.json from selection", exact=True).click()
         self.assertEqual(button.get_attribute("aria-pressed"), "false")
+        self.assertEqual(tray.locator("li span").all_inner_texts(), ["health-synthetic-older.json"])
+        self.assertIn("1 of 2", page.locator("#reportSelectionSummary").inner_text())
+        self.assertEqual(page.evaluate("() => document.activeElement.id"), "reportSelectionSummary")
+        page.wait_for_selector('[data-report-selected="health-synthetic-older.json"][data-report-phase="ready"]', timeout=8000)
+        self.assertEqual(page.locator("#reportComparison").get_attribute("data-report-comparison"), "unavailable")
         bare = self.session.open("/status/reports.html", 390, 844, "dark", ready="header", reports="bare")
         bare.wait_for_selector("[data-report-catalog='populated']", timeout=8000)
         dark_button = bare.locator('[data-report-name="health-bare-a.json"]')
