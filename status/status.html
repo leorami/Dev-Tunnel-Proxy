@@ -804,6 +804,15 @@
           <div class="ai-content">
             <div id="aiChat" class="ai-chat hover-scroll"></div>
             <div class="ai-input">
+              <section id="aiConflictReview" hidden aria-labelledby="aiConflictReviewTitle" style="padding:10px;margin-bottom:8px;border:1px solid var(--border);border-radius:8px;overflow-wrap:anywhere">
+                <h3 id="aiConflictReviewTitle" style="font-size:14px;margin:0 0 6px">Review suggested question</h3>
+                <p style="margin:0 0 8px;font-size:13px">Help me understand a historical route conflict report and verify the current configuration without making any changes.</p>
+                <p style="margin:0 0 8px;font-size:12px">Nothing is sent yet. Opening this review does not attach the report or perform a check.</p>
+                <div style="display:flex;flex-wrap:wrap;gap:8px">
+                  <button class="btn" type="button" id="aiConflictKeep" style="min-height:44px">Keep my draft</button>
+                  <button class="btn" type="button" id="aiConflictReplace" style="min-height:44px">Replace with suggestion</button>
+                </div>
+              </section>
               <div class="ai-composer">
                 <textarea id="aiQuery" class="hover-scroll" rows="3" placeholder="Ask about proxy/network issues"></textarea>
                 <button type="button" class="ai-send-btn" id="aiSendBtn" title="Send" aria-label="Send">
@@ -854,7 +863,7 @@
               <div class="header-actions">
                 <button class="btn" id="conflictFixBtn">
                   <img src="/status/assets/calliope_heart_stethoscope.svg" alt="" style="width:16px;height:16px;vertical-align:middle;margin-right:6px;">
-                  Help Me
+                  Review suggested question
                 </button>
                 <button class="btn" id="conflictAckBtn">Dismiss</button>
               </div>
@@ -3949,12 +3958,26 @@
           // This is an explicit user click. Do not include report-controlled strings.
           const drawer = document.getElementById('aiDrawer');
           const queryEl = document.getElementById('aiQuery');
-          if (!drawer || !queryEl) return;
+          const review = document.getElementById('aiConflictReview');
+          const keep = document.getElementById('aiConflictKeep');
+          const replace = document.getElementById('aiConflictReplace');
+          if (!drawer || !queryEl || !review || !keep || !replace) return;
           drawer.classList.remove('collapsed');
           document.body.classList.add('ai-open');
-          queryEl.value = 'Help me understand a historical route conflict report and verify the current configuration without making any changes.';
-          const askBtn = document.getElementById('aiAskBtn');
-          if (askBtn) setTimeout(() => askBtn.click(), 100);
+          review.hidden = false;
+          keep.onclick = () => {
+            review.hidden = true;
+            queryEl.focus();
+          };
+          replace.onclick = () => {
+            queryEl.value = 'Help me understand a historical route conflict report and verify the current configuration without making any changes.';
+            queryEl.dispatchEvent(new Event('input', {bubbles:true}));
+            review.hidden = true;
+            queryEl.focus();
+          };
+          // The non-destructive choice is first. No automatic submission.
+          // The drawer's existing observer synchronizes inert before focus.
+          queueMicrotask(() => { if (!review.hidden) keep.focus(); });
         };
       }
 
@@ -4726,6 +4749,18 @@ docker exec dev-proxy nginx -t && docker exec dev-proxy nginx -s reload`;
         if (!drawer || !chatEl || !askBtn || !clearBtn || !copyBtn || !queryEl) return;
         if (window.__devproxyCalliopeInitBound) return;
         window.__devproxyCalliopeInitBound = true;
+        // Question-bound local-model choice. The reviewed text is session-only;
+        // never persist consent or carry it over to a different question.
+        const questionConsentBox = document.getElementById('aiLocalModelConsent');
+        if (questionConsentBox) {
+          questionConsentBox.addEventListener('change', () => {
+            questionConsentBox._pierloomQuestion = questionConsentBox.checked ? queryEl.value : undefined;
+          });
+          queryEl.addEventListener('input', () => {
+            questionConsentBox.checked = false;
+            questionConsentBox._pierloomQuestion = undefined;
+          });
+        }
         // One request at a time; Clear invalidates and aborts any older reply.
         let nextAskSeq = 0;
         let activeAskSeq = 0;
@@ -4739,6 +4774,13 @@ docker exec dev-proxy nginx -t && docker exec dev-proxy nginx -s reload`;
           activeAskAbort = null;
           chatEl.replaceChildren();
           queryEl.value = '';
+          const consent = document.getElementById('aiLocalModelConsent');
+          if (consent) {
+            consent.checked = false;
+            consent._pierloomQuestion = undefined;
+          }
+          const suggestion = document.getElementById('aiConflictReview');
+          if (suggestion) suggestion.hidden = true;
           queryEl.focus();
           // Session-local route observation must not survive Clear view.
           lastVerifiedRouteObservation = null;
@@ -5180,8 +5222,14 @@ docker exec dev-proxy nginx -t && docker exec dev-proxy nginx -s reload`;
           const q = (queryEl.value||'').trim();
           if (!q) return;
           const consentBox = document.getElementById('aiLocalModelConsent');
-          const localModelRequested = !!(consentBox && consentBox.checked);
-          if (consentBox) consentBox.checked = false;
+          const localModelRequested = !!(consentBox && consentBox.checked &&
+            consentBox._pierloomQuestion === queryEl.value);
+          if (consentBox) {
+            consentBox.checked = false;
+            consentBox._pierloomQuestion = undefined;
+          }
+          const suggestion = document.getElementById('aiConflictReview');
+          if (suggestion) suggestion.hidden = true;
           const sequence = ++nextAskSeq;
           activeAskSeq = sequence;
           activeAskAbort = new AbortController();
