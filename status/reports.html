@@ -395,6 +395,27 @@ body[data-page="reports"] .reports-layout > #reportCatalog { align-self: start; 
         });
       }
 
+      // Bound the complete selected evidence read, not cleanup writes.
+      // A timeout leaves the selected identity intact and permits a deliberate re-read.
+      async function readSelectedReport(name){
+        const controller = new window.AbortController();
+        let timer;
+        try {
+          const deadline = new Promise((_, reject) => {
+            timer = window.setTimeout(() => {
+              reject(new Error('report_read_deadline'));
+              controller.abort();
+            }, 10000);
+          });
+          const operation = api(`${window.DTP.config.apiPath('reports/read')}?name=${encodeURIComponent(name)}`, {
+            signal: controller.signal, cache: 'no-store'
+          });
+          return await Promise.race([deadline, operation]);
+        } finally {
+          window.clearTimeout(timer);
+        }
+      }
+
       function rereadSelectedReports(){
         const panel = document.getElementById('reportSelected');
         if (!selectedNames.length || panel.getAttribute('data-report-phase') === 'pending') return;
@@ -430,7 +451,7 @@ body[data-page="reports"] .reports-layout > #reportCatalog { align-self: start; 
         for (const name of names) {
           try {
             if (!readableReportName(name)) { reads.push({name,error:'report_name_rejected'}); continue; }
-            const data = await api(`${window.DTP.config.apiPath('reports/read')}?name=${encodeURIComponent(name)}`);
+            const data = await readSelectedReport(name);
             if (epoch !== selectedEpoch) return;
             if (!validReadReceipt(name, data)) {
               reads.push({ name, error: 'report_unreadable' });
@@ -592,6 +613,8 @@ body[data-page="reports"] .reports-layout > #reportCatalog { align-self: start; 
         status.classList.remove('is-error');
       }
 
+      document.getElementById('rereadSelectedReports').onclick = rereadSelectedReports;
+
       // This is an interaction guard, not an authorization or server transaction receipt.
       let prunePhase = 'idle';
       const pruneButtons = ['prune7', 'prune30', 'pruneAllButLatest'];
@@ -648,8 +671,6 @@ body[data-page="reports"] .reports-layout > #reportCatalog { align-self: start; 
         setPrunePhase('idle', message + (['populated','partial','empty'].includes(outcome)
           ? ' Report list re-read.' : ' Report list could not be confirmed; re-read it before drawing conclusions.'));
       }
-
-      document.getElementById('rereadSelectedReports').onclick = rereadSelectedReports;
 
       document.getElementById('prune7').onclick = () => prune(
         { olderThanDays: 7 },
