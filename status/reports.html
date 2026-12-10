@@ -610,8 +610,14 @@ body[data-page="reports"] .reports-layout > #reportCatalog { align-self: start; 
         refreshSelection(); // Empty selection clears raw text/comparison and advances the read epoch.
       }
 
-      async function prune(body, confirmMessage){
+      async function prune(body, confirmMessage, trigger){
         if (prunePhase !== 'idle') return;
+        const finish = (phase, message) => {
+          setPrunePhase(phase, message);
+          // The confirmation dialog removes its own button. Return to the cleanup control
+          // when it is enabled. A string leftover argument from the retention fixture has no focus method.
+          if (phase === 'idle' && trigger && typeof trigger.focus === 'function' && !trigger.disabled) trigger.focus();
+        };
         setPrunePhase('confirming', 'Review the cleanup rule before confirming.');
         let confirmed = false;
         try {
@@ -621,11 +627,11 @@ body[data-page="reports"] .reports-layout > #reportCatalog { align-self: start; 
             message: confirmMessage
           });
         } catch (e) {
-          setPrunePhase('idle', 'Confirmation unavailable. No cleanup request was sent.');
+          finish('idle', 'Confirmation unavailable. No cleanup request was sent.');
           return;
         }
         if (confirmed !== true) {
-          setPrunePhase('idle', 'Cleanup canceled. No cleanup request was sent.');
+          finish('idle', 'Cleanup canceled. No cleanup request was sent.');
           return;
         }
         setPrunePhase('submitting', 'Cleanup requested. Do not repeat while the result is pending.');
@@ -649,21 +655,24 @@ body[data-page="reports"] .reports-layout > #reportCatalog { align-self: start; 
           ' This does not prove every eligible file was removed. Selection cleared; inspect reports again.';
         let outcome;
         try { outcome = await load(1); } catch (e) { outcome = 'failed'; }
-        setPrunePhase('idle', message + (['populated','partial','empty'].includes(outcome)
+        finish('idle', message + (['populated','partial','empty'].includes(outcome)
           ? ' Report list re-read.' : ' Report list could not be confirmed; re-read it before drawing conclusions.'));
       }
 
-      document.getElementById('prune7').onclick = () => prune(
+      document.getElementById('prune7').onclick = (event) => prune(
         { olderThanDays: 7 },
-        'Delete saved report files older than 7 days (based on file modification time)? Protected latest aliases and the index are kept. Deletion cannot be undone and does not change live health.'
+        'Delete saved report files older than 7 days (based on file modification time)? Protected latest aliases and the index are kept. Deletion cannot be undone and does not change live health.',
+        event.currentTarget
       );
-      document.getElementById('prune30').onclick = () => prune(
+      document.getElementById('prune30').onclick = (event) => prune(
         { olderThanDays: 30 },
-        'Delete saved report files older than 30 days (based on file modification time)? Protected latest aliases and the index are kept. Deletion cannot be undone and does not change live health.'
+        'Delete saved report files older than 30 days (based on file modification time)? Protected latest aliases and the index are kept. Deletion cannot be undone and does not change live health.',
+        event.currentTarget
       );
-      document.getElementById('pruneAllButLatest').onclick = () => prune(
+      document.getElementById('pruneAllButLatest').onclick = (event) => prune(
         { keepLatestPerKind: true },
-        'Delete older saved health and scan reports, keeping the latest per supported kind and protected aliases? Deletion cannot be undone and does not change live health.'
+        'Delete older saved health and scan reports, keeping the latest per supported kind and protected aliases? Deletion cannot be undone and does not change live health.',
+        event.currentTarget
       );
 
       load(1);
