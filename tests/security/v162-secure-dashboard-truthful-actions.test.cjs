@@ -125,7 +125,7 @@ test('route check evidence stays bound to the requested route and prevents dupli
   const els = {
     btnAudit: { disabled: false },
     auditRoute: { value: '/alpha/' },
-    routeCheckEvidence: { hidden: true, textContent: '' }
+    routeCheckEvidence: { hidden: true, textContent: '', dataset: {} }
   };
   const pending = [], posts = [], statuses = [];
   const output = { style: {} };
@@ -142,6 +142,7 @@ test('route check evidence stays bound to the requested route and prevents dupli
   const first = click();
   assert.equal(els.btnAudit.disabled, true);
   assert.equal(els.routeCheckEvidence.hidden, false);
+  assert.equal(els.routeCheckEvidence.dataset.observation, 'pending');
   assert.match(els.routeCheckEvidence.textContent, /\/alpha\//);
   els.auditRoute.value = '/beta/';
   await click();
@@ -151,19 +152,23 @@ test('route check evidence stays bound to the requested route and prevents dupli
   await first;
   assert.equal(els.btnAudit.disabled, false);
   assert.equal(els.routeCheckEvidence.textContent, 'Route /alpha/: Reachable — no repair attempted');
+  assert.equal(els.routeCheckEvidence.dataset.observation, 'reachable');
   const second = click();
   pending.shift().resolve({ ok: false, summary: { reachable: true } });
   await second;
   assert.equal(els.routeCheckEvidence.textContent, 'Route /beta/: Needs attention — no repair attempted');
+  assert.equal(els.routeCheckEvidence.dataset.observation, 'attention');
   const third = click();
   pending.shift().resolve({ healingPerformed: true, ok: true, summary: { reachable: true } });
   await third;
   assert.match(els.routeCheckEvidence.textContent, /repair was not authorized/);
+  assert.equal(els.routeCheckEvidence.dataset.observation, 'unexpected');
   assert.equal(els.btnAudit.disabled, false);
   const fourth = click();
   pending.shift().reject(Error('network unavailable'));
   await fourth;
   assert.match(els.routeCheckEvidence.textContent, /\/beta\/: Check unavailable/);
+  assert.equal(els.routeCheckEvidence.dataset.observation, 'unavailable');
   assert.equal(els.btnAudit.disabled, false);
   assert.ok(posts.every(x => x.path === 'ai/audit' && Object.keys(x.body).sort().join(',') === 'timeout,url,wait'));
 });
