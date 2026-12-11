@@ -664,6 +664,26 @@
         #routeModal input[type="text"], #routeModal select { border-color: ButtonText; }
         #routeModal :is(button, a, input, select, summary, [tabindex="-1"]):focus-visible { outline-color: Highlight; }
       }
+/* Proposed topology only; no reachability or installation inference. */
+#routeModal .pri-view{--pri-path:#c6b0ff;--pri-proxy:#a3c8ff;--pri-upstream:#9ce7d5;--pri-note:#b7c5db;border:1px solid var(--border);background:var(--panel);border-radius:13px;padding:12px;margin:14px 0;min-width:0;overflow-wrap:anywhere}
+:root[data-theme="light"] #routeModal .pri-view{--pri-path:#7049ae;--pri-proxy:#245bb8;--pri-upstream:#08766d;--pri-note:#465875}
+#routeModal .pri-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+#routeModal .pri-title{font-size:15px;color:var(--heading);margin:0}
+#routeModal .pri-draft{font-size:12px;font-weight:650;border:1px solid var(--border);padding:3px 8px;border-radius:6px;color:var(--text)}
+#routeModal .pri-grid{display:grid;grid-template-columns:minmax(0,1fr) 16px minmax(0,1fr) 16px minmax(0,1fr);align-items:stretch}
+#routeModal .pri-node{min-width:0;display:flex;flex-direction:column;gap:8px;padding:10px;border:1px solid var(--border);border-radius:10px;background:var(--bg);background:color-mix(in srgb,var(--role) 7%,var(--panel));color:var(--role)}
+#routeModal .pri-path{--role:var(--pri-path)}
+#routeModal .pri-proxy{--role:var(--pri-proxy)}
+#routeModal .pri-upstream{--role:var(--pri-upstream)}
+#routeModal .pri-icon{display:block;width:32px;height:32px;flex:none}
+#routeModal .pri-icon svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#routeModal .pri-content{min-width:0;display:flex;flex-direction:column;gap:4px}
+#routeModal .pri-label{font-size:12px;font-weight:700}
+#routeModal .pri-value{font-size:13px;font-weight:650;color:var(--text);overflow-wrap:anywhere}
+#routeModal .pri-connector{align-self:center;border-top:2px dotted var(--pri-note)}
+#routeModal .pri-note{margin:10px 0 0;font-size:12px;line-height:1.5;color:var(--pri-note)}
+@media(max-width:540px){#routeModal .pri-grid{grid-template-columns:minmax(0,1fr)}#routeModal .pri-node{flex-direction:row;align-items:center;padding:8px 10px}#routeModal .pri-connector{height:10px;border-top:0;border-inline-start:2px dotted var(--pri-note);width:0;margin-inline-start:25px;justify-self:start}#routeModal .pri-icon{width:28px;height:28px}}
+@media(forced-colors:active){#routeModal .pri-icon{display:none}#routeModal .pri-node,#routeModal .pri-view,#routeModal .pri-draft{border-color:CanvasText}#routeModal .pri-connector{border-color:CanvasText}#routeModal .pri-label,#routeModal .pri-note{color:CanvasText}}
     </style>
     <script>
       // Inline config and theme management
@@ -902,6 +922,7 @@
             <label class="checkbox-row"><input type="checkbox" id="routeInstall" disabled aria-describedby="routeReviewMessage" /> Install this reviewed route (may expose it through the existing tunnel)</label>
           </div>
           </div>
+          <section class="pri-view" aria-labelledby="routeDraftTitle"><div class="pri-heading"><h3 class="pri-title" id="routeDraftTitle">Proposed route</h3><span class="pri-draft">Draft only</span></div><div class="pri-grid"><div class="pri-node pri-path"><span class="pri-icon" aria-hidden="true"><svg viewBox="0 0 32 32" focusable="false"><circle cx="16" cy="16" r="11"/><path d="M5 16h22M16 5c6 6 6 16 0 22M16 5c-6 6-6 16 0 22"/></svg></span><div class="pri-content"><span class="pri-label">Application path</span><span class="pri-value" id="routeDraft-path">Not entered</span></div></div><span class="pri-connector" aria-hidden="true"></span><div class="pri-node pri-proxy"><span class="pri-icon" aria-hidden="true"><svg viewBox="0 0 32 32" focusable="false"><rect x="4" y="4" width="9" height="9" rx="2"/><rect x="19" y="19" width="9" height="9" rx="2"/><path d="M13 8.5h7a4 4 0 0 1 4 4V19M8.5 13v7a4 4 0 0 0 4 4H19"/></svg></span><div class="pri-content"><span class="pri-label">Pierloom proxy</span><span class="pri-value" id="routeDraft-proxy">Route mapping</span></div></div><span class="pri-connector" aria-hidden="true"></span><div class="pri-node pri-upstream"><span class="pri-icon" aria-hidden="true"><svg viewBox="0 0 32 32" focusable="false"><rect x="3" y="5" width="26" height="20" rx="3"/><path d="m9 11 5 4-5 4m9 0h5M12 29h8"/></svg></span><div class="pri-content"><span class="pri-label">Upstream service</span><span class="pri-value" id="routeDraft-upstream">Not entered</span></div></div></div><p class="pri-note">Illustration of the draft, not a reachability check. An installed route may be exposed through the existing tunnel.</p></section>
           <p id="routeReviewMessage" tabindex="-1" role="status" aria-live="polite" style="margin:12px 0;color:var(--muted)">Review the connection before installation is available.</p>
           <details id="routePreviewEvidence" hidden style="margin:12px 0;min-width:0">
             <summary>Review generated configuration</summary>
@@ -1201,12 +1222,17 @@
       function exactRouteReview() {
         return reviewedRouteDraft !== null && reviewedRouteDraft === JSON.stringify(collectRoutePayload(false));
       }
+      function syncRouteIllustration() {
+        routeField('routeDraft-path').textContent = routeField('routeBase').value.trim() || 'Not entered';
+        routeField('routeDraft-upstream').textContent = routeField('routeUpstream').value.trim() || 'Not entered';
+      }
       function syncRouteReview() {
         const available = !routeInstalling && !routeInstallUncertain && exactRouteReview();
         const consent = routeField('routeInstall');
         consent.disabled = !available;
         if (!available) consent.checked = false;
         routeField('btnCreateRoute').disabled = !available || !consent.checked;
+        syncRouteIllustration();
       }
       function clearRoutePreviewEvidence() {
         routeField('routePreviewText').textContent = '';
