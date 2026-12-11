@@ -725,7 +725,7 @@
       body[data-page="status"] .expression-suggestion p{flex:1 1 180px;margin:0}
       body[data-page="status"] .expression-suggestion .btn,body[data-page="status"] .expression-feedback .btn,body[data-page="status"] #expressionContextList .btn,body[data-page="status"] #expressionFeedbackClear,body[data-page="status"] #expressionCompareToggle{min-height:44px;box-shadow:none}
       body[data-page="status"] .expression-feedback{margin:6px 0}
-      body[data-page="status"] .expression-feedback > summary{min-height:44px;cursor:pointer}
+      body[data-page="status"] .expression-feedback-toggle{min-height:44px;padding:0;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;text-align:left}
       body[data-page="status"] .expression-compare{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin:8px 0}
       body[data-page="status"] .expression-compare-card{border:1px solid var(--border);border-radius:10px;padding:8px}
       body[data-page="status"] #expressionContextList{margin:0;padding-left:18px}
@@ -1572,13 +1572,18 @@
       }
       function mountFeedback(container, context){
         if (!container || container.querySelector('.expression-feedback')) return;
-        const details = document.createElement('details');
+        const details = document.createElement('div');
         details.className = 'expression-feedback';
-        const summary = document.createElement('summary');
+        const summary = document.createElement('button');
+        summary.type = 'button';
+        summary.className = 'expression-feedback-toggle';
         summary.textContent = 'Was this clear?';
-        summary.addEventListener('click', (event) => {
-          event.preventDefault();
-          details.open = !details.open;
+        summary.setAttribute('aria-expanded', 'false');
+        const body = document.createElement('div');
+        body.hidden = true;
+        summary.addEventListener('click', () => {
+          body.hidden = !body.hidden;
+          summary.setAttribute('aria-expanded', body.hidden ? 'false' : 'true');
         });
         const clear = expressionButton('Clear', 'feedback-clear');
         clear.dataset.feedback = 'clear';
@@ -1599,7 +1604,8 @@
         };
         clear.addEventListener('click', () => vote('clear'));
         hard.addEventListener('click', () => vote('hard'));
-        details.append(summary, clear, hard, status);
+        body.append(clear, hard, status);
+        details.append(summary, body);
         container.appendChild(details);
       }
       document.addEventListener('visibilitychange', () => {

@@ -20,7 +20,7 @@
       .visual-mark{display:inline-flex;align-items:center;justify-content:center;width:1em;height:1em;margin-right:6px;vertical-align:middle}
       .report-reading-link{display:inline-flex;align-items:center;min-height:44px;margin-top:8px}
       .expression-feedback{margin-top:8px}
-      .expression-feedback > summary{min-height:44px;cursor:pointer}
+      .expression-feedback-toggle{min-height:44px;padding:0;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;text-align:left}
       .read-aloud{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
       .read-aloud .btn,.expression-feedback .btn{min-height:44px}
       .reports-layout{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(280px,.8fr);gap:16px}
@@ -766,10 +766,19 @@ body[data-page="reports"] .reports-layout > #reportCatalog { align-self: start; 
           player.play();
         });
         listenHost.append(listen, live);
-        const feedback = document.createElement('details');
+        const feedback = document.createElement('div');
         feedback.className = 'expression-feedback';
-        const summary = document.createElement('summary');
+        const summary = document.createElement('button');
+        summary.type = 'button';
+        summary.className = 'expression-feedback-toggle';
         summary.textContent = 'Was this clear?';
+        summary.setAttribute('aria-expanded', 'false');
+        const body = document.createElement('div');
+        body.hidden = true;
+        summary.addEventListener('click', () => {
+          body.hidden = !body.hidden;
+          summary.setAttribute('aria-expanded', body.hidden ? 'false' : 'true');
+        });
         const clear = document.createElement('button');
         clear.type = 'button';
         clear.className = 'btn';
@@ -791,7 +800,8 @@ body[data-page="reports"] .reports-layout > #reportCatalog { align-self: start; 
         };
         clear.addEventListener('click', () => vote('clear'));
         hard.addEventListener('click', () => vote('hard'));
-        feedback.append(summary, clear, hard);
+        body.append(clear, hard);
+        feedback.append(summary, body);
         selected.append(listenHost, feedback);
       }
       applyReportExpression();

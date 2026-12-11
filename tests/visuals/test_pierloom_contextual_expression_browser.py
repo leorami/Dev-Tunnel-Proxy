@@ -67,7 +67,7 @@ class ContextualExpressionBrowser(unittest.TestCase):
         page.wait_for_selector(".app-card", timeout=8000)
         before = facts(page)
         page.locator(".app-card .app-technical > summary").first.click()
-        page.locator(".app-card .expression-feedback > summary").first.click()
+        page.locator(".app-card .expression-feedback-toggle").first.click()
         start = len(self.session.traffic)
         page.locator(".app-card [data-feedback='hard']").first.click()
         page.wait_for_selector(".expression-suggestion")
@@ -148,7 +148,7 @@ class ContextualExpressionBrowser(unittest.TestCase):
         page = self.open(fixture, 1365, 900, "light")
         page.wait_for_selector(".app-card", timeout=8000)
         page.locator(".app-card .app-technical > summary").first.click()
-        feedback = page.locator(".app-card .expression-feedback > summary").first
+        feedback = page.locator(".app-card .expression-feedback-toggle").first
         feedback.focus()
         page.keyboard.press("Enter")
         page.locator(".app-card [data-feedback='hard']").first.focus()

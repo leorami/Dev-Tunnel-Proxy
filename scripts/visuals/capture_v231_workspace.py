@@ -338,7 +338,7 @@ def capture_context(browser, out: Path, source: str, frames: list) -> None:
         page = session.open("/status/status.html", 1365, 900, "light", ready="header", extra_init=speech)
         page.wait_for_selector(".app-card", timeout=8000)
         page.locator(".app-card .app-technical > summary").first.click()
-        page.locator(".app-card .expression-feedback > summary").first.click()
+        page.locator(".app-card .expression-feedback-toggle").first.click()
         page.locator(".app-card [data-feedback='hard']").first.click()
         page.wait_for_selector(".expression-suggestion")
         page.locator("[data-suggestion-why]").click()
@@ -359,7 +359,7 @@ def capture_context(browser, out: Path, source: str, frames: list) -> None:
         page.wait_for_function(
             "() => JSON.parse(localStorage.getItem('statusPrefs')).expression.contexts.explanation.depth === 'guided'"
         )
-        page.locator(".app-card .expression-feedback").first.evaluate("el => { el.open = true }")
+        page.locator(".app-card .expression-feedback-toggle").first.evaluate("el => { if (el.getAttribute('aria-expanded') !== 'true') el.click(); }")
         page.locator(".app-card [data-feedback='hard']").first.scroll_into_view_if_needed()
         page.evaluate("() => { document.documentElement.dataset.captureName = 'ahe-feedback-desktop-light' }")
         shoot(page, out, source, "/status/status.html", 1365, 900, "light", frames)
@@ -371,7 +371,7 @@ def capture_context(browser, out: Path, source: str, frames: list) -> None:
         page = session.open("/status/status.html", 390, 844, "dark", ready="header", extra_init=speech)
         page.wait_for_selector(".app-card", timeout=8000)
         page.locator(".app-card .app-technical > summary").first.click()
-        page.locator(".app-card .expression-feedback > summary").first.click()
+        page.locator(".app-card .expression-feedback-toggle").first.click()
         page.locator(".app-card [data-feedback='hard']").first.click()
         page.wait_for_selector(".expression-suggestion")
         page.evaluate("() => { document.documentElement.dataset.captureName = 'ahe-suggestion-mobile-dark' }")
