@@ -322,6 +322,60 @@ def capture_expression(browser, out: Path, source: str, frames: list) -> None:
         session.close_page()
 
 
+def capture_context(browser, out: Path, source: str, frames: list) -> None:
+    """Suggestion, trial, comparison, feedback, and the same choice on Reports."""
+    session = StatusBrowser(SOURCE_ROOT, browser)
+    speech = (
+        "window.__pierloomSpeechHarness={"
+        "getVoices(){return [{name:'Local',localService:true,lang:'en-US'}];},"
+        "cancel(){},"
+        "speak(utterance){this.pending=utterance;},"
+        "addEventListener(){},removeEventListener(){}"
+        "};"
+        "window.SpeechSynthesisUtterance=function(text){this.text=text;this.voice=null;this.onend=null;};"
+    )
+    try:
+        page = session.open("/status/status.html", 1365, 900, "light", ready="header", extra_init=speech)
+        page.wait_for_selector(".app-card", timeout=8000)
+        page.locator(".app-card .app-technical > summary").first.click()
+        page.locator(".app-card .expression-feedback > summary").first.click()
+        page.locator(".app-card [data-feedback='hard']").first.click()
+        page.wait_for_selector(".expression-suggestion")
+        page.locator("[data-suggestion-why]").click()
+        page.evaluate("() => { document.documentElement.dataset.captureName = 'ahe-suggestion-desktop-light' }")
+        shoot(page, out, source, "/status/status.html", 1365, 900, "light", frames)
+        page.locator("[data-suggestion-try]").click()
+        page.wait_for_function("() => document.body.innerText.includes('Trying this reading')")
+        page.evaluate("() => { document.documentElement.dataset.captureName = 'ahe-trial-desktop-light' }")
+        shoot(page, out, source, "/status/status.html", 1365, 900, "light", frames)
+        page.locator("[data-suggestion-compare]").click()
+        page.wait_for_selector("[data-compare-equal='true']")
+        page.evaluate("() => { document.documentElement.dataset.captureName = 'ahe-compare-desktop-light' }")
+        shoot(page, out, source, "/status/status.html", 1365, 900, "light", frames)
+        page.locator("[data-suggestion-keep]").click()
+        page.wait_for_function(
+            "() => JSON.parse(localStorage.getItem('statusPrefs')).expression.contexts.explanation.depth === 'guided'"
+        )
+        page.locator(".expression-feedback > summary").first.click()
+        page.evaluate("() => { document.documentElement.dataset.captureName = 'ahe-feedback-desktop-light' }")
+        shoot(page, out, source, "/status/status.html", 1365, 900, "light", frames)
+        page.goto("https://devproxy-fixture.invalid/status/reports.html", wait_until="domcontentloaded")
+        page.wait_for_function("() => !!document.querySelector('body > header #reloadConfigs')", timeout=15000)
+        page.evaluate("() => { document.documentElement.dataset.captureName = 'ahe-reports-desktop-light' }")
+        shoot(page, out, source, "/status/reports.html", 1365, 900, "light", frames)
+        session.close_page()
+        page = session.open("/status/status.html", 390, 844, "dark", ready="header", extra_init=speech)
+        page.wait_for_selector(".app-card", timeout=8000)
+        page.locator(".app-card .app-technical > summary").first.click()
+        page.locator(".app-card .expression-feedback > summary").first.click()
+        page.locator(".app-card [data-feedback='hard']").first.click()
+        page.wait_for_selector(".expression-suggestion")
+        page.evaluate("() => { document.documentElement.dataset.captureName = 'ahe-suggestion-mobile-dark' }")
+        shoot(page, out, source, "/status/status.html", 390, 844, "dark", frames)
+    finally:
+        session.close_page()
+
+
 def main() -> None:
     out = Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "devproxy-v231-pixels"
     if not out.is_absolute():
@@ -626,6 +680,7 @@ def main() -> None:
         capture_notification_rules(browser, out, source, frames)
         capture_visual(browser, out, source, frames)
         capture_expression(browser, out, source, frames)
+        capture_context(browser, out, source, frames)
         browser.close()
     manifest = {"source": source, "integratedWorkspace": True, "frames": frames}
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")

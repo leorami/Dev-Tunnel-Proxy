@@ -31,8 +31,9 @@ test('the v234 module filename is its own content hash and keeps v233', () => {
   ));
   assert.equal(previous.length, 1);
   const html = fs.readFileSync(path.join(ROOT, 'status/status.html'), 'utf8');
-  assert.match(html, new RegExp(`/status/${path.basename(file)}`));
   assert.equal(html.includes('visual-language.v233-'), false);
+  assert.match(html, /\/status\/visual-language\.v235-[0-9a-f]{12}\.js/);
+  assert.equal(html.includes(path.basename(file)), false);
 });
 
 test('expression resolution keeps explicit choices, theme defaults and consent apart', () => {

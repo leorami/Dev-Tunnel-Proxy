@@ -1,6 +1,6 @@
 # Adaptive visual language
 
-Reusable contract for Origin projects. Pierloom's first use is the Applications workspace. The current module is `status/visual-language.v234-<content-hash>.js`. `v233` stays in the package so a tab that already loaded it keeps working. The module has no Pierloom imports and does not call a model at runtime.
+Reusable contract for Origin projects. Pierloom's first use is the Applications workspace, then Reports. The current module is `status/visual-language.v235-<content-hash>.js`. `v233` and `v234` stay in the package so a tab that already loaded one keeps working. The module has no Pierloom imports and does not call a model at runtime.
 
 ## Resolve a visual
 
@@ -44,11 +44,11 @@ Copy the hashed module and the hashed PNGs it names, or keep the module and supp
 - `density`: `comfortable` or `compact`. Compact tightens space. It does not reduce type size or take a control under 24px.
 - `layout`: `grid` or `column`. Column is one readable column. Grid keeps the existing arrangement.
 
-`resolveExpression({ theme, explicit, inferred, consent, defaults })` returns `values`, `sources` and `ignored`. A source is `explicit`, `inferred` or `default`. Explicit always wins. An inferred value is used only when `consent` is `{ source: 'vites', scope: 'expression', receipt }` and `receipt` is a non-empty id. Otherwise the inferred value is ignored and listed with reason `consent-required`. Pierloom passes `inferred: null` and no consent. It does not record behavior.
+`resolveExpression({ theme, context, explicit, contexts, inferred, consent, defaults, trial })` returns `values`, `sources` and `ignored`. See Contexts, suggestions and trials below. Pierloom passes `inferred: null` and no consent. It does not record behavior.
 
 Theme defaults are the same calm reading in light and dark. A project can pass its own `defaults`. `normalizeExplicit` drops unknown keys and values. `migrateStored` copies a legacy `visualMode` once, and does not copy it again after an expression record exists.
 
-Pierloom stores only the explicit map, at `statusPrefs.expression = { version: 1, explicit }`. The Reading and display panel previews immediately. Save persists. Cancel, and closing the panel without saving, return to the saved record. Restore theme defaults clears the explicit map in the preview; Save confirms it.
+Pierloom stores the version 2 record at `statusPrefs.expression`. The Reading and display panel previews immediately. Save persists. Cancel, and closing the panel without saving, return to the saved record. Restore theme defaults clears explicit choices and per-context choices in the preview; Save confirms it. Compare shows one card both ways and checks that the facts match.
 
 ## Inline words
 
@@ -58,6 +58,26 @@ Pierloom stores only the explicit map, at `statusPrefs.expression = { version: 1
 
 `readAloud.splitSentences`, `localVoices` and `createPlayer` use a speech engine the page supplies. Pierloom passes the browser `speechSynthesis` and keeps only voices with `localService === true`. Text is not sent to a remote voice. Playback starts only from Listen. Pause keeps the sentence index and Resume speaks that sentence again. Hiding the page or rebuilding the cards stops playback and says why. If speech or a local voice is missing, Listen is disabled and the page says "Read aloud is not available in this browser." The player does not read storage and does not subscribe to page events.
 
-## VITES-ready contract
+## Contexts, suggestions and trials
 
-A future consent-authorized VITES result can be passed as `inferred` with the consent receipt above. The contract does not infer anything itself, does not observe the person, and does not invent a preference. Without that receipt, inference has no effect. Do not add a profile, a timer, or a model call to fill the inferred map.
+`resolveExpression` checks, in order: an in-memory trial, an explicit choice for that context, an explicit choice for every context, the context default, then the theme default. The source is `trial`, `explicit-context`, `explicit`, `context-default` or `theme-default`.
+
+- `navigation` defaults to icons, no illustrated words, and brief depth.
+- `discovery` defaults to guided depth and may use the state illustrations.
+- `explanation` defaults to illustrated words and standard depth.
+
+An inferred value is never copied into the resolved reading. With a valid expression consent receipt it is ignored as `suggestion-only`. Without that receipt it is ignored as `consent-required`.
+
+`suggest` returns frozen suggestions from a fixed rule list. Each one has `id`, `key`, `value`, `context`, `basis` and `reason`. Basis is `content`, `platform`, `feedback` or `vites`. A suggestion is omitted when it would not change the resolved value, and when the same id and basis were dismissed. A different basis for that id can show it again.
+
+`createTrial` changes one value in memory and labels it `trial`. `undo` returns the previous values. There is no timer. `keepSuggestion` writes that one value under `contexts`. `restoreDefaults` clears explicit choices and context choices.
+
+`compare(current, proposed, render)` renders both and reports whether the fact text is equal.
+
+`recordFeedback` stores `clear` and `hard` counts for a context. It does not store text, a time, or a route. `clearFeedback` removes those counts.
+
+The stored record is version 2: `{ version: 2, explicit, contexts, dismissed, feedback }`. `migrateStored` upgrades version 1 and a legacy `visualMode` once. A saved version 2 record is not overwritten by `visualMode`.
+
+## VITES boundary
+
+`expression.vites.accept(payload, now)` checks `source: 'vites'`, `scope: 'expression'`, a non-empty receipt, `issuedAt` and `expiresAt` around `now`, and values that match the schema. A valid payload returns suggestions and provenance. It does not store them and it does not fetch. An invalid payload returns `{ rejected: true, reason }`. Pierloom passes `vites: null`. A consented suggestion is still only a suggestion until the person keeps it. Do not add a profile, a timer, or a model call to fill the inferred map.

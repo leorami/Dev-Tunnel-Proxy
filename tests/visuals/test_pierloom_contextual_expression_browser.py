@@ -54,10 +54,10 @@ class ContextualExpressionBrowser(unittest.TestCase):
         self.assertEqual(page.locator(".expression-suggestion").count(), 0)
         self.assertEqual(page.locator(".expression-feedback:visible").count(), 0)
         self.assertEqual(page.locator("#expressionCompare:visible").count(), 0)
-        action = page.locator(".app-card .app-technical > summary").first
+        action = page.locator(".app-card .app-card-actions .btn").first
         box = action.bounding_box()
         self.assertIsNotNone(box)
-        self.assertLess(box["y"], 844)
+        self.assertLess(box["y"] + box["height"], 845)
         self.assertGreaterEqual(box["height"], 24)
         self.assertEqual(page.evaluate("() => window.__spoken"), [])
         self.assertEqual(page.evaluate("() => window.__pageErrors"), [])
@@ -67,9 +67,9 @@ class ContextualExpressionBrowser(unittest.TestCase):
         page.wait_for_selector(".app-card", timeout=8000)
         before = facts(page)
         page.locator(".app-card .app-technical > summary").first.click()
-        page.locator(".app-technical .expression-feedback > summary").first.click()
+        page.locator(".app-card .expression-feedback > summary").first.click()
         start = len(self.session.traffic)
-        page.locator("[data-feedback='hard']").first.click()
+        page.locator(".app-card [data-feedback='hard']").first.click()
         page.wait_for_selector(".expression-suggestion")
         self.assertEqual(page.locator(".expression-suggestion").count(), 1)
         page.locator("[data-suggestion-why]").click()
@@ -148,10 +148,10 @@ class ContextualExpressionBrowser(unittest.TestCase):
         page = self.open(fixture, 1365, 900, "light")
         page.wait_for_selector(".app-card", timeout=8000)
         page.locator(".app-card .app-technical > summary").first.click()
-        feedback = page.locator(".app-technical .expression-feedback > summary").first
+        feedback = page.locator(".app-card .expression-feedback > summary").first
         feedback.focus()
         page.keyboard.press("Enter")
-        page.locator("[data-feedback='hard']").first.focus()
+        page.locator(".app-card [data-feedback='hard']").first.focus()
         page.keyboard.press("Enter")
         page.wait_for_selector(".expression-suggestion")
         page.locator("[data-suggestion-try]").focus()

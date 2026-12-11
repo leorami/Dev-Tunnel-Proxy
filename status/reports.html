@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="/status/global.css" />
     <link rel="stylesheet" href="/status/common.v230-e33b10aaa0b4.css" data-dtp-shared-style="v230" />
     <script src="/status/vendor/lucide.min.js"></script>
+    <script src="/status/visual-language.v235-576a42b20335.js"></script>
     <script src="/status/config.js"></script>
     <script src="/status/common.v230-e280b8d9b825.js"></script>
     <style>
@@ -15,6 +16,13 @@
       .card{background:var(--panelGlass);border:1px solid var(--border);border-radius:12px;padding:12px 14px;box-shadow:none;margin-bottom:16px}
       .card h2{margin:0 0 8px 0;font-size:15px;color:var(--heading);font-weight:700}
       .scope-note{margin:0;color:var(--muted);font-size:13px}
+      .inline-word{display:inline-block;width:1em;height:1em;margin-right:.15em;vertical-align:-.125em;line-height:0}
+      .visual-mark{display:inline-flex;align-items:center;justify-content:center;width:1em;height:1em;margin-right:6px;vertical-align:middle}
+      .report-reading-link{display:inline-flex;align-items:center;min-height:44px;margin-top:8px}
+      .expression-feedback{margin-top:8px}
+      .expression-feedback > summary{min-height:44px;cursor:pointer}
+      .read-aloud{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+      .read-aloud .btn,.expression-feedback .btn{min-height:44px}
       .reports-layout{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(280px,.8fr);gap:16px}
       @media (max-width:800px){.reports-layout{grid-template-columns:minmax(0,1fr)}}
       button{padding:10px 16px;border:1px solid var(--btnBorder);border-radius:8px;background:var(--btnBg);color:var(--btnText);cursor:pointer;font-weight:600;font-size:13px}
@@ -99,14 +107,15 @@ body[data-page="reports"] .reports-layout > #reportCatalog { align-self: start; 
     <div class="container">
       <section class="card" data-report-scope>
         <h2>Reports</h2>
-        <p class="scope-note">Historical catalog, not live health. A selected report is one saved observation. It is not the current Health page.</p>
+        <p class="scope-note" data-expression-prose>Historical catalog, not live health. A selected report is one saved observation. It is not the current Health page.</p>
+        <a class="report-reading-link" href="/status/#expressionPanel">Change reading and display</a>
       </section>
       <div class="reports-layout">
         <section class="card" id="reportCatalog">
           <h2>Catalog</h2>
           <section class="report-selection" aria-labelledby="reportSelectionSummary">
             <h3 id="reportSelectionSummary" tabindex="-1" aria-live="polite">0 of 2 reports selected</h3>
-            <p class="scope-note">Choose up to two saved reports. Selecting a third replaces the oldest selection.</p>
+            <p class="scope-note" data-expression-prose>Choose up to two saved reports. Selecting a third replaces the oldest selection.</p>
             <ul id="reportSelectionList" aria-label="Selected reports"></ul>
           </section>
           <p data-report-note></p>
@@ -127,14 +136,14 @@ body[data-page="reports"] .reports-layout > #reportCatalog { align-self: start; 
           <div class="pagination" id="pagination-controls"></div>
         </section>
         <div>
-          <section class="card" id="reportSelected" data-report-selected="" data-report-phase="empty">
+          <section class="card" id="reportSelected" data-report-selected="" data-report-phase="empty" data-expression-context="explanation">
             <h2>Selected report</h2>
             <button type="button" id="rereadSelectedReports" aria-disabled="true">Re-read selected reports</button>
-            <p class="scope-note">Reads saved evidence only, not live health.</p>
+            <p class="scope-note" data-expression-prose>Reads saved evidence only, not live health.</p>
             <p data-report-inspection>No report selected. Choose a name in the catalog to inspect that saved observation.</p>
             <pre class="report-text" data-report-text hidden></pre>
           </section>
-          <section class="card" id="reportComparison" data-report-comparison="unavailable">
+          <section class="card" id="reportComparison" data-report-comparison="unavailable" data-expression-context="explanation">
             <h2>Comparison</h2>
             <div data-report-comparison-text aria-live="polite"><p class="comparison-note">Comparison is unavailable until two like-for-like reports are selected.</p></div>
           </section>
@@ -142,7 +151,7 @@ body[data-page="reports"] .reports-layout > #reportCatalog { align-self: start; 
       </div>
       <section class="card" data-report-retention>
         <h2>Retention</h2>
-        <p class="scope-note">Cleanup is a separate confirmed action. It is not part of reading the catalog.</p>
+        <p class="scope-note" data-expression-prose>Cleanup is a separate confirmed action. It is not part of reading the catalog.</p>
         <details id="reportCleanup" class="report-cleanup">
           <summary>Clean up old reports</summary>
           <div class="cleanup-actions">
@@ -337,6 +346,7 @@ body[data-page="reports"] .reports-layout > #reportCatalog { align-self: start; 
           return;
         }
         panel.setAttribute('data-report-comparison', 'available');
+        if (typeof applyReportExpression === 'function') applyReportExpression();
         const distinct = result.distinctTargets || result.distinctTimes;
         append(root, 'p', distinct ? 'Different targets or observation times. These saved reports do not establish a live health change.' : 'Like-for-like saved observations. These reports do not establish current health.', 'comparison-note');
         const grid = append(root, 'div', '', 'comparison-evidence');
@@ -675,6 +685,116 @@ body[data-page="reports"] .reports-layout > #reportCatalog { align-self: start; 
         event.currentTarget
       );
 
+      function reportRecord(){
+        const language = window.OriginVisualLanguage;
+        if (!language || !language.expression) return null;
+        try { return language.expression.migrateStored(JSON.parse(localStorage.getItem('statusPrefs') || '{}')); }
+        catch (error) { return language.expression.migrateStored({}); }
+      }
+      function applyReportExpression(){
+        const language = window.OriginVisualLanguage;
+        const record = reportRecord();
+        if (!language || !record) return;
+        const theme = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+        document.querySelectorAll('[data-expression-context]').forEach((region) => {
+          const resolved = language.expression.resolveExpression({
+            theme,
+            context: region.dataset.expressionContext,
+            explicit: record.explicit,
+            contexts: record.contexts,
+            inferred: null,
+            consent: null,
+          });
+          region.dataset.expressionDepth = resolved.values.depth;
+          region.dataset.expressionInlineWords = resolved.values.inlineWords;
+          region.dataset.expressionIconography = resolved.values.iconography;
+          let guide = region.querySelector('.expression-guide');
+          if (resolved.values.depth === 'guided') {
+            if (!guide) {
+              guide = document.createElement('p');
+              guide.className = 'expression-guide scope-note';
+              guide.setAttribute('data-expression-prose', '');
+              guide.textContent = 'A saved report is one observation of a route. It is not live health.';
+              region.appendChild(guide);
+            }
+          } else if (guide) guide.remove();
+          language.inlineWords.clear(region);
+          if (resolved.values.inlineWords === 'on') language.inlineWords.apply(region);
+        });
+        document.querySelectorAll('.container h2').forEach((heading) => {
+          if (heading.querySelector('.visual-mark')) return;
+          const meaning = heading.textContent.indexOf('Reports') === 0 ? 'section.workspace' : 'section.applications';
+          const resolved = language.resolveVisual(meaning, 'section', theme, regionIconography(), { forcedColors: false });
+          if (!resolved || resolved.kind === 'text') return;
+          const mark = language.createMark(resolved, { size: 16, meaning: meaning });
+          if (!mark) return;
+          const wrap = document.createElement('span');
+          wrap.className = 'visual-mark';
+          wrap.setAttribute('aria-hidden', 'true');
+          wrap.appendChild(mark);
+          heading.prepend(wrap);
+        });
+        mountReportReading();
+        if (window.lucide) window.lucide.createIcons();
+      }
+      function regionIconography(){
+        const selected = document.getElementById('reportSelected');
+        return selected && selected.dataset.expressionIconography ? selected.dataset.expressionIconography : 'adaptive';
+      }
+      function mountReportReading(){
+        const selected = document.getElementById('reportSelected');
+        const language = window.OriginVisualLanguage;
+        if (!selected || !language || selected.querySelector('.expression-feedback')) return;
+        const listenHost = document.createElement('div');
+        listenHost.className = 'read-aloud';
+        const listen = document.createElement('button');
+        listen.type = 'button';
+        listen.className = 'btn';
+        listen.textContent = 'Listen';
+        const live = document.createElement('p');
+        live.className = 'read-aloud-live';
+        live.setAttribute('role', 'status');
+        const synth = window.__pierloomSpeechHarness || window.speechSynthesis || { getVoices(){ return []; }, cancel(){}, speak(){} };
+        const player = language.readAloud.createPlayer(synth, { onChange(snap){
+          if (snap.state === 'playing') live.textContent = 'Reading sentence ' + (snap.index + 1) + ' of ' + snap.total;
+          else if (snap.reason) live.textContent = snap.reason;
+        }});
+        if (!player.available()) listen.disabled = true;
+        listen.addEventListener('click', () => {
+          const text = selected.innerText || '';
+          player.load(text);
+          player.play();
+        });
+        listenHost.append(listen, live);
+        const feedback = document.createElement('details');
+        feedback.className = 'expression-feedback';
+        const summary = document.createElement('summary');
+        summary.textContent = 'Was this clear?';
+        const clear = document.createElement('button');
+        clear.type = 'button';
+        clear.className = 'btn';
+        clear.dataset.feedback = 'clear';
+        clear.textContent = 'Clear';
+        const hard = document.createElement('button');
+        hard.type = 'button';
+        hard.className = 'btn';
+        hard.dataset.feedback = 'hard';
+        hard.textContent = 'Hard to follow';
+        const vote = (kind) => {
+          const current = reportRecord();
+          if (!current) return;
+          let prefs = {};
+          try { prefs = JSON.parse(localStorage.getItem('statusPrefs') || '{}'); } catch (error) { prefs = {}; }
+          prefs.expression = language.expression.recordFeedback(current, 'explanation', kind);
+          localStorage.setItem('statusPrefs', JSON.stringify(prefs));
+          applyReportExpression();
+        };
+        clear.addEventListener('click', () => vote('clear'));
+        hard.addEventListener('click', () => vote('hard'));
+        feedback.append(summary, clear, hard);
+        selected.append(listenHost, feedback);
+      }
+      applyReportExpression();
       load(1);
     </script>
   </body>
