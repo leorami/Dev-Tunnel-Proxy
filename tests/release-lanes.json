@@ -36,6 +36,7 @@
       "tests/security/pierloom-autoscan-deadline.test.cjs",
       "tests/security/pierloom-reports-evidence.test.cjs",
       "tests/security/pierloom-expression-preferences.test.cjs",
+      "tests/security/pierloom-contextual-expression.test.cjs",
       "tests/security/pierloom-visual-language.test.cjs",
       "tests/security/private-config-snapshot.test.mjs",
       "tests/security/private-rollback-export.test.mjs",
@@ -243,6 +244,7 @@
       "tests/visuals/test_pierloom_connect_contrast_browser.py",
       "tests/visuals/test_pierloom_notification_rules_browser.py",
       "tests/visuals/test_pierloom_expression_browser.py",
+      "tests/visuals/test_pierloom_contextual_expression_browser.py",
       "tests/visuals/test_pierloom_visual_language_browser.py"
     ],
     "blocked-capability": [

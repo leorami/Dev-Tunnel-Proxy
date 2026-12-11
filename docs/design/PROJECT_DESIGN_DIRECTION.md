@@ -31,7 +31,11 @@ Applications resolves a visual from the meaning already on the page, the purpose
 
 ## Individualized expression
 
-A person can change how Applications communicates without changing the information. Five explicit preferences — iconography, illustrated words, explanatory depth, density and reading layout — preview immediately, save only when asked, and restore the theme defaults. Visual richness stays on meaning that is already on the page: eyebrows, in-page navigation, evidence and a few illustrated words, not a glyph on every control. Read aloud is on-device, starts only from Listen, and keeps its place. Inferred preferences are a separate input and are ignored unless a future VITES consent receipt authorizes them. Pierloom does not infer, record behavior, or send the page to a voice service. The same module is the reuse contract; it is not a new framework.
+A person can change how Applications communicates without changing the information. Five explicit preferences — iconography, illustrated words, explanatory depth, density and reading layout — preview immediately, save only when asked, and restore the theme defaults. Visual richness stays on meaning that is already on the page: eyebrows, in-page navigation, evidence and a few illustrated words, not a glyph on every control. Read aloud is on-device, starts only from Listen, and keeps its place. Pierloom does not infer, record behavior, or send the page to a voice service. The same module is the reuse contract; it is not a new framework.
+
+## Contextual expression
+
+Routine navigation, a first look and an explanation do not have to look the same. Each kind of reading has a calm default. A person's saved choice still wins, including a choice kept for one kind of reading only. A suggestion says why it is offered. Try does not save. Keep does. Undo and Dismiss return to the previous reading. Nothing inferred, including a consented VITES value, is applied until the person keeps it. Feedback is a count of "clear" or "hard to follow" on this device, with no page content and no network call. Reports uses the same saved reading and links back to Reading and display. It does not grow a second settings panel.
 
 ## First independently implemented Applications slice
 

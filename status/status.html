@@ -13,7 +13,7 @@
     </script>
     <!-- Lucide Icons -->
     <script src="/status/vendor/lucide.min.js"></script>
-    <script src="/status/visual-language.v234-b92f6275a741.js"></script>
+    <script src="/status/visual-language.v235-576a42b20335.js"></script>
     <style>
       :root{--bg:#0b1220;--bg2:#0e1627;--panel:#101827;--panelGlass:rgba(16,24,39,.92);--appBgGlass:rgba(13,20,36,.95);--border:#1f2a44;--muted:#8a9bb7;--text:#e4ecfa;--heading:#cfe0ff;--chip:#1a2440;--chipBg:#132140;--chipBorder:#263455;--chipText:#b8c8e6;--ok:#16c784;--warn:#f59e0b;--err:#ef4444;--lnk:#7fb0ff;--sea-glass:#7ec8c3;--pacific:#3aa7d6;--btnBg:rgba(19,42,77,.45);--btnBorder:rgba(58,110,174,.55);--btnText:#cfe0ff;--btnBgHover:rgba(22,52,95,.6);--headerBg:rgba(10,16,30,.55);--codeBg:#0a1223;--codeBorder:#1b2a48;--glowOpacity:.10;--summaryGap:24px;--cardGap:16px;--font-display:"Avenir Next Condensed","Avenir Next",Montserrat,"Segoe UI",sans-serif;--font-body:ui-sans-serif,"Avenir Next","Segoe UI",Helvetica,Arial,sans-serif}
       :root[data-theme="light"]{--bg:#edf2fb;--bg2:#f7faff;--panel:#ffffff;--panelGlass:rgba(255,255,255,.88);--appBgGlass:rgba(255,255,255,.9);--border:#d6e0f5;--muted:#5b6b8a;--text:#0b1220;--heading:#0b1220;--chip:#e8eefc;--chipBg:#eef2ff;--chipBorder:#cddcff;--chipText:#0b1220;--ok:#0f9d6a;--warn:#b7791f;--err:#c24141;--lnk:#2d6cdf;--sea-glass:#2a9d8f;--pacific:#1d7aad;--btnBg:#eef2ff;--btnBorder:#bfd1ff;--btnText:#0b1220;--btnBgHover:#e2e8ff;--headerBg:rgba(255,255,255,.78);--codeBg:#f6f8ff;--codeBorder:#d6e0f5;--glowOpacity:.14;--cardGap:16px}
@@ -704,7 +704,8 @@
       body[data-page="status"] #appsCard :is(button,a,input,select,summary):focus-visible{outline:2px solid var(--lnk);outline-offset:3px}
       body[data-page="status"] #appsCard{animation:none !important}
       body[data-page="status"] .app-card-eyebrow{display:flex;align-items:center;gap:6px;margin:0;font-size:11px;line-height:1;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);font-weight:650}
-      body[data-page="status"] #expressionForm{display:flex;flex-direction:column;gap:8px;max-width:100%}
+      body[data-page="status"] #expressionPanel:not([open]) > #expressionForm{display:none}
+      body[data-page="status"] #expressionPanel[open] > #expressionForm{display:flex;flex-direction:column;gap:8px;max-width:100%}
       body[data-page="status"] #expressionForm fieldset{min-width:0;margin:0}
       body[data-page="status"] #expressionForm label{min-height:24px}
       body[data-page="status"] .expression-actions{display:flex;flex-wrap:wrap;gap:8px}
@@ -718,7 +719,16 @@
       body[data-page="status"] #appsCard[data-expression-depth="brief"] .evidence-note{display:none}
       body[data-page="status"] #appsCard:not([data-expression-depth="brief"]):not([data-expression-iconography="text"]) .evidence-path-text{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
       body[data-page="status"] #appsCard:not([data-expression-depth="guided"]) .expression-guide{display:none}
+      body[data-page="status"] #appsCard [data-expression-depth="guided"] .expression-guide{display:block}
       body[data-page="status"] .expression-guide{margin:6px 0 0;font-size:13px;line-height:1.45;color:var(--text)}
+      body[data-page="status"] .expression-suggestion{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0;padding:8px 10px;border:1px solid var(--border);border-radius:10px;background:var(--panel)}
+      body[data-page="status"] .expression-suggestion p{flex:1 1 180px;margin:0}
+      body[data-page="status"] .expression-suggestion .btn,body[data-page="status"] .expression-feedback .btn,body[data-page="status"] #expressionContextList .btn,body[data-page="status"] #expressionFeedbackClear,body[data-page="status"] #expressionCompareToggle{min-height:44px;box-shadow:none}
+      body[data-page="status"] .expression-feedback{margin:6px 0}
+      body[data-page="status"] .expression-feedback-toggle{min-height:44px;padding:0;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;text-align:left}
+      body[data-page="status"] .expression-compare{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin:8px 0}
+      body[data-page="status"] .expression-compare-card{border:1px solid var(--border);border-radius:10px;padding:8px}
+      body[data-page="status"] #expressionContextList{margin:0;padding-left:18px}
       body[data-page="status"] .inline-word{display:inline-block;width:1em;height:1em;margin-right:.15em;vertical-align:-.125em;line-height:0}
       body[data-page="status"] .read-aloud{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0;max-width:100%}
       body[data-page="status"] #applicationReadAloud{margin:0}
@@ -739,7 +749,7 @@
         body[data-page="status"] #appsCard > .card-header-row{gap:6px}
         body[data-page="status"] #appsCard .appsHeader .toolbar{align-items:stretch}
         body[data-page="status"] #appsCard .app-search-field{flex-basis:100%}
-        body[data-page="status"] #apps[data-layout="applications"] .app-card{padding:8px 12px;gap:8px}
+        body[data-page="status"] #apps[data-layout="applications"] .app-card{padding:0 10px 8px;gap:4px}
         body[data-page="status"] .app-card-actions .btn{flex:1}
       }
     </style>
@@ -901,14 +911,14 @@
               </div>
             </div>
             <div id="conflictSummary"></div>
-            <details id="conflictDetail">
+            <details id="conflictDetail" data-expression-context="explanation">
               <summary>Review conflict detail</summary>
               <div id="conflicts"></div>
             </details>
           </div>
     
             <div class="card appsHeader">
-            <div class="toolbar">
+            <div class="toolbar" data-expression-context="navigation">
               <fieldset class="detail-level" id="detailLevel">
                 <legend>Detail level</legend>
                 <label><input type="radio" name="detailLevel" value="essentials" checked /> Essentials</label>
@@ -964,6 +974,16 @@
                     <label><input type="radio" name="layout" value="column" /> Column</label>
                   </fieldset>
                   <p id="expressionStatus" role="status"></p>
+                  <div id="expressionContexts" hidden>
+                    <p>Kept for a kind of reading</p>
+                    <ul id="expressionContextList"></ul>
+                  </div>
+                  <div id="expressionFeedbackRecord">
+                    <p>Your feedback <span id="expressionFeedbackCounts">None yet.</span></p>
+                    <button type="button" class="btn" id="expressionFeedbackClear">Clear</button>
+                  </div>
+                  <button type="button" class="btn" id="expressionCompareToggle">Compare with theme defaults</button>
+                  <div id="expressionCompare" class="expression-compare" hidden></div>
                   <div class="expression-actions">
                     <button type="button" class="btn" id="expressionSave">Save</button>
                     <button type="button" class="btn" id="expressionCancel">Cancel</button>
@@ -1075,6 +1095,9 @@
         }
       }
       let expressionPreview = null;
+      let expressionDraft = null;
+      let activeTrial = null;
+      let activeSuggestion = null;
       const activeReadAloud = [];
       let summaryPlayer = null;
       function legacyVisualMode(){
@@ -1098,13 +1121,43 @@
         Object.keys(values).forEach((key) => { sources[key] = 'default'; });
         return { values, sources };
       }
-      function resolvedExpression(){
+      function storedRecord(){
+        const language = window.OriginVisualLanguage;
+        if (!language || !language.expression) return { version: 2, explicit: {}, contexts: {}, dismissed: [], feedback: {} };
+        return language.expression.migrateStored(preferences || {});
+      }
+      function workingRecord(){
+        const stored = storedRecord();
+        const language = window.OriginVisualLanguage;
+        const explicit = expressionPreview
+          ? (language && language.expression ? language.expression.normalizeExplicit(expressionPreview) : {})
+          : stored.explicit;
+        if (!expressionDraft) return { version: 2, explicit, contexts: stored.contexts, dismissed: stored.dismissed, feedback: stored.feedback };
+        return {
+          version: 2,
+          explicit,
+          contexts: expressionDraft.contexts || {},
+          dismissed: expressionDraft.dismissed || [],
+          feedback: expressionDraft.feedback || {},
+        };
+      }
+      function resolvedExpression(context){
         const language = window.OriginVisualLanguage;
         const theme = currentThemeName();
         if (!language || !language.expression) return expressionFallback(expressionPreview);
-        const migrated = language.expression.migrateStored(preferences || {});
-        const explicit = expressionPreview ? language.expression.normalizeExplicit(expressionPreview) : migrated.explicit;
-        return language.expression.resolveExpression({ theme, explicit, inferred: null, consent: null });
+        const record = workingRecord();
+        const trial = activeTrial && context && activeTrial.context === context
+          ? { context: activeTrial.context, key: activeTrial.key, value: activeTrial.value }
+          : null;
+        return language.expression.resolveExpression({
+          theme,
+          context: context || undefined,
+          explicit: record.explicit,
+          contexts: record.contexts,
+          inferred: null,
+          consent: null,
+          trial,
+        });
       }
       function currentVisualMode(){
         const value = resolvedExpression().values.iconography;
@@ -1127,7 +1180,8 @@
       function paintExpressionSources(){
         const sources = resolvedExpression().sources;
         document.querySelectorAll('[data-expression-source]').forEach((node) => {
-          node.textContent = sources[node.dataset.expressionSource] === 'explicit' ? 'Set by you' : 'Theme default';
+          const source = sources[node.dataset.expressionSource];
+          node.textContent = source === 'explicit' || source === 'explicit-context' ? 'Set by you' : 'Theme default';
         });
       }
       function readExpressionForm(){
@@ -1305,20 +1359,254 @@
         const note = slot.querySelector('.read-aloud-unavailable, .read-aloud-live');
         if (note) noteHolder.appendChild(note);
       }
+      function applyContextChrome(){
+        document.querySelectorAll('[data-expression-context]').forEach((region) => {
+          const values = resolvedExpression(region.dataset.expressionContext).values;
+          region.dataset.expressionIconography = values.iconography;
+          region.dataset.expressionInlineWords = values.inlineWords;
+          region.dataset.expressionDepth = values.depth;
+          region.dataset.expressionDensity = values.density;
+          region.dataset.expressionLayout = values.layout;
+        });
+      }
       function applyInlineWords(){
         const language = window.OriginVisualLanguage;
         const root = document.getElementById('appsCard');
         if (!language || !language.inlineWords || !root) return;
         language.inlineWords.clear(root);
-        if (resolvedExpression().values.inlineWords !== 'on') return;
-        language.inlineWords.apply(root);
+        if (resolvedExpression().values.inlineWords === 'on') language.inlineWords.apply(root);
+        else {
+          document.querySelectorAll('[data-expression-context]').forEach((region) => {
+            if (resolvedExpression(region.dataset.expressionContext).values.inlineWords === 'on') language.inlineWords.apply(region);
+          });
+        }
         refreshIcons();
       }
       function finishExpression(){
         applyExpressionChrome();
+        applyContextChrome();
         applyInlineWords();
         ensureSummaryReadAloud();
+        refreshSuggestion();
+        paintContextRows();
         refreshIcons();
+      }
+      function expressionButton(label, name){
+        const node = document.createElement('button');
+        node.type = 'button';
+        node.className = 'btn';
+        node.setAttribute('data-' + name, '');
+        node.textContent = label;
+        return node;
+      }
+      function regionVisible(region){
+        if (!region || region.hidden || region.closest('[hidden]') || region.closest('.hidden')) return false;
+        if (region.tagName === 'DETAILS' && !region.open) return false;
+        const ancestor = region.parentElement && region.parentElement.closest('details');
+        if (ancestor && !ancestor.open) return false;
+        const style = window.getComputedStyle(region);
+        return style.display !== 'none' && style.visibility !== 'hidden';
+      }
+      function platformSignals(){
+        const match = (query) => { try { return window.matchMedia(query).matches; } catch (error) { return false; } };
+        return {
+          forcedColors: match('(forced-colors: active)'),
+          moreContrast: match('(prefers-contrast: more)'),
+          reducedMotion: match('(prefers-reduced-motion: reduce)'),
+        };
+      }
+      function recordUntouched(record){
+        const feedback = record.feedback || {};
+        const voted = Object.keys(feedback).some((key) => feedback[key] && ((feedback[key].clear || 0) > 0 || (feedback[key].hard || 0) > 0));
+        return !voted && Object.keys(record.explicit || {}).length === 0 && Object.keys(record.contexts || {}).length === 0;
+      }
+      function readingFacts(){
+        const card = document.querySelector('#apps .app-card');
+        const text = (selector) => {
+          const node = card && card.querySelector(selector);
+          return node ? node.textContent.replace(/\s+/g, ' ').trim() : '';
+        };
+        return [text('.app-card-name'), text('.app-card-health'), text('.app-target-reading'), 'Last scan only; not live health.'].filter(Boolean).join(' ');
+      }
+      function showCompare(anchor){
+        const language = window.OriginVisualLanguage;
+        if (!language || !language.expression || !anchor) return;
+        let host = anchor.classList && anchor.classList.contains('expression-compare') ? anchor : anchor.querySelector('[data-compare-equal]');
+        if (!host) {
+          host = document.createElement('div');
+          host.className = 'expression-compare';
+          anchor.appendChild(host);
+        }
+        const proposed = language.expression.resolveExpression({ theme: currentThemeName(), explicit: {}, contexts: {}, inferred: null, consent: null }).values;
+        const result = language.expression.compare(resolvedExpression('explanation').values, proposed, () => readingFacts());
+        host.dataset.compareEqual = result.equal ? 'true' : 'false';
+        host.replaceChildren();
+        const left = document.createElement('div');
+        left.className = 'expression-compare-card';
+        left.textContent = 'This reading. ' + result.currentFacts;
+        const right = document.createElement('div');
+        right.className = 'expression-compare-card';
+        right.textContent = 'Theme default. ' + result.proposedFacts;
+        const note = document.createElement('p');
+        note.textContent = result.equal
+          ? 'The information is the same. Only the presentation changes.'
+          : 'The information changed. This reading will not be kept.';
+        host.append(left, right, note);
+        host.hidden = false;
+      }
+      function renderSuggestion(suggestion){
+        const box = document.createElement('div');
+        box.className = 'expression-suggestion';
+        const lead = document.createElement('p');
+        lead.textContent = activeTrial ? 'Trying this reading. Nothing is saved.' : 'A different reading is available.';
+        const reason = document.createElement('p');
+        reason.setAttribute('data-suggestion-reason', '');
+        reason.hidden = !activeTrial;
+        reason.textContent = suggestion.reason;
+        const why = expressionButton('Why', 'suggestion-why');
+        const trialButton = expressionButton(activeTrial ? 'Undo' : 'Try', activeTrial ? 'suggestion-undo' : 'suggestion-try');
+        const keep = expressionButton('Keep', 'suggestion-keep');
+        const compare = expressionButton('Compare', 'suggestion-compare');
+        const dismiss = expressionButton('Dismiss', 'suggestion-dismiss');
+        why.addEventListener('click', () => { reason.hidden = false; });
+        trialButton.addEventListener('click', () => {
+          activeTrial = activeTrial ? null : { context: suggestion.context, key: suggestion.key, value: suggestion.value };
+          activeSuggestion = suggestion;
+          finishExpression();
+        });
+        keep.addEventListener('click', () => {
+          const language = window.OriginVisualLanguage;
+          if (!language || !language.expression) return;
+          preferences.expression = language.expression.keepSuggestion(storedRecord(), suggestion);
+          savePrefs(preferences);
+          activeTrial = null;
+          activeSuggestion = null;
+          expressionPreview = null;
+          expressionDraft = null;
+          syncExpressionForm();
+          finishExpression();
+        });
+        compare.addEventListener('click', () => showCompare(box));
+        dismiss.addEventListener('click', () => {
+          const language = window.OriginVisualLanguage;
+          if (!language || !language.expression) return;
+          preferences.expression = language.expression.dismissSuggestion(storedRecord(), suggestion);
+          savePrefs(preferences);
+          activeTrial = null;
+          activeSuggestion = null;
+          expressionDraft = null;
+          finishExpression();
+        });
+        box.append(lead, reason, why, trialButton, keep, compare, dismiss);
+        return box;
+      }
+      function refreshSuggestion(){
+        document.querySelectorAll('.expression-suggestion').forEach((node) => node.remove());
+        const language = window.OriginVisualLanguage;
+        if (!language || !language.expression) return;
+        const record = workingRecord();
+        if (recordUntouched(record) && !activeTrial) return;
+        const rank = { feedback: 0, vites: 1, platform: 2, content: 3 };
+        let best = null;
+        let bestRegion = null;
+        if (activeTrial && activeSuggestion) {
+          best = activeSuggestion;
+          bestRegion = [...document.querySelectorAll('[data-expression-context="' + activeTrial.context + '"]')].find(regionVisible) || null;
+        }
+        if (!best) {
+          document.querySelectorAll('[data-expression-context]').forEach((region) => {
+            if (!regionVisible(region)) return;
+            const suggestions = language.expression.suggest({
+              context: region.dataset.expressionContext,
+              resolved: resolvedExpression(region.dataset.expressionContext),
+              feedback: record.feedback,
+              platform: platformSignals(),
+              vites: null,
+              dismissed: record.dismissed,
+            });
+            suggestions.forEach((suggestion) => {
+              if (!best || rank[suggestion.basis] < rank[best.basis]) {
+                best = suggestion;
+                bestRegion = region;
+              }
+            });
+          });
+        }
+        if (!best || !bestRegion || !regionVisible(bestRegion)) return;
+        activeSuggestion = best;
+        bestRegion.appendChild(renderSuggestion(best));
+      }
+      function paintContextRows(){
+        const list = document.getElementById('expressionContextList');
+        const wrap = document.getElementById('expressionContexts');
+        if (!list || !wrap) return;
+        const record = workingRecord();
+        const contexts = record.contexts || {};
+        list.replaceChildren();
+        const names = Object.keys(contexts);
+        wrap.hidden = names.length === 0;
+        const labels = { navigation: 'Routine navigation', discovery: 'A first look', explanation: 'Explanations' };
+        names.forEach((context) => {
+          const item = document.createElement('li');
+          const bits = Object.keys(contexts[context]).map((key) => key + ' ' + contexts[context][key]);
+          item.appendChild(document.createTextNode((labels[context] || context) + ': ' + bits.join(', ') + ' '));
+          const remove = expressionButton('Remove', 'context-remove');
+          remove.addEventListener('click', () => {
+            const language = window.OriginVisualLanguage;
+            if (!language || !language.expression) return;
+            preferences.expression = language.expression.removeContext(storedRecord(), context);
+            savePrefs(preferences);
+            expressionDraft = null;
+            expressionPreview = null;
+            syncExpressionForm();
+            finishExpression();
+          });
+          item.appendChild(remove);
+          list.appendChild(item);
+        });
+        const counts = document.getElementById('expressionFeedbackCounts');
+        if (!counts) return;
+        const feedback = record.feedback || {};
+        const parts = Object.keys(feedback).map((key) => key + ' ' + feedback[key].clear + ' clear, ' + feedback[key].hard + ' hard to follow');
+        counts.textContent = parts.length ? parts.join('. ') : 'None yet.';
+      }
+      function mountFeedback(container, context){
+        if (!container || container.querySelector('.expression-feedback')) return;
+        const details = document.createElement('div');
+        details.className = 'expression-feedback';
+        const summary = document.createElement('button');
+        summary.type = 'button';
+        summary.className = 'expression-feedback-toggle';
+        summary.textContent = 'Was this clear?';
+        summary.setAttribute('aria-expanded', 'false');
+        const body = document.createElement('div');
+        body.hidden = true;
+        summary.addEventListener('click', () => {
+          body.hidden = !body.hidden;
+          summary.setAttribute('aria-expanded', body.hidden ? 'false' : 'true');
+        });
+        const clear = expressionButton('Clear', 'feedback-clear');
+        clear.dataset.feedback = 'clear';
+        const hard = expressionButton('Hard to follow', 'feedback-hard');
+        hard.dataset.feedback = 'hard';
+        const status = document.createElement('p');
+        status.className = 'expression-feedback-status';
+        status.setAttribute('role', 'status');
+        const vote = (kind) => {
+          const language = window.OriginVisualLanguage;
+          if (!language || !language.expression) return;
+          preferences.expression = language.expression.recordFeedback(storedRecord(), context, kind);
+          savePrefs(preferences);
+          expressionPreview = null;
+          expressionDraft = null;
+          status.textContent = 'Saved on this device. Nothing was sent.';
+          finishExpression();
+        };
+        clear.addEventListener('click', () => vote('clear'));
+        hard.addEventListener('click', () => vote('hard'));
+        body.append(clear, hard, status);
+        details.append(summary, body);
+        container.appendChild(details);
       }
       document.addEventListener('visibilitychange', () => {
         if (document.hidden) stopAllReadAloud('Reading stopped because this page is hidden.');
@@ -2555,6 +2843,7 @@
           provenance.hidden = detailLevel !== 'advanced';
           const details = document.createElement('details');
           details.className = 'app-technical';
+          details.dataset.expressionContext = 'explanation';
           const summary = document.createElement('summary');
           const more = 'Technical details (' + (1 + card.details.length) + ')';
           summary.dataset.more = more;
@@ -2594,6 +2883,7 @@
             pathWrap.append(list, note, sentence);
           }
           mountReadAloud(pathWrap, () => cardReadText(article));
+          mountFeedback(pathWrap, 'explanation');
           details.appendChild(pathWrap);
           controls.forEach(route => details.appendChild(createRouteCard({route, source: sourceBase(route)}, targetsArr, routes, meta, promotions)));
           if (forceOpen) details.dataset.forceOpen = '1';
@@ -3198,6 +3488,7 @@
         retry.textContent = 'Retry reading the last scan report';
         const secondary = document.createElement('p');
         secondary.textContent = 'Connection review does not repair this report.';
+        slot.dataset.expressionContext = 'discovery';
         slot.append(note, retry, secondary, reviewConnectionLink());
         const unavailableGuide = expressionGuide('state.unavailable');
         if (unavailableGuide) slot.appendChild(unavailableGuide);
@@ -3254,6 +3545,7 @@
             const note = document.createElement('p');
             note.setAttribute('data-expression-prose', '');
             note.textContent = 'No recorded inventory in the last scan report. This does not mean no applications are configured.';
+            slot.dataset.expressionContext = 'discovery';
             slot.append(note, reviewConnectionLink());
             const firstUseGuide = expressionGuide('state.first-use');
             if (firstUseGuide) slot.appendChild(firstUseGuide);
@@ -3567,10 +3859,18 @@
             const explicit = language && language.expression
               ? language.expression.normalizeExplicit(explicitFromForm(readExpressionForm()))
               : explicitFromForm(readExpressionForm());
-            preferences.expression = { version: 1, explicit };
+            const current = workingRecord();
+            preferences.expression = {
+              version: 2,
+              explicit,
+              contexts: current.contexts || {},
+              dismissed: current.dismissed || [],
+              feedback: current.feedback || {},
+            };
             preferences.visualMode = readExpressionForm().iconography || 'adaptive';
             savePrefs(preferences);
             expressionPreview = null;
+            expressionDraft = null;
             syncExpressionForm();
             applyExpressionChrome();
             const status = document.getElementById('expressionStatus');
@@ -3579,6 +3879,8 @@
           const cancelButton = document.getElementById('expressionCancel');
           if (cancelButton) cancelButton.addEventListener('click', () => {
             expressionPreview = null;
+            expressionDraft = null;
+            activeTrial = null;
             syncExpressionForm();
             applyExpressionChrome();
             paintExpressionSources();
@@ -3587,7 +3889,10 @@
           });
           const restoreButton = document.getElementById('expressionRestore');
           if (restoreButton) restoreButton.addEventListener('click', () => {
+            const stored = storedRecord();
+            expressionDraft = { contexts: {}, dismissed: stored.dismissed || [], feedback: stored.feedback || {} };
             expressionPreview = {};
+            activeTrial = null;
             syncExpressionForm();
             applyExpressionChrome();
             paintExpressionSources();
@@ -3596,11 +3901,28 @@
             const status = document.getElementById('expressionStatus');
             if (status) status.textContent = 'Theme defaults restored in this preview. Save to keep them.';
           });
+          const compareToggle = document.getElementById('expressionCompareToggle');
+          if (compareToggle) compareToggle.addEventListener('click', () => showCompare(document.getElementById('expressionCompare') || expressionForm));
+          const clearFeedback = document.getElementById('expressionFeedbackClear');
+          if (clearFeedback) clearFeedback.addEventListener('click', () => {
+            const language = window.OriginVisualLanguage;
+            if (!language || !language.expression) return;
+            preferences.expression = language.expression.clearFeedback(storedRecord());
+            savePrefs(preferences);
+            expressionDraft = null;
+            expressionPreview = null;
+            finishExpression();
+          });
+          if (location.hash === '#expressionPanel') expressionPanel.open = true;
+          const conflictDetail = document.getElementById('conflictDetail');
+          if (conflictDetail) mountFeedback(conflictDetail, 'explanation');
         }
         if (expressionPanel) {
           expressionPanel.addEventListener('toggle', () => {
-            if (!expressionPanel.open && expressionPreview) {
+            if (!expressionPanel.open && (expressionPreview || expressionDraft)) {
               expressionPreview = null;
+              expressionDraft = null;
+              activeTrial = null;
               syncExpressionForm();
               applyExpressionChrome();
               applySectionVisuals();

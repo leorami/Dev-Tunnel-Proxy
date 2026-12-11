@@ -33,7 +33,7 @@ test('the workspace package lists distinct serving paths and every referenced im
   const paths = manifest.staticAssets.files.map((file) => file.path);
   for (const rel of REQUIRED) assert.equal(paths.includes(rel), true, rel);
   const html = REQUIRED.map((rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8')).join('\n');
-  const referenced = [...html.matchAll(/\/status\/(common\.v[0-9]+-[0-9a-f]{12}\.(?:css|js)|monitoring-settings\.v231-[0-9a-f]{12}\.js|notification-rules\.v232-[0-9a-f]{12}\.js|visual-language\.v23[34]-[0-9a-f]{12}\.js)/g)]
+  const referenced = [...html.matchAll(/\/status\/(common\.v[0-9]+-[0-9a-f]{12}\.(?:css|js)|monitoring-settings\.v231-[0-9a-f]{12}\.js|notification-rules\.v232-[0-9a-f]{12}\.js|visual-language\.v23[345]-[0-9a-f]{12}\.js)/g)]
     .map((match) => `status/${match[1]}`);
   assert.ok(referenced.length >= 2);
   for (const rel of new Set(referenced)) assert.equal(paths.includes(rel), true, rel);
