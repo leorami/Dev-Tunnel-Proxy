@@ -240,6 +240,21 @@
       .notif-radio input{accent-color:#60a5fa;cursor:pointer}
       .notif-inlineNote{color:var(--muted);font-size:12px}
 
+      /* Historical conflict associations, not live connectivity. */
+      #conflicts .conflict-evidence-path{display:flex;align-items:center;gap:10px;margin:0 0 12px;color:var(--heading);font-size:16px;overflow-wrap:anywhere}
+      #conflicts .conflict-evidence-path::before,#conflicts .conflict-evidence-config::before{content:"";display:block;flex:0 0 24px;width:24px;height:24px;background:currentColor;mask-size:contain;mask-repeat:no-repeat;mask-position:center}
+      #conflicts .conflict-evidence-path::before{color:var(--conflict-path-icon,#aa99ef);mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='5' cy='12' r='2'/%3E%3Ccircle cx='19' cy='5' r='2'/%3E%3Ccircle cx='19' cy='19' r='2'/%3E%3Cpath d='M7 12h4m6-7h-2a4 4 0 0 0-4 4v6a4 4 0 0 0 4 4h2'/%3E%3C/svg%3E")}
+      :root[data-theme="light"] #conflicts{--conflict-path-icon:#7153bc}
+      #conflicts .conflict-evidence-configs{list-style:none;display:grid;gap:8px;margin:0 0 0 11px;padding:0 0 0 12px;border-inline-start:1px dashed var(--muted)}
+      #conflicts .conflict-evidence-config{display:grid;grid-template-columns:24px minmax(0,1fr);gap:3px 10px;align-items:center;min-width:0;padding:10px 12px;background:var(--panel);border:1px solid var(--border);border-radius:9px;color:var(--text)}
+      #conflicts .conflict-evidence-config::before{grid-row:1/3;color:var(--lnk);mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6'/%3E%3C/svg%3E")}
+      #conflicts .conflict-evidence-role{grid-column:2;color:var(--muted);font-size:12px;font-weight:650}
+      #conflicts .conflict-evidence-filename{grid-column:2;font:600 13px/1.5 ui-monospace,monospace;overflow-wrap:anywhere}
+      #conflicts .is-reported-selection{border-inline-start:3px solid var(--warn)}
+      #conflicts .is-reported-selection::before{color:var(--warn)}
+      #conflicts .is-reported-selection .conflict-evidence-role{color:var(--text)}
+      @media (max-width:480px){#conflicts .conflict-item{padding:12px}#conflicts .conflict-evidence-config{padding:8px;gap:3px 8px}}
+      @media (forced-colors:active){#conflicts .conflict-evidence-path::before,#conflicts .conflict-evidence-config::before{display:none}#conflicts .conflict-evidence-config{grid-template-columns:minmax(0,1fr);border-color:CanvasText}#conflicts .conflict-evidence-role,#conflicts .conflict-evidence-filename{grid-column:1}#conflicts .is-reported-selection{border-inline-start:3px solid CanvasText}}
       /* Conflict Management Styles */
       .conflict-item{border:1px solid var(--border);border-radius:12px;padding:20px;margin-bottom:16px;background:var(--panelGlass);backdrop-filter:saturate(160%) blur(6px)}
       .conflict-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:15px}
@@ -3298,11 +3313,15 @@
         for (const conflict of conflicts) {
           const item = document.createElement('div');
           item.className = 'conflict-item';
-          appendText(item, 'h3', 'Reported path: ' + conflict.route);
-          appendText(item, 'p', 'Reported selection: ' + conflict.winner);
+          appendText(item, 'h3', 'Reported path: ' + conflict.route, 'conflict-evidence-path');
           const list = document.createElement('ul');
+          list.className = 'conflict-evidence-configs';
           for (const config of conflict.configs) {
-            appendText(list, 'li', config);
+            const selected = config === conflict.winner;
+            const row = appendText(list, 'li', '', 'conflict-evidence-config');
+            if (selected) row.classList.add('is-reported-selection');
+            appendText(row, 'span', selected ? 'Reported selection' : 'Other reported configuration', 'conflict-evidence-role');
+            appendText(row, 'span', config, 'conflict-evidence-filename');
           }
           item.appendChild(list);
           conflictsDiv.appendChild(item);
