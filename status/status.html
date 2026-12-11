@@ -240,6 +240,39 @@
       .notif-radio input{accent-color:#60a5fa;cursor:pointer}
       .notif-inlineNote{color:var(--muted);font-size:12px}
 
+      /* Historical conflict associations, not live connectivity. */
+      #conflicts .conflict-evidence-path{display:flex;align-items:center;gap:10px;margin:0 0 12px;color:var(--heading);font-size:16px;overflow-wrap:anywhere}
+      #conflicts .conflict-evidence-path::before,#conflicts .conflict-evidence-config::before{content:"";display:block;flex:0 0 24px;width:24px;height:24px;background:currentColor;mask-size:contain;mask-repeat:no-repeat;mask-position:center}
+      #conflicts .conflict-evidence-path::before{color:var(--conflict-path-icon,#aa99ef);mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='5' cy='12' r='2'/%3E%3Ccircle cx='19' cy='5' r='2'/%3E%3Ccircle cx='19' cy='19' r='2'/%3E%3Cpath d='M7 12h4m6-7h-2a4 4 0 0 0-4 4v6a4 4 0 0 0 4 4h2'/%3E%3C/svg%3E")}
+      :root[data-theme="light"] #conflicts{--conflict-path-icon:#7153bc}
+      #conflicts .conflict-evidence-configs{list-style:none;display:grid;gap:8px;margin:0 0 0 11px;padding:0 0 0 12px;border-inline-start:1px dashed var(--muted)}
+      #conflicts .conflict-evidence-config{display:grid;grid-template-columns:24px minmax(0,1fr);gap:3px 10px;align-items:center;min-width:0;padding:10px 12px;background:var(--panel);border:1px solid var(--border);border-radius:9px;color:var(--text)}
+      #conflicts .conflict-evidence-config::before{grid-row:1/3;color:var(--lnk);mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6'/%3E%3C/svg%3E")}
+      #conflicts .conflict-evidence-role{grid-column:2;color:var(--muted);font-size:12px;font-weight:650}
+      #conflicts .conflict-evidence-filename{grid-column:2;font:600 13px/1.5 ui-monospace,monospace;overflow-wrap:anywhere}
+      #conflicts .is-reported-selection{border-inline-start:3px solid var(--warn)}
+      #conflicts .is-reported-selection::before{color:var(--warn)}
+      #conflicts .is-reported-selection .conflict-evidence-role{color:var(--text)}
+      @media (max-width:480px){#conflicts .conflict-item{padding:12px}#conflicts .conflict-evidence-config{padding:8px;gap:3px 8px}}
+      @media (forced-colors:active){#conflicts .conflict-evidence-path::before,#conflicts .conflict-evidence-config::before{display:none}#conflicts .conflict-evidence-config{grid-template-columns:minmax(0,1fr);border-color:CanvasText}#conflicts .conflict-evidence-role,#conflicts .conflict-evidence-filename{grid-column:1}#conflicts .is-reported-selection{border-inline-start:3px solid CanvasText}}
+      .notification-review-evidence{min-width:0;overflow-wrap:anywhere;--nre-secondary:#a8bad5;--nre-line:#536681;--nre-surface:#0b1220;--nre-text:#d9e2f1;color:var(--nre-text)}
+      :root[data-theme="light"] .notification-review-evidence{--nre-secondary:#465875;--nre-line:#b8c7de;--nre-surface:#f6f8ff;--nre-text:#0b1220}
+      .notification-review-evidence .nre-subject{font-weight:700;font-size:1rem;margin:0 0 4px}
+      .notification-review-evidence .nre-id{font:.75rem/1.5 ui-monospace,monospace;color:var(--nre-secondary);margin:0 0 12px}
+      .notification-review-evidence .nre-note{font-size:.8125rem;line-height:1.5;color:var(--nre-secondary);margin:10px 0}
+      .notification-review-evidence h4{font-size:.875rem;margin:16px 0 8px}
+      .notification-review-evidence .nre-fields{margin:0;display:grid;gap:8px}
+      .notification-review-evidence .nre-field{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px;padding:12px;border:1px solid var(--nre-line);border-radius:8px;background:var(--nre-surface);min-width:0}
+      .notification-review-evidence dt{grid-column:1/-1;font-size:.8125rem;font-weight:700}
+      .notification-review-evidence dd{margin:0;min-width:0;white-space:pre-wrap;font-size:.875rem;line-height:1.45}
+      .notification-review-evidence dd:only-of-type{grid-column:1/-1}
+      .notification-review-evidence dd small{display:block;color:var(--nre-secondary);font-size:.75rem;margin-bottom:3px}
+      .notification-review-evidence dd span{display:block}
+      .notification-review-evidence .nre-unchanged{margin-top:12px}
+      .notification-review-evidence .nre-unchanged summary{min-height:44px;cursor:pointer;font-size:.875rem;font-weight:650;padding:10px 0}
+      .notification-review-evidence .nre-unchanged summary:focus-visible{outline:3px solid currentColor;outline-offset:2px}
+      @media(max-width:480px){.notification-review-evidence .nre-field{padding:10px}.notification-review-evidence .nre-field:not(.nre-short){grid-template-columns:minmax(0,1fr)}.notification-review-evidence .nre-field:not(.nre-short) dd+dd{border-top:1px solid var(--nre-line);padding-top:6px}}
+      @media(forced-colors:active){.notification-review-evidence .nre-field{border-color:CanvasText}}
       /* Conflict Management Styles */
       .conflict-item{border:1px solid var(--border);border-radius:12px;padding:20px;margin-bottom:16px;background:var(--panelGlass);backdrop-filter:saturate(160%) blur(6px)}
       .conflict-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:15px}
@@ -703,7 +736,7 @@
       }
     </style>
     <script src="/status/config.js"></script>
-    <script src="/status/common.v230-e280b8d9b825.js"></script>
+    <script src="/status/common.v230-f96fc1830d7e.js"></script>
   
     <style data-workspace-grammar>
       body > header nav[aria-label="Workspace"] a {
@@ -730,8 +763,8 @@
     <header>
       <div class="header-row">
         <h1>
-          <img src="/status/assets/logo.svg" alt="Dev Tunnel Proxy logo" style="height:40px;vertical-align:middle;margin-right:10px"/>
-          <span class="brand">Dev Tunnel Proxy</span>
+          <img src="/status/assets/logo.svg" alt="Pierloom logo" style="height:40px;vertical-align:middle;margin-right:10px"/>
+          <span class="brand">pierloom</span>
         </h1>
         <div class="header-actions">
           <nav class="header-nav" aria-label="Primary">
@@ -947,7 +980,7 @@
     </div>
 
     <script src="/status/monitoring-settings.v231-9160700aeffb.js"></script>
-    <script src="/status/notification-rules.v232-c4a94ea60ffe.js"></script>
+    <script src="/status/notification-rules.v233-0f0d27eb8f55.js"></script>
     <script src="/status/vendor/marked.min.js"></script>
     <script src="/status/vendor/purify.min.js"></script>
     <script>
@@ -1644,7 +1677,7 @@
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               recipients,
-              subject: 'TEST: ' + (n?.message?.subject || 'Dev Tunnel Proxy notification'),
+              subject: 'TEST: ' + (n?.message?.subject || 'Pierloom notification'),
               message: 'Test notification for ' + route
             })
           }, true);
@@ -3298,11 +3331,15 @@
         for (const conflict of conflicts) {
           const item = document.createElement('div');
           item.className = 'conflict-item';
-          appendText(item, 'h3', 'Reported path: ' + conflict.route);
-          appendText(item, 'p', 'Reported selection: ' + conflict.winner);
+          appendText(item, 'h3', 'Reported path: ' + conflict.route, 'conflict-evidence-path');
           const list = document.createElement('ul');
+          list.className = 'conflict-evidence-configs';
           for (const config of conflict.configs) {
-            appendText(list, 'li', config);
+            const selected = config === conflict.winner;
+            const row = appendText(list, 'li', '', 'conflict-evidence-config');
+            if (selected) row.classList.add('is-reported-selection');
+            appendText(row, 'span', selected ? 'Reported selection' : 'Other reported configuration', 'conflict-evidence-role');
+            appendText(row, 'span', config, 'conflict-evidence-filename');
           }
           item.appendChild(list);
           conflictsDiv.appendChild(item);
@@ -4823,7 +4860,7 @@ docker exec dev-proxy nginx -t && docker exec dev-proxy nginx -s reload`;
                 (skipped ? ' ' + skipped + ' were not probed.' : '') +
                 ' This is not a browser test. No repairs were attempted.';
             } else if (response.status===401 || response.status===403) {
-              reply = 'Please sign in to Dev Proxy before running a local observation. No repairs were attempted.';
+              reply = 'Please sign in to Pierloom before running a local observation. No repairs were attempted.';
             } else {
               reply = 'HTTP observation unavailable. Route health was not verified, and no repairs were attempted.';
             }
@@ -4910,7 +4947,7 @@ docker exec dev-proxy nginx -t && docker exec dev-proxy nginx -s reload`;
                 reply = 'Route ' + route + ': local HTTP HEAD returned ' + status +
                   ' (not green). Redirects were not followed. No repair was attempted.';
               } else if (response.status===401 || response.status===403){
-                reply = 'Sign in to Dev Proxy to observe ' + route + '. No changes were made.';
+                reply = 'Sign in to Pierloom to observe ' + route + '. No changes were made.';
               } else {
                 reply = 'Route ' + route + ': local HTTP observation unavailable. ' +
                   'Health remains unverified; no repair was attempted.';

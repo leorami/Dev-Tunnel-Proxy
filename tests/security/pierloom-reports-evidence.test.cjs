@@ -15,7 +15,7 @@ async function run(html) {
       appendChild(c){this.children.push(c);},replaceChildren(...c){this.children=c;},addEventListener(){},querySelector:k=>node(k)};
   }
   function node(k){if(!nodes.has(k))nodes.set(k,make());return nodes.get(k);}
-  const doc={getElementById:node,querySelector:node,querySelectorAll:()=>[],createElement:make};
+  const doc={getElementById:node,querySelector:node,querySelectorAll:()=>[],createElement:make,createElementNS:(_ns,tag)=>make(tag)};
   const f=new Function('document','window','fetch',html.slice(start,end)+'\nreturn {select:n=>{selectedNames=n;return refreshSelection()},load,compareClient,validObserved,reread:typeof rereadSelectedReports==="function"?rereadSelectedReports:null};')(
     doc,{DTP:{config:{apiPath:x=>x}}},async url=>new Promise(resolve=>pending.push({url,resolve})));
   const response=body=>({ok:true,json:async()=>body});

@@ -476,6 +476,15 @@ Separate offline visual specimen pierloom-maintenance-receipts/index.html SHA256
 CTO-I: use these fixtures to drive actual #367 service UI RED/GREEN after preserving #375 backend intent and authorization; verify actual HTML status/error/confirmation/focus/response handling with stubbed endpoint, no production calls; revalidate platform, log and rule behavior and existing release tests. Current backend #375 itself must independently qualify; do not claim host readiness or interrupt the STARTED first-use/focus assignment. No protected merge, activation, deployment, owner runtime or new dispatch.
 
 
+## Designer-I refinement: identifiable, revision-bound notification review (2026-12-09)
+
+Brought forward from #402 `e357607fb0b4d34cd6480b332d6890a90bbdb81c` onto the REL-01 candidate. The executable fixtures are `docs/design/fixtures/notification-review-evidence.js`, `notification-review-evidence.css`, and `notification-review-evidence.test.cjs`. They derive the displayed before/after from the observed snapshot and the immutable reviewed store, and they reject caller-supplied previous metadata, a wrong revision, a missing or duplicate rule, and a reviewed rule that disagrees with the store.
+
+## Engineer-I adoption on REL-01
+
+`status/notification-rules.js` now uses that derivation inside the existing review. Save stays unavailable when the review cannot be derived. Focus starts on Keep editing. The previous immutable `notification-rules.v232-c4a94ea60ffe.js` is retained. The page references a new hashed copy of the adopted source. This does not send a notification, write settings, or authorize production activation.
+
+
 ## Designer-I proposal: trustworthy notification rule persistence (2026-12-09)
 
 **Design-only continuation of #378, exact base 051643453c8422ee10a2ad2776573117245aa0f5.** Separate from notification service maintenance, and from Engineer-I's STARTED first-use/focus #379 candidate 1b4d2730043f9c8324807b8925a07844028e0a0d. Actual inspection at CTO Reports #377 71e0d2b2a12a8211d8a157b6b2b9b61837eabdb7. Both candidate V231 original workflows in progress/no artifact at initial observation; no visual qualification claim for either. No app-source edit, new authority or interruption.

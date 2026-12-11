@@ -8,8 +8,7 @@
  */
 const crypto=require('node:crypto');
 const {proposeNextjsRedirectLoopRepair}=require('./calliope-redirect-loop-proposal.cjs');
-
-const REPO='leorami/Dev-Tunnel-Proxy';
+const {acceptedRepository}=require('./repository-identity.cjs');
 const SHA40=/^[a-f0-9]{40}$/;
 const SHA64=/^[a-f0-9]{64}$/;
 const ROUTE=/^[a-z][a-z0-9-]{0,47}$/;
@@ -46,14 +45,14 @@ function compileNextjsRedirectLessonEvidence(input){
     /[\u0000\u000d]/.test(beforeConfig)||/[\u0000\u000d]/.test(afterConfig)||
     typeof browserEvidenceDigest!=='string'||!SHA64.test(browserEvidenceDigest)||
     !exact(source,['repository','commit','receipt'])||
-    source.repository!==REPO||!SHA40.test(source.commit)||
+    !acceptedRepository(source.repository)||!SHA40.test(source.commit)||
     !RELATIVE.test(source.receipt)||source.receipt.split('/').includes('..'))
   return deny('INVALID_LESSON_FIELDS');
 
  // Reject privilege / approval injection via unexpected keys already covered by exact().
  if(githubAttestation!==undefined){
   if(!exact(githubAttestation,['fullSha','exists','repository'])||
-     githubAttestation.repository!==REPO||githubAttestation.fullSha!==source.commit||
+     !acceptedRepository(githubAttestation.repository)||githubAttestation.repository!==source.repository||githubAttestation.fullSha!==source.commit||
      githubAttestation.exists!==true)
    return deny('INVALID_GITHUB_ATTESTATION');
  }

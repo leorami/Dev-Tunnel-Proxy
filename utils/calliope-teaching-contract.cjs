@@ -5,6 +5,7 @@
  * Any future implementation/privilege changes remain separate reviewed work.
  */
 const crypto=require('node:crypto');
+const {acceptedRepository}=require('./repository-identity.cjs');
 const INSTALLED_OBSERVATION_OR_PROPOSAL_IDS=new Set([
  'http.route.observe',
  'nginx.route.diagnostics.observe',
@@ -33,7 +34,7 @@ function createTeachingCandidate(input){
  const {incidentId,source,diagnosis,evidence,requestedAbilityIds}=input;
  if(typeof incidentId!=='string'||!ID.test(incidentId)||
     !exact(source,['repository','commit','receipt'])||
-    source.repository!=='leorami/Dev-Tunnel-Proxy'||!SHA40.test(source.commit)||
+    !acceptedRepository(source.repository)||!SHA40.test(source.commit)||
     !RELATIVE.test(source.receipt)||source.receipt.split('/').includes('..')||
     !exact(diagnosis,['issueType','route'])||!ISSUES.has(diagnosis.issueType)||
     typeof diagnosis.route!=='string'||!ROUTE.test(diagnosis.route)||

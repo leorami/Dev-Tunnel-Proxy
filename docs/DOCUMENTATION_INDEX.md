@@ -4,7 +4,7 @@ This index makes durable product and security decisions discoverable across chat
 
 ## Core / product
 
-- [Pierloom brand foundation](brand/BRAND.md) — owner-approved permanent identity; repository rename and installed branding require separate verification
+- [Pierloom brand foundation](brand/BRAND.md) — owner-approved permanent identity; in-place rename verified to repository ID 1049333078; installed branding still needs owner activation
 
 - [Current operational state](CURRENT_OPERATIONAL_STATE.md) — present-tense secure-mode Calliope capability and evidence boundaries (source docs; not automatic live sync)
 - [Product outcomes](PRODUCT.md)

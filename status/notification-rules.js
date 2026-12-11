@@ -422,30 +422,139 @@
       render();
     }
 
+    // Same derivation as docs/design/fixtures/notification-review-evidence.js.
+    // Caller-supplied previous metadata is not independent evidence.
+    function notificationReviewChange(opened, current) {
+      const change = opened?.change;
+      if (!change || !current || current.kind !== 'observed' ||
+          current.revision !== opened.revision ||
+          !['edit', 'create'].includes(change.origin) ||
+          typeof change.routeKey !== 'string' || typeof change.rule?.id !== 'string') return null;
+      const rules = (store) => {
+        const bucket = store?.routes && Object.hasOwn(store.routes, change.routeKey) ? store.routes[change.routeKey] : null;
+        return Array.isArray(bucket?.notifications) ? bucket.notifications.filter((rule) => rule?.id === change.rule.id) : [];
+      };
+      const before = rules(current.store);
+      const after = rules(opened.store);
+      if (after.length !== 1 || !equal(after[0], change.rule) || before.length !== (change.origin === 'edit' ? 1 : 0)) return null;
+      return copy({ ...change, previous: before[0] ?? null, rule: after[0] });
+    }
+
+    function notificationReviewRows(change) {
+      const fields = [
+        ['Enabled', (rule) => rule?.enabled],
+        ['Lifecycle', (rule) => (rule == null ? undefined : rule.recycledAt ? 'Recycled' : 'Active')],
+        ['Proxy externally accessible', (rule) => rule?.conditions?.proxyExternallyAccessible],
+        ['Container state', (rule) => rule?.conditions?.containerState],
+        ['Action', (rule) => rule?.action?.type],
+        ['Recipients', (rule) => rule?.action?.recipients],
+        ['Subject', (rule) => rule?.message?.subject],
+        ['Message', (rule) => rule?.message?.body],
+      ];
+      const present = (value) => {
+        if (value === undefined) return 'Not recorded';
+        if (value === null) return 'Null (stored)';
+        if (typeof value === 'string') return value === '' ? '(empty)' : value;
+        if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+        if (Array.isArray(value) && value.every((item) => typeof item === 'string')) {
+          return value.length ? value.map((item) => (item && !/[\r\n\t]/.test(item) && item === item.trim() ? item : JSON.stringify(item))).join('\n') : '(none)';
+        }
+        return JSON.stringify(value, null, 2);
+      };
+      return fields.map(([label, get]) => {
+        const before = get(change.previous);
+        const after = get(change.rule);
+        return {
+          label,
+          before: present(before),
+          after: present(after),
+          changed: change.origin === 'create' || JSON.stringify(before) !== JSON.stringify(after),
+        };
+      });
+    }
+
+    function renderNotificationReviewEvidence(host, change) {
+      const owner = host.ownerDocument;
+      const make = (parent, tag, text, cls) => {
+        const el = owner.createElement(tag);
+        if (cls) el.className = cls;
+        el.textContent = text;
+        parent.appendChild(el);
+        return el;
+      };
+      host.replaceChildren();
+      host.className = 'notification-review-evidence';
+      const subject = change.rule?.message?.subject;
+      make(host, 'p', typeof subject === 'string' && subject.trim() ? subject : 'Subject not recorded', 'nre-subject');
+      make(host, 'p', `Rule ID: ${String(change.rule.id)}`, 'nre-id');
+      make(host, 'p', 'Review the configuration only. Saving does not send a test notification.', 'nre-note');
+      const rows = notificationReviewRows(change);
+      const changed = rows.filter((row) => row.changed);
+      const unchanged = rows.filter((row) => !row.changed);
+      function row(parent, item, compare) {
+        const short = compare && [item.before, item.after].every((value) => value.length <= 24 && !value.includes('\n'));
+        const field = make(parent, 'div', '', `nre-field${short ? ' nre-short' : ''}`);
+        make(field, 'dt', item.label);
+        if (compare && change.origin !== 'create') {
+          const before = make(field, 'dd', '', 'nre-value');
+          make(before, 'small', 'Previously reported');
+          make(before, 'span', item.before);
+        }
+        const after = make(field, 'dd', '', 'nre-value');
+        if (compare) make(after, 'small', 'Reviewed value');
+        make(after, 'span', item.after);
+      }
+      make(host, 'h4', change.origin === 'create' ? 'New notification' : 'Changes to review');
+      if (changed.length) {
+        const list = make(host, 'dl', '', 'nre-fields');
+        changed.forEach((item) => row(list, item, true));
+      } else {
+        make(host, 'p', 'No change in the displayed rule fields.', 'nre-note');
+      }
+      if (unchanged.length) {
+        const details = make(host, 'details', '', 'nre-unchanged');
+        make(details, 'summary', `Other reviewed rule fields (${unchanged.length})`);
+        const list = make(details, 'dl', '', 'nre-fields');
+        unchanged.forEach((item) => row(list, item, false));
+      }
+      make(host, 'p', 'This review displays the supported rule fields, not every stored metadata field.', 'nre-note');
+    }
+
     function renderReview(opened) {
       const panel = doc.createElement('div');
       panel.className = 'notif-wiz';
-      const change = opened.change;
       const heading = doc.createElement('h3');
       heading.textContent = 'Review notification change';
-      const detail = doc.createElement('p');
-      const before = change.previous;
-      let sentence = 'Save this new notification.';
-      if (change.origin === 'edit' && before) {
-        if (before.enabled !== change.rule.enabled) sentence = change.rule.enabled ? 'Enable this notification.' : 'Disable this notification.';
-        else if (!!before.recycledAt !== !!change.rule.recycledAt) sentence = change.rule.recycledAt ? 'Recycle this notification.' : 'Restore this notification.';
-        else sentence = 'Save the edited notification. Other routes and unknown fields stay as read.';
-      }
-      detail.textContent = sentence;
-      const save = button('Save notification', 'Save notification', () => commit(opened.token));
       const keep = button('Keep editing', 'Keep editing', () => {
         editor.cancelReview(opened.token);
         returnSelector = view.returnKey ? `[data-review-return="${view.returnKey}"]` : null;
         render();
       });
-      panel.append(heading, detail, save, keep);
+      panel.append(heading);
+      const derived = notificationReviewChange(opened, editor.snapshot().current);
+      if (!derived) {
+        const detail = doc.createElement('p');
+        detail.textContent = 'This review could not be derived from the observed revision. Re-read the rules before saving. The draft is unchanged.';
+        panel.append(detail, keep);
+        modal.appendChild(panel);
+        keep.focus();
+        return;
+      }
+      const before = derived.previous;
+      let sentence = 'Save this new notification.';
+      if (derived.origin === 'edit' && before) {
+        if (before.enabled !== derived.rule.enabled) sentence = derived.rule.enabled ? 'Enable this notification.' : 'Disable this notification.';
+        else if (!!before.recycledAt !== !!derived.rule.recycledAt) sentence = derived.rule.recycledAt ? 'Recycle this notification.' : 'Restore this notification.';
+        else sentence = 'Save the edited notification. Other routes and unknown fields stay as read.';
+      }
+      const summary = doc.createElement('p');
+      summary.textContent = sentence;
+      const evidence = doc.createElement('div');
+      renderNotificationReviewEvidence(evidence, derived);
+      const save = button('Save notification', 'Save notification', () => commit(opened.token));
+      panel.append(summary, evidence, save, keep);
       modal.appendChild(panel);
-      save.focus();
+      keep.focus();
     }
 
     async function commit(token) {

@@ -182,7 +182,7 @@ function sendMessageViaMessagesApp(recipient, message) {
 function buildDefaultMessage(route, proxyExternal, status) {
   const proxyLabel = proxyExternal ? 'externally accessible' : 'local-only';
   const st = (status || 'running').toLowerCase();
-  const subject = `Dev Tunnel Proxy: ${route} is ${st} (${proxyLabel})`;
+  const subject = `Pierloom: ${route} is ${st} (${proxyLabel})`;
   const body = `Route: ${route}\nProxy: ${proxyLabel}\nStatus: ${st}`;
   return { subject, body };
 }

@@ -1,4 +1,4 @@
-# Dev Proxy — Origin consumer operating contract
+# Pierloom — Origin consumer operating contract
 
 Origin is the sole editable universal policy master. The public repository uses the reference lock and project-specific implementation rather than exposing private upstream content. Publish no private Origin material, owner data, credentials, configuration, or private screenshots. The lock is a reference, not a claim of registration or full source/runtime adoption. Read the exact upstream policy through authorized access.
 
