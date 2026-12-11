@@ -916,12 +916,12 @@
           <section class="project-intake" aria-labelledby="routeProjectTitle">
             <div class="project-intake-header"><span class="project-intake-icon" aria-hidden="true"><svg viewBox="0 0 32 32" focusable="false"><path d="M4 8h9l3 4h12v14H4zM11 18l-3 3 3 3m10-6 3 3-3 3m-5-6-2 6"/></svg></span><div><h3 id="routeProjectTitle">Start with your project</h3><p>Choose a package.json to suggest a name and application path. The file is read locally in this browser, not uploaded. Or enter the connection manually below.</p></div></div>
             <div class="project-file-row"><label for="routeProjectFile">Project manifest (optional)</label><input type="file" id="routeProjectFile" accept=".json,application/json" aria-describedby="routeProjectStatus"></div>
-            <p id="routeProjectStatus" role="status" aria-live="polite">No manifest selected. No connection changed.</p>
+            <p id="routeProjectStatus" role="status" aria-live="polite">No manifest selected. Choose a manifest or enter the connection manually.</p>
             <div class="project-proposal" id="routeProjectProposal" hidden>
               <dl class="project-facts">
                 <div class="project-fact"><dt>Suggested name</dt><dd id="routeProjectName"></dd></div>
                 <div class="project-fact"><dt>Suggested path</dt><dd id="routeProjectPath"></dd></div>
-                <div class="project-fact"><dt>Declared framework</dt><dd id="routeProjectFramework"></dd></div>
+                <div class="project-fact"><dt>Framework clues</dt><dd id="routeProjectFramework"></dd></div>
                 <div class="project-fact" data-project-role="unknown"><dt>Upstream address</dt><dd>Not determined</dd></div>
               </dl>
               <div class="project-proposal-actions"><button type="button" id="routeProjectApply" disabled>Fill empty name and path</button><p>Suggestions only. Confirm the path is available and enter the service address. Existing entries and options are preserved.</p></div>
@@ -1405,7 +1405,7 @@
         if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) return null;
         const rawName = Object.hasOwn(manifest, 'name') ? manifest.name : null;
         let name = typeof rawName === 'string' && /^(?:@[a-z0-9][a-z0-9-]*\/)?[a-z0-9][a-z0-9-]{0,62}$/.test(rawName) ? rawName.replace(/^@/, '').replace('/', '--') : null;
-        if (name && (name.length > 63 || /^(health|status|reports|devproxy|config|dashboard|ngrok|api)(-|$)/.test(name))) name = null;
+        if (name && (name.length > 63 || /^(health|status|reports|devproxy|config|dashboard|ngrok|api)/.test(name))) name = null;
         const declared = key => ['dependencies','devDependencies'].some(group => {
           const deps = Object.hasOwn(manifest, group) && manifest[group];
           return deps && typeof deps === 'object' && !Array.isArray(deps) && Object.hasOwn(deps, key) && typeof deps[key] === 'string' && deps[key].length > 0;
@@ -1422,7 +1422,7 @@
         routeField('routeProjectStatus').textContent = message;
       }
       function resetProjectIntake() {
-        clearProjectProposal('No manifest selected. No connection changed.');
+        clearProjectProposal('No manifest selected. Choose a manifest or enter the connection manually.');
         routeField('routeProjectFile').value = '';
       }
       function lockProjectIntake(locked) {
