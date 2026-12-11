@@ -1,4 +1,4 @@
-# Dev Tunnel Proxy — current operational state
+# Pierloom — current operational state
 
 **Evidence cutoff: 2026-11-30.** This is source documentation on a reviewed integration candidate, not independent observation of the running owner application. Recheck actual lifecycle, source and runtime before any release claim.
 
