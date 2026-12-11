@@ -684,6 +684,31 @@
 #routeModal .pri-note{margin:10px 0 0;font-size:12px;line-height:1.5;color:var(--pri-note)}
 @media(max-width:540px){#routeModal .pri-grid{grid-template-columns:minmax(0,1fr)}#routeModal .pri-node{flex-direction:row;align-items:center;padding:8px 10px}#routeModal .pri-connector{height:10px;border-top:0;border-inline-start:2px dotted var(--pri-note);width:0;margin-inline-start:25px;justify-self:start}#routeModal .pri-icon{width:28px;height:28px}}
 @media(forced-colors:active){#routeModal .pri-icon{display:none}#routeModal .pri-node,#routeModal .pri-view,#routeModal .pri-draft{border-color:CanvasText}#routeModal .pri-connector{border-color:CanvasText}#routeModal .pri-label,#routeModal .pri-note{color:CanvasText}}
+/* Project-first local manifest suggestions; never a network or installation action. */
+#routeModal .project-intake{margin:0 0 18px;padding:16px;border:1px solid var(--border);border-radius:14px;background:var(--panel)}
+#routeModal .project-intake-header{display:flex;gap:12px;align-items:flex-start}
+#routeModal .project-intake-icon{display:grid;place-items:center;width:44px;height:44px;flex:0 0 44px;border-radius:12px;border:1px solid currentColor;color:#9ce7d5;background:var(--chip)}
+:root[data-theme="light"] #routeModal .project-intake-icon{color:#08766d}
+#routeModal .project-intake-icon svg{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+#routeModal .project-intake h3{font-size:17px;margin:0 0 4px;color:var(--heading)}
+#routeModal .project-intake p{font-size:13px;line-height:1.5;margin:0;color:var(--muted);overflow-wrap:anywhere}
+#routeModal .project-file-row{margin:14px 0 10px;display:flex;flex-direction:column;gap:6px;min-width:0}
+#routeModal .project-file-row label{font-weight:650;font-size:13px;color:var(--text)}
+#routeModal #routeProjectFile{width:100%;min-width:0;max-width:100%;color:var(--text);font-size:13px}
+#routeModal #routeProjectFile::file-selector-button{font:inherit;font-weight:650;padding:10px 12px;margin-inline-end:8px;border:1px solid var(--btnBorder);border-radius:8px;background:var(--btnBg);color:var(--btnText);cursor:pointer}
+#routeModal #routeProjectFile:disabled::file-selector-button{cursor:default}
+#routeModal .project-proposal{margin-top:12px;min-width:0}
+#routeModal .project-proposal[hidden]{display:none}
+#routeModal .project-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:8px;margin:0 0 12px}
+#routeModal .project-fact{min-width:0;padding:10px;border:1px solid var(--border);border-radius:9px;background:var(--bg);overflow-wrap:anywhere}
+#routeModal .project-fact dt{font-size:12px;font-weight:650;color:var(--muted);margin:0 0 4px}
+#routeModal .project-fact dd{font-size:13px;font-weight:650;color:var(--text);margin:0}
+#routeModal .project-fact[data-project-role="unknown"]{border-style:dashed}
+#routeModal .project-proposal-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+#routeModal .project-proposal-actions button{min-height:44px}
+#routeModal .project-proposal-actions p{flex:1 1 160px}
+@media(max-width:480px){#routeModal .project-intake{padding:12px}#routeModal .project-intake-icon{width:36px;height:36px;flex-basis:36px}#routeModal .project-intake-icon svg{width:24px;height:24px}}
+@media(forced-colors:active){#routeModal .project-intake-icon{display:none}#routeModal .project-intake,#routeModal .project-fact,#routeModal #routeProjectFile::file-selector-button{border-color:CanvasText}}
     </style>
     <script>
       // Inline config and theme management
@@ -888,6 +913,20 @@
           <button class="modal-close" id="closeRouteModal" aria-label="Close">×</button>
         </div>
         <div class="modal-body">
+          <section class="project-intake" aria-labelledby="routeProjectTitle">
+            <div class="project-intake-header"><span class="project-intake-icon" aria-hidden="true"><svg viewBox="0 0 32 32" focusable="false"><path d="M4 8h9l3 4h12v14H4zM11 18l-3 3 3 3m10-6 3 3-3 3m-5-6-2 6"/></svg></span><div><h3 id="routeProjectTitle">Start with your project</h3><p>Choose a package.json to suggest a name and application path. The file is read locally in this browser, not uploaded. Or enter the connection manually below.</p></div></div>
+            <div class="project-file-row"><label for="routeProjectFile">Project manifest (optional)</label><input type="file" id="routeProjectFile" accept=".json,application/json" aria-describedby="routeProjectStatus"></div>
+            <p id="routeProjectStatus" role="status" aria-live="polite">No manifest selected. Choose a manifest or enter the connection manually.</p>
+            <div class="project-proposal" id="routeProjectProposal" hidden>
+              <dl class="project-facts">
+                <div class="project-fact"><dt>Suggested name</dt><dd id="routeProjectName"></dd></div>
+                <div class="project-fact"><dt>Suggested path</dt><dd id="routeProjectPath"></dd></div>
+                <div class="project-fact"><dt>Framework clues</dt><dd id="routeProjectFramework"></dd></div>
+                <div class="project-fact" data-project-role="unknown"><dt>Upstream address</dt><dd>Not determined</dd></div>
+              </dl>
+              <div class="project-proposal-actions"><button type="button" id="routeProjectApply" disabled>Fill empty name and path</button><p>Suggestions only. Confirm the path is available and enter the service address. Existing entries and options are preserved.</p></div>
+            </div>
+          </section>
           <div class="modal-grid">
           <div class="input-group">
             <label for="routePreset">Preset</label>
@@ -1317,6 +1356,8 @@
         if (routeModalOpen) routeField('routeReviewMessage').focus();
         invalidateRouteReview('Installing the reviewed route. Do not retry while this is in progress.');
         routeInputIds.forEach(id => { routeField(id).disabled = true; });
+        clearProjectProposal('Installation in progress.');
+        lockProjectIntake(true);
         try {
           showLoading('Installing reviewed route...');
           const res = await post('apps/create-route', payload);
@@ -1332,6 +1373,8 @@
         } finally {
           routeInstalling = false;
           routeInputIds.forEach(id => { routeField(id).disabled = false; });
+          resetProjectIntake();
+          lockProjectIntake(false);
           routeField('btnPreviewRoute').disabled = false;
           syncRouteReview();
         }
@@ -1351,6 +1394,78 @@
       let routeModalOpen = false;
       let routeModalReturnFocus = null;
       let routeModalBackground = [];
+      // User-selected manifest only. No filesystem discovery, upload, or script execution.
+      const projectManifestLimit = 128 * 1024;
+      let projectReadGeneration = 0;
+      let projectProposal = null;
+      function parseProjectManifest(text) {
+        if (typeof text !== 'string' || text.length > projectManifestLimit) return null;
+        let manifest;
+        try { manifest = JSON.parse(text); } catch { return null; }
+        if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) return null;
+        const rawName = Object.hasOwn(manifest, 'name') ? manifest.name : null;
+        let name = typeof rawName === 'string' && /^(?:@[a-z0-9][a-z0-9-]*\/)?[a-z0-9][a-z0-9-]{0,62}$/.test(rawName) ? rawName.replace(/^@/, '').replace('/', '--') : null;
+        if (name && (name.length > 63 || /^(health|status|reports|devproxy|config|dashboard|ngrok|api)/.test(name))) name = null;
+        const declared = key => ['dependencies','devDependencies'].some(group => {
+          const deps = Object.hasOwn(manifest, group) && manifest[group];
+          return deps && typeof deps === 'object' && !Array.isArray(deps) && Object.hasOwn(deps, key) && typeof deps[key] === 'string' && deps[key].length > 0;
+        });
+        const frameworks = [['next','Next.js'],['vite','Vite'],['express','Express']].filter(([key]) => declared(key)).map(([,label]) => label);
+        return {name, path:name ? '/' + name + '/' : null, framework:frameworks.length ? frameworks.join(' + ') : 'Not determined'};
+      }
+      function clearProjectProposal(message) {
+        projectReadGeneration += 1;
+        projectProposal = null;
+        routeField('routeProjectProposal').hidden = true;
+        routeField('routeProjectApply').disabled = true;
+        for (const id of ['routeProjectName','routeProjectPath','routeProjectFramework']) routeField(id).textContent = '';
+        routeField('routeProjectStatus').textContent = message;
+      }
+      function resetProjectIntake() {
+        clearProjectProposal('No manifest selected. Choose a manifest or enter the connection manually.');
+        routeField('routeProjectFile').value = '';
+      }
+      function lockProjectIntake(locked) {
+        routeField('routeProjectFile').disabled = locked;
+        routeField('routeProjectApply').disabled = locked || !projectProposal || !projectProposal.name;
+      }
+      async function readProjectManifest(file) {
+        clearProjectProposal('Reading manifest locally…');
+        const generation = projectReadGeneration;
+        if (!file) { resetProjectIntake(); return; }
+        if (file.name !== 'package.json' || file.size > projectManifestLimit || file.size < 1) {
+          clearProjectProposal('Choose a non-empty package.json no larger than 128 KB.');
+          return;
+        }
+        try {
+          const result = parseProjectManifest(await file.text());
+          if (generation !== projectReadGeneration || !routeModalOpen || routeInstalling) return;
+          if (!result) { clearProjectProposal('Could not read a valid project manifest. Enter the connection manually.'); return; }
+          projectProposal = result;
+          routeField('routeProjectName').textContent = result.name || 'Not determined';
+          routeField('routeProjectPath').textContent = result.path || 'Not determined';
+          routeField('routeProjectFramework').textContent = result.framework;
+          routeField('routeProjectProposal').hidden = false;
+          lockProjectIntake(false);
+          routeField('routeProjectStatus').textContent = result.name ? 'Manifest read. Review the suggestions; no connection changed.' : 'Manifest read. No safe name or path suggestion. Enter the connection manually.';
+        } catch {
+          if (generation === projectReadGeneration && routeModalOpen && !routeInstalling) clearProjectProposal('Manifest could not be read. Enter the connection manually.');
+        }
+      }
+      function applyProjectProposal() {
+        if (!routeModalOpen || routeInstalling || !projectProposal || !projectProposal.name) return;
+        let filled = 0;
+        for (const [id,value] of [['routeName',projectProposal.name],['routeBase',projectProposal.path]]) {
+          const field = routeField(id);
+          if (!field.value.trim() && value) { field.value = value; filled += 1; }
+        }
+        if (filled) invalidateRouteReview(routeInstallUncertain ? uncertainRouteMessage() : 'Project suggestions applied. Confirm the service address and review the connection.');
+        routeField('routeProjectStatus').textContent = filled ? 'Filled ' + filled + ' empty field' + (filled === 1 ? '.' : 's.') + ' Existing entries preserved.' : 'Name and path already entered. Nothing changed.';
+      }
+      routeField('routeProjectFile').addEventListener('change', event => {
+        if (!routeInstalling && routeModalOpen) void readProjectManifest(event.target.files[0]);
+      });
+      routeField('routeProjectApply').addEventListener('click', applyProjectProposal);
       function openRouteModal(){
         if (routeInstalling || routeModalOpen || !routeModal) return;
         invalidateRouteReview(routeInstallUncertain ? uncertainRouteMessage() : 'Review the connection before installation is available.');
@@ -1370,6 +1485,7 @@
         if (!routeModal || !routeModalOpen) return;
         routeModal.classList.remove('open');
         routeModalOpen = false;
+        resetProjectIntake();
         routeModalBackground.forEach(([el, prior]) => { el.inert = prior; });
         routeModalBackground = [];
         const restore = routeModalReturnFocus && routeModalReturnFocus.isConnected ? routeModalReturnFocus : openRouteModalBtn;
