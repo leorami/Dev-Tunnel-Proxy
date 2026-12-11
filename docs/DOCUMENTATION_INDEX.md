@@ -1,10 +1,10 @@
-# Dev Tunnel Proxy — source-of-truth documentation index
+# Pierloom — source-of-truth documentation index
 
 This index makes durable product and security decisions discoverable across chat, Cursor and GitHub. **The security release candidate below is a proposal; the live proxy and host macOS bridge remain on existing installed code.** Status comes from the exact source SHA and GitHub Engineer receipts, never a previous chat's forecast.
 
 ## Core / product
 
-- [Pierloom brand foundation](brand/BRAND.md) — candidate public identity and controlled repository rename; not installed
+- [Pierloom brand foundation](brand/BRAND.md) — owner-approved permanent identity; repository rename and installed branding require separate verification
 
 - [Current operational state](CURRENT_OPERATIONAL_STATE.md) — present-tense secure-mode Calliope capability and evidence boundaries (source docs; not automatic live sync)
 - [Product outcomes](PRODUCT.md)
