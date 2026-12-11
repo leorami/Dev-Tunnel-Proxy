@@ -709,6 +709,20 @@
 #routeModal .project-proposal-actions p{flex:1 1 160px}
 @media(max-width:480px){#routeModal .project-intake{padding:12px}#routeModal .project-intake-icon{width:36px;height:36px;flex-basis:36px}#routeModal .project-intake-icon svg{width:24px;height:24px}}
 @media(forced-colors:active){#routeModal .project-intake-icon{display:none}#routeModal .project-intake,#routeModal .project-fact,#routeModal #routeProjectFile::file-selector-button{border-color:CanvasText}}
+/* Historical route inventory is an advisory hint, never an availability decision. */
+#routeModal .draft-path-evidence{--path-hint:#b5a5ff;--path-muted:#b7c5db;--path-attention:#f7c36f;display:flex;align-items:flex-start;gap:12px;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--panel);margin:14px 0;min-width:0;overflow-wrap:anywhere}
+:root[data-theme="light"] #routeModal .draft-path-evidence{--path-hint:#6949b3;--path-muted:#465875;--path-attention:#80500c}
+#routeModal .draft-path-icon{display:grid;place-items:center;flex:0 0 38px;width:38px;height:38px;border:1px solid currentColor;border-radius:10px;color:var(--path-hint)}
+#routeModal .draft-path-icon svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+#routeModal .draft-path-copy{flex:1;min-width:0}
+#routeModal .draft-path-copy h3{margin:0 0 5px;color:var(--heading);font-size:14px}
+#routeModal .draft-path-status{margin:0;font-weight:700;font-size:14px;color:var(--text)}
+#routeModal .draft-path-evidence[data-path-state="listed"]{border-inline-start:3px solid var(--path-attention)}
+#routeModal .draft-path-evidence[data-path-state="listed"] .draft-path-status{color:var(--path-attention)}
+#routeModal .draft-path-time,#routeModal .draft-path-note{margin:5px 0 0;font-size:12px;line-height:1.5;color:var(--path-muted)}
+#routeModal .draft-path-time[hidden]{display:none}
+@media(max-width:480px){#routeModal .draft-path-evidence{gap:9px;padding:10px}#routeModal .draft-path-icon{width:32px;height:32px;flex-basis:32px}#routeModal .draft-path-icon svg{width:21px;height:21px}}
+@media(forced-colors:active){#routeModal .draft-path-icon{display:none}#routeModal .draft-path-evidence{border-color:CanvasText}#routeModal .draft-path-evidence[data-path-state="listed"]{border-inline-start:3px solid CanvasText}#routeModal .draft-path-status,#routeModal .draft-path-time,#routeModal .draft-path-note{color:CanvasText}}
     </style>
     <script>
       // Inline config and theme management
@@ -962,6 +976,7 @@
             <label class="checkbox-row"><input type="checkbox" id="routeInstall" disabled aria-describedby="routeReviewMessage" /> Install this reviewed route (may expose it through the existing tunnel)</label>
           </div>
           </div>
+          <section class="draft-path-evidence" id="routeDraftPathEvidence" data-path-state="empty" aria-labelledby="routeDraftPathEvidenceTitle"><span class="draft-path-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M5 4h9l4 4v4M14 4v5h4M5 4v16h7M8 9h3m-3 4h3"/><circle cx="16" cy="16" r="4"/><path d="m19 19 3 3"/></svg></span><div class="draft-path-copy"><h3 id="routeDraftPathEvidenceTitle">Saved route inventory</h3><p id="routeDraftPathStatus" class="draft-path-status" role="status" aria-live="polite">Enter an application path to compare.</p><p id="routeDraftPathTime" class="draft-path-time" hidden></p><p class="draft-path-note">Checks exact paths and trailing-slash variants only. Verify current configuration before installing; other conflicts may exist.</p></div></section>
           <section class="pri-view" aria-labelledby="routeDraftTitle"><div class="pri-heading"><h3 class="pri-title" id="routeDraftTitle">Proposed route</h3><span class="pri-draft">Draft only</span></div><div class="pri-grid"><div class="pri-node pri-path"><span class="pri-icon" aria-hidden="true"><svg viewBox="0 0 32 32" focusable="false"><circle cx="16" cy="16" r="11"/><path d="M5 16h22M16 5c6 6 6 16 0 22M16 5c-6 6-6 16 0 22"/></svg></span><div class="pri-content"><span class="pri-label">Application path</span><span class="pri-value" id="routeDraft-path">Not entered</span></div></div><span class="pri-connector" aria-hidden="true"></span><div class="pri-node pri-proxy"><span class="pri-icon" aria-hidden="true"><svg viewBox="0 0 32 32" focusable="false"><rect x="4" y="4" width="9" height="9" rx="2"/><rect x="19" y="19" width="9" height="9" rx="2"/><path d="M13 8.5h7a4 4 0 0 1 4 4V19M8.5 13v7a4 4 0 0 0 4 4H19"/></svg></span><div class="pri-content"><span class="pri-label">Pierloom proxy</span><span class="pri-value" id="routeDraft-proxy">Route mapping</span></div></div><span class="pri-connector" aria-hidden="true"></span><div class="pri-node pri-upstream"><span class="pri-icon" aria-hidden="true"><svg viewBox="0 0 32 32" focusable="false"><rect x="3" y="5" width="26" height="20" rx="3"/><path d="m9 11 5 4-5 4m9 0h5M12 29h8"/></svg></span><div class="pri-content"><span class="pri-label">Upstream service</span><span class="pri-value" id="routeDraft-upstream">Not entered</span></div></div></div><p class="pri-note">Illustration of the draft, not a reachability check. An installed route may be exposed through the existing tunnel.</p></section>
           <p id="routeReviewMessage" tabindex="-1" role="status" aria-live="polite" style="margin:12px 0;color:var(--muted)">Review the connection before installation is available.</p>
           <details id="routePreviewEvidence" hidden style="margin:12px 0;min-width:0">
@@ -1190,6 +1205,8 @@
       
       // Load routes organized by config file
       async function loadRoutes() {
+        const pathReportGeneration = ++draftPathReadGeneration;
+        setDraftPathReport(null, pathReportGeneration);
         console.log('[Dashboard] loadRoutes() called');
         try {
           const r = await fetch('/routes.json', { headers: { 'ngrok-skip-browser-warning': 'true' } });
@@ -1246,7 +1263,9 @@
             
             console.log(`[Dashboard] ${selectId} now has ${select.options.length} options`);
           });
+          setDraftPathReport(r.ok ? data : null, pathReportGeneration);
         } catch (e) {
+          setDraftPathReport(null, pathReportGeneration);
           console.error('[Dashboard] Failed to load routes:', e);
         }
       }
@@ -1262,9 +1281,48 @@
       function exactRouteReview() {
         return reviewedRouteDraft !== null && reviewedRouteDraft === JSON.stringify(collectRoutePayload(false));
       }
+      // Advisory comparison of the existing saved report. No new read or install gate.
+      let draftPathReport = null;
+      let draftPathReadGeneration = 0;
+      function literalDraftPath(value) {
+        if (typeof value !== 'string' || value.length > 256 || !/^\/[A-Za-z0-9_@.-]+(?:\/[A-Za-z0-9_@.-]+)*\/?$/.test(value) || value.split('/').some(part => part === '.' || part === '..')) return null;
+        return value.replace(/\/$/, '');
+      }
+      function setDraftPathReport(data, generation, now = Date.now()) {
+        if (generation !== draftPathReadGeneration) return;
+        draftPathReport = null;
+        if (data && typeof data === 'object' && !Array.isArray(data)) {
+          const when = data.generatedAt;
+          const ms = typeof when === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?Z$/.test(when) ? Date.parse(when) : NaN;
+          const meta = data.metadata;
+          if (Number.isFinite(ms) && ms <= now && new Date(ms).toISOString().slice(0,19) === when.slice(0,19) && meta && typeof meta === 'object' && !Array.isArray(meta)) {
+            const keys = Object.keys(meta);
+            if (keys.length <= 10000) draftPathReport = {when, paths:new Set(keys.map(literalDraftPath).filter(Boolean))};
+          }
+        }
+        syncDraftPathEvidence();
+      }
+      function syncDraftPathEvidence() {
+        const panel = routeField('routeDraftPathEvidence');
+        if (!panel) return;
+        const path = routeField('routeBase').value.trim();
+        const literal = literalDraftPath(path);
+        let state = 'empty', message = 'Enter an application path to compare.';
+        if (path && !literal) { state = 'unknown'; message = 'Enter a literal slash-prefixed path to compare.'; }
+        else if (literal && !draftPathReport) { state = 'unknown'; message = 'No usable saved route inventory.'; }
+        else if (literal && draftPathReport.paths.has(literal)) { state = 'listed'; message = 'Path listed in saved report.'; }
+        else if (literal) { state = 'unlisted'; message = 'No exact match in saved report.'; }
+        panel.dataset.pathState = state;
+        const status = routeField('routeDraftPathStatus');
+        if (status.textContent !== message) status.textContent = message;
+        const time = routeField('routeDraftPathTime');
+        time.hidden = !literal || !draftPathReport;
+        time.textContent = time.hidden ? '' : 'Report time (UTC): ' + draftPathReport.when;
+      }
       function syncRouteIllustration() {
         routeField('routeDraft-path').textContent = routeField('routeBase').value.trim() || 'Not entered';
         routeField('routeDraft-upstream').textContent = routeField('routeUpstream').value.trim() || 'Not entered';
+        syncDraftPathEvidence();
       }
       function syncRouteReview() {
         const available = !routeInstalling && !routeInstallUncertain && exactRouteReview();
