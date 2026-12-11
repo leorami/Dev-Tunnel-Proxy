@@ -104,6 +104,22 @@
         .header-actions{gap:6px}
         .quick-actions{gap:6px}
       }
+/* Evidence roles are not health verdicts. Existing data-evidence-state owns badge visibility. */
+body[data-page="health"] .evidence-heading{display:flex;align-items:flex-start;gap:12px;margin-bottom:16px;min-width:0}
+body[data-page="health"] .evidence-heading-copy{min-width:0;flex:1}
+body[data-page="health"] .evidence-heading h2{margin:0 0 5px;font-size:18px;line-height:1.3}
+body[data-page="health"] .evidence-role-icon{display:grid;place-items:center;width:48px;height:48px;flex:0 0 48px;border-radius:13px;border:1px solid currentColor;background:var(--chip);color:var(--accent)}
+body[data-page="health"] .evidence-role-icon svg{width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round}
+body[data-page="health"] #routes-report-card .evidence-role-icon{color:#7ec8c3}
+body[data-page="health"] #status-snapshot-card .evidence-role-icon{color:#b5a5ff}
+:root[data-theme="light"] body[data-page="health"] #routes-report-card .evidence-role-icon{color:#14766d}
+:root[data-theme="light"] body[data-page="health"] #status-snapshot-card .evidence-role-icon{color:#6949b3}
+body[data-page="health"] .evidence-state-label{display:none;max-width:100%;font-size:12px;font-weight:650;line-height:1.4;color:var(--text);border:1px solid var(--border);border-radius:6px;padding:3px 7px;background:var(--chip);overflow-wrap:anywhere}
+body[data-page="health"] [data-evidence-state="pending"] [data-evidence-label="pending"],body[data-page="health"] [data-evidence-state="available"] [data-evidence-label="available"],body[data-page="health"] [data-evidence-state="partial"] [data-evidence-label="partial"],body[data-page="health"] [data-evidence-state="unavailable"] [data-evidence-label="unavailable"]{display:inline-block}
+body[data-page="health"] [data-evidence-label="partial"]{border-inline-start:3px solid var(--warn)}
+body[data-page="health"] [data-evidence-label="unavailable"]{border-style:dashed}
+@media(max-width:480px){body[data-page="health"] .evidence-heading{gap:9px}body[data-page="health"] .evidence-role-icon{width:40px;height:40px;flex-basis:40px;border-radius:10px}body[data-page="health"] .evidence-role-icon svg{width:25px;height:25px}}
+@media(forced-colors:active){body[data-page="health"] .evidence-role-icon{display:none}body[data-page="health"] .evidence-state-label{border-color:CanvasText}body[data-page="health"] [data-evidence-label="partial"]{border-inline-start:3px solid CanvasText}}
     </style>
   
     <style data-workspace-grammar>
@@ -145,14 +161,14 @@
       <p id="health-read-summary" role="status" aria-live="polite" class="health-read-summary">Reading evidence. No scan or configuration change.</p>
       <div class="grid health-evidence-grid">
         <section class="card health-observation" id="health-observation-card" data-evidence-state="pending" aria-labelledby="health-observation-title">
-          <h2 id="health-observation-title">Latest proxy check</h2>
+          <div class="evidence-heading"><span class="evidence-role-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m6 9 3 3-3 3m6 0h5"/></svg></span><div class="evidence-heading-copy"><h2 id="health-observation-title">Latest proxy check</h2><span class="evidence-state-label" data-evidence-label="pending">Reading evidence</span><span class="evidence-state-label" data-evidence-label="available">Evidence available</span><span class="evidence-state-label" data-evidence-label="partial">Evidence incomplete</span><span class="evidence-state-label" data-evidence-label="unavailable">Evidence unavailable</span></div></div>
           <div class="label">Proxy liveness</div>
           <p class="value" id="observed-health" role="status">—</p>
           <div class="row"><div class="label">Browser check ended</div><time class="value" id="observed-at">—</time></div>
           <p id="liveness-note">This describes the recognized response from /health.json. It is not upstream or application health.</p>
         </section>
         <section class="card" id="routes-report-card" data-evidence-state="pending" aria-labelledby="routes-report-title">
-          <h2 id="routes-report-title">Last scan report</h2>
+          <div class="evidence-heading"><span class="evidence-role-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M6 3h8l4 4v14H6zM14 3v4h4M9 11h6M9 15h6"/><path d="M3 10v7m18-7v7M3 13h2m14 0h2"/></svg></span><div class="evidence-heading-copy"><h2 id="routes-report-title">Last scan report</h2><span class="evidence-state-label" data-evidence-label="pending">Reading evidence</span><span class="evidence-state-label" data-evidence-label="available">Evidence available</span><span class="evidence-state-label" data-evidence-label="partial">Evidence incomplete</span><span class="evidence-state-label" data-evidence-label="unavailable">Evidence unavailable</span></div></div>
           <div class="row"><div class="label">Historical report</div><div class="value" id="report-available">—</div></div>
           <div class="row"><div class="label">Report time</div><div class="value" id="scan-time">—</div></div>
           <div class="row"><div class="label">Freshness</div><div class="value" id="scan-freshness">—</div></div>
@@ -161,7 +177,7 @@
           <p id="scan-caveat">Last scan only; not live health</p>
         </section>
         <section class="card health-snapshot" id="status-snapshot-card" data-evidence-state="pending" aria-labelledby="status-snapshot-title">
-          <h2 id="status-snapshot-title">Separate status snapshot</h2>
+          <div class="evidence-heading"><span class="evidence-role-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v12h14V8m-9 5h4"/></svg></span><div class="evidence-heading-copy"><h2 id="status-snapshot-title">Separate status snapshot</h2><span class="evidence-state-label" data-evidence-label="pending">Reading evidence</span><span class="evidence-state-label" data-evidence-label="available">Evidence available</span><span class="evidence-state-label" data-evidence-label="partial">Evidence incomplete</span><span class="evidence-state-label" data-evidence-label="unavailable">Evidence unavailable</span></div></div>
           <div class="row"><div class="label">Historical proxy</div><div class="value" id="ngrok-url">—</div></div>
           <div class="row"><div class="label">Snapshot source</div><div class="value" id="status-source">—</div></div>
           <div class="row"><div class="label">Snapshot time</div><div class="value" id="status-report-time">—</div></div>
