@@ -1,0 +1,22 @@
+---
+description: Start every turn by checking live engineer status before planning or instructing agents
+alwaysApply: true
+---
+
+# Engineer status before every owner interaction
+
+On every owner-facing turn, before planning or writing agent instructions, re-check live engineering status for `leorami/pierloom` (repository ID 1049333078; `leorami/Dev-Tunnel-Proxy` is the redirect alias for the same repository). Do not rely on an earlier chat summary or a remembered SHA.
+
+Check GitHub, not only the local checkout:
+
+- Default branch tip and full SHA
+- Open pull requests, their head branches, and full head SHAs
+- Branches that look like an active engineer or CTO assignment
+- Open issues used as coordination records
+- Whether a primary engineer is actually executing, versus a draft PR that only exists
+
+Incorporate work that is committed, tested, and accepted. Leave an in-flight engineer assignment unchanged: do not edit that branch, rewrite its acceptance criteria, or restart it.
+
+Draft CTO pull requests are evidence, not a launched engineer and not merge or deploy permission. If no provider run is visible, say that no engineer was launched.
+
+This repository does not yet vendor `CORE_COLLABORATION_PROTOCOL.md`. Until a reviewed governance mirror lands, follow the owner's current collaboration instruction, the merged master at `leorami/project-template` (`CORE_PROTOCOL_LOCK.json` on `main`), and this repo's `.cursorrules`. Do not merge governance or product pull requests, deploy, or change credentials from this rule.

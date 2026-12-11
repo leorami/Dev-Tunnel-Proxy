@@ -47,7 +47,8 @@ test('status, health, and the shared shell still expose the current toggle and c
   assert.match(shared, /id="calliopeOpen"/);
   assert.match(shared, /id="aiHealingStatus"/);
   assert.match(shared, /aria-pressed/);
-  assert.match(status, /Dev Tunnel Proxy/);
+  assert.match(status, /<span class="brand">pierloom<\/span>/);
+  assert.match(status, /Application Support\/Dev Tunnel Proxy\//);
 });
 
 test('the UI runner refuses a missing or owner-host base URL', () => {

@@ -1,4 +1,6 @@
-# Product Overview: Dev Tunnel Proxy
+# Product Overview: Pierloom
+
+**Current identity:** Pierloom (wordmark pierloom). The repository and runtime identifiers below this banner are historical product copy, not a license to rename Docker, API, or credential paths.
 
 **Last Updated**: December 2025  
 **Version**: 1.0

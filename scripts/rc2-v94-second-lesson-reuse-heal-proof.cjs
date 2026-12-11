@@ -61,6 +61,8 @@ async function main(){
  const lyraProposed=proposeRepair({source:lyraBefore,route:'lyra'});
  const candidate=store.compile({
   lessonId:'v92-disposable-nextjs-redirect',
+  // Historical attestation. leorami/pierloom is canonical after the in-place rename;
+  // leorami/Dev-Tunnel-Proxy remains an accepted redirect alias for the same ID.
   source:{repository:'leorami/Dev-Tunnel-Proxy',commit:'93962a98a5213b1ff4f4749928673839f0383e32',
    receipt:'docs/receipts/DEVPROXY_RC2_V92_ATOMIC_CAS_BROWSER_ENGINEER_COMPLETION.md'},
   route:'lyra',beforeConfig:lyraBefore,afterConfig:lyraProposed.candidateConfig,

@@ -1,6 +1,8 @@
-# Dev Tunnel Proxy User Guide
+# Pierloom User Guide
 
 ## Current secure-mode guidance
+
+Pierloom is the product name. The guide below this current section keeps its historical wording.
 
 <!-- calliope:current:start -->
 

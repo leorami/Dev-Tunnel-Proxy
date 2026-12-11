@@ -703,7 +703,7 @@
       }
     </style>
     <script src="/status/config.js"></script>
-    <script src="/status/common.v230-e280b8d9b825.js"></script>
+    <script src="/status/common.v230-f96fc1830d7e.js"></script>
   
     <style data-workspace-grammar>
       body > header nav[aria-label="Workspace"] a {
@@ -730,8 +730,8 @@
     <header>
       <div class="header-row">
         <h1>
-          <img src="/status/assets/logo.svg" alt="Dev Tunnel Proxy logo" style="height:40px;vertical-align:middle;margin-right:10px"/>
-          <span class="brand">Dev Tunnel Proxy</span>
+          <img src="/status/assets/logo.svg" alt="Pierloom logo" style="height:40px;vertical-align:middle;margin-right:10px"/>
+          <span class="brand">pierloom</span>
         </h1>
         <div class="header-actions">
           <nav class="header-nav" aria-label="Primary">
@@ -1644,7 +1644,7 @@
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               recipients,
-              subject: 'TEST: ' + (n?.message?.subject || 'Dev Tunnel Proxy notification'),
+              subject: 'TEST: ' + (n?.message?.subject || 'Pierloom notification'),
               message: 'Test notification for ' + route
             })
           }, true);
@@ -4823,7 +4823,7 @@ docker exec dev-proxy nginx -t && docker exec dev-proxy nginx -s reload`;
                 (skipped ? ' ' + skipped + ' were not probed.' : '') +
                 ' This is not a browser test. No repairs were attempted.';
             } else if (response.status===401 || response.status===403) {
-              reply = 'Please sign in to Dev Proxy before running a local observation. No repairs were attempted.';
+              reply = 'Please sign in to Pierloom before running a local observation. No repairs were attempted.';
             } else {
               reply = 'HTTP observation unavailable. Route health was not verified, and no repairs were attempted.';
             }
@@ -4910,7 +4910,7 @@ docker exec dev-proxy nginx -t && docker exec dev-proxy nginx -s reload`;
                 reply = 'Route ' + route + ': local HTTP HEAD returned ' + status +
                   ' (not green). Redirects were not followed. No repair was attempted.';
               } else if (response.status===401 || response.status===403){
-                reply = 'Sign in to Dev Proxy to observe ' + route + '. No changes were made.';
+                reply = 'Sign in to Pierloom to observe ' + route + '. No changes were made.';
               } else {
                 reply = 'Route ' + route + ': local HTTP observation unavailable. ' +
                   'Health remains unverified; no repair was attempted.';

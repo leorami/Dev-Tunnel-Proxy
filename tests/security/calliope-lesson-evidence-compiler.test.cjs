@@ -87,6 +87,24 @@ test('RED: already-fixed before is not a lesson',()=>{
   r.code==='BEFORE_NOT_KNOWN_REDIRECT_LOOP');
 });
 
+test('RED: canonical pierloom slug matches; mixed old and new slugs do not',()=>{
+ const {before,after}=goodPair();
+ const source={...SRC,repository:'leorami/pierloom'};
+ const ok=compileNextjsRedirectLessonEvidence({
+  lessonId:'pierloom-slug',source,route:'lyra',beforeConfig:before,afterConfig:after,
+  browserEvidenceDigest:DIGEST,
+  githubAttestation:{fullSha:source.commit,exists:true,repository:'leorami/pierloom'}
+ });
+ assert.equal(ok.status,'REVIEW_REQUIRED');
+ assert.equal(ok.provenanceVerified,true);
+ assert.equal(ok.executionAuthorized,false);
+ assert.equal(compileNextjsRedirectLessonEvidence({
+  lessonId:'mixed-slug',source,route:'lyra',beforeConfig:before,afterConfig:after,
+  browserEvidenceDigest:DIGEST,
+  githubAttestation:{fullSha:source.commit,exists:true,repository:'leorami/Dev-Tunnel-Proxy'}
+ }).code,'INVALID_GITHUB_ATTESTATION');
+});
+
 test('RED: forged github attestation rejected',()=>{
  const {before,after}=goodPair();
  assert.equal(compileNextjsRedirectLessonEvidence({

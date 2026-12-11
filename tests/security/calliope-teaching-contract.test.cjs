@@ -49,6 +49,12 @@ test('RED: stable proposal ID and no mutation of source objects',()=>{
  assert.equal(Object.isFrozen(a),true);
  assert.equal(Object.isFrozen(a.requestedAbilities),true);
 });
+test('RED: canonical pierloom slug is the same repository; an unknown slug is not',()=>{
+ const accepted=candidate({source:{...BASE.source,repository:'leorami/pierloom'}});
+ assert.equal(accepted.status,'HISTORICAL_EVIDENCE_NEEDS_REPLAY');
+ assert.equal(accepted.source.repository,'leorami/pierloom');
+ assert.throws(()=>candidate({source:{...BASE.source,repository:'leorami/other'}}),/INVALID_TEACHING_CANDIDATE/);
+});
 test('RED: invalid object prototypes and explicit approval injection fail closed',()=>{
  assert.throws(()=>createTeachingCandidate(Object.assign(Object.create({admin:true}),BASE)),/INVALID_TEACHING_CANDIDATE/);
  assert.throws(()=>candidate({ownerApprovalGranted:true}),/INVALID_TEACHING_CANDIDATE/);

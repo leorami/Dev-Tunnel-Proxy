@@ -1,6 +1,6 @@
 # Pierloom brand foundation
 
-Status: **Owner-approved permanent product identity (2026-12-11).** Pierloom is the canonical product name across current documentation, UI and distribution. The repository metadata rename and installed-brand activation remain separate, pending verified migration and release gates. Historical evidence and compatibility identifiers are retained.
+Status: **Owner-approved permanent product identity (2026-12-11), source-installed on the engineer branch.** Pierloom is the canonical product name across current documentation, UI and distribution. The in-place repository metadata rename to `leorami/pierloom` keeps repository ID 1049333078. Installed-runtime activation remains a separate owner gate. Historical evidence and compatibility identifiers are retained.
 
 ## Identity
 
