@@ -827,6 +827,7 @@
           <div class="btn-group">
             <button id="btnAudit" class="primary">Check Route</button>
           </div>
+          <p id="routeCheckEvidence" class="info-box" role="status" aria-live="polite" hidden></p>
         </div>
 
         <!-- Secure mode: Heal/Reindex endpoints are blocked; do not advertise them -->
@@ -1414,7 +1415,7 @@
       function showRouteCheckObservation(res) {
         if (res && res.healingPerformed === true) {
           showError(new Error('Unexpected healingPerformed=true from read-only route check'));
-          return;
+          return 'Unexpected response — repair was not authorized';
         }
         output.className = 'result-content';
         output.style.color = '';
@@ -1424,22 +1425,32 @@
         if (ok && reachable) {
           setStatus('Reachable — no repair attempted', 'success');
           showToast('Route reachable (read-only check; no repair attempted)', 'success');
-          return;
+          return 'Reachable — no repair attempted';
         }
         // Non-green HTTP, probe failure, or auth/capability miss: never paint Complete.
         setStatus('Needs attention — no repair attempted', 'error');
         const code = res && res.code ? String(res.code) : 'ROUTE_CHECK_NOT_GREEN';
         showToast(`${code}: Needs attention — no repair attempted`, 'error');
+        return 'Needs attention — no repair attempted';
       }
 
+      let routeCheckPending = false;
       document.getElementById('btnAudit').onclick = async () => {
+        if (routeCheckPending) return;
         const route = document.getElementById('auditRoute').value;
         if (!route) { showError(new Error('Please select a route')); return; }
+        const button = document.getElementById('btnAudit');
+        const evidence = document.getElementById('routeCheckEvidence');
+        routeCheckPending = true;
+        button.disabled = true;
+        evidence.hidden = false;
+        evidence.textContent = `Route ${route}: Checking (read-only)…`;
         try {
           showLoading('Checking route (read-only)...');
           const url = `${window.location.origin}${route}`;
           const res = await post('ai/audit', { url, wait: 2000, timeout: 30000 });
-          showRouteCheckObservation(res);
+          const outcome = showRouteCheckObservation(res);
+          evidence.textContent = `Route ${route}: ${outcome}`;
         } catch (e) {
           // Auth/session/capability unavailable or HTTP error — honest no-diagnosis.
           output.className = 'result-content';
@@ -1447,6 +1458,10 @@
           output.textContent = `Error: ${e.message || e}`;
           setStatus('Needs attention — no repair attempted', 'error');
           showToast('Route check unavailable — no repair attempted', 'error');
+          evidence.textContent = `Route ${route}: Check unavailable — no repair attempted`;
+        } finally {
+          routeCheckPending = false;
+          button.disabled = false;
         }
       };
       
