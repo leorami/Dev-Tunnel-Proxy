@@ -664,6 +664,21 @@
         #routeModal input[type="text"], #routeModal select { border-color: ButtonText; }
         #routeModal :is(button, a, input, select, summary, [tabindex="-1"]):focus-visible { outline-color: Highlight; }
       }
+/* Dedicated local check evidence. The existing captured-route status remains authoritative. */
+#routeCheckEvidence{--check-tone:var(--accent);--check-bg:var(--panel);position:relative;display:block;margin:14px 0 0;padding:14px 14px 14px 16px;border:1px solid var(--border);border-inline-start:3px solid var(--check-tone);border-radius:10px;background:var(--check-bg);color:var(--text);font-size:14px;font-weight:650;line-height:1.5;overflow-wrap:anywhere;min-width:0}
+#routeCheckEvidence[hidden]{display:none}
+#routeCheckEvidence[data-observation="reachable"]{--check-tone:#16c784}
+#routeCheckEvidence[data-observation="attention"],#routeCheckEvidence[data-observation="unexpected"]{--check-tone:#f59e0b}
+#routeCheckEvidence[data-observation="unavailable"]{--check-tone:#a5b5cd;border-style:dashed}
+:root[data-theme="light"] #routeCheckEvidence[data-observation="reachable"]{--check-tone:#147b52}
+:root[data-theme="light"] #routeCheckEvidence[data-observation="attention"],:root[data-theme="light"] #routeCheckEvidence[data-observation="unexpected"]{--check-tone:#a56712}
+:root[data-theme="light"] #routeCheckEvidence[data-observation="unavailable"]{--check-tone:#52637b}
+#routeCheckScope{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;margin:0 0 14px;background:var(--panel);border:1px solid var(--border);border-radius:10px;min-width:0}
+#routeCheckScope .check-scope-icon{display:grid;place-items:center;width:36px;height:36px;flex:0 0 36px;color:var(--accent);background:var(--chip);border-radius:8px}
+#routeCheckScope svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+#routeCheckScope .check-scope-copy{min-width:0;color:var(--text);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+#routeCheckScope .check-scope-copy strong{display:block;margin-bottom:3px;font-size:13px;color:var(--heading)}
+@media(forced-colors:active){#routeCheckScope .check-scope-icon{display:none}#routeCheckScope,#routeCheckEvidence{border-color:CanvasText}#routeCheckEvidence{border-inline-start:3px solid CanvasText}}
     </style>
     <script>
       // Inline config and theme management
@@ -807,6 +822,7 @@
           <div class="btn-group">
             <button id="btnAudit" class="primary">Check Route</button>
           </div>
+          <div id="routeCheckScope"><span class="check-scope-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m6 9 3 3-3 3m6 0h5"/></svg></span><div class="check-scope-copy"><strong>Local reachability only</strong>Does not establish public tunnel availability or overall application health.</div></div>
           <p id="routeCheckEvidence" class="info-box" role="status" aria-live="polite" hidden></p>
         </div>
 
@@ -1418,12 +1434,14 @@
         routeCheckPending = true;
         button.disabled = true;
         evidence.hidden = false;
+        evidence.dataset.observation = "pending";
         evidence.textContent = `Route ${route}: Checking (read-only)…`;
         try {
           showLoading('Checking route (read-only)...');
           const url = `${window.location.origin}${route}`;
           const res = await post('ai/audit', { url, wait: 2000, timeout: 30000 });
           const outcome = showRouteCheckObservation(res);
+          evidence.dataset.observation = outcome === "Reachable — no repair attempted" ? "reachable" : outcome === "Unexpected response — repair was not authorized" ? "unexpected" : "attention";
           evidence.textContent = `Route ${route}: ${outcome}`;
         } catch (e) {
           // Auth/session/capability unavailable or HTTP error — honest no-diagnosis.
@@ -1432,6 +1450,7 @@
           output.textContent = `Error: ${e.message || e}`;
           setStatus('Needs attention — no repair attempted', 'error');
           showToast('Route check unavailable — no repair attempted', 'error');
+          evidence.dataset.observation = "unavailable";
           evidence.textContent = `Route ${route}: Check unavailable — no repair attempted`;
         } finally {
           routeCheckPending = false;
