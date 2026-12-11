@@ -540,10 +540,19 @@
         keep.focus();
         return;
       }
+      const before = derived.previous;
+      let sentence = 'Save this new notification.';
+      if (derived.origin === 'edit' && before) {
+        if (before.enabled !== derived.rule.enabled) sentence = derived.rule.enabled ? 'Enable this notification.' : 'Disable this notification.';
+        else if (!!before.recycledAt !== !!derived.rule.recycledAt) sentence = derived.rule.recycledAt ? 'Recycle this notification.' : 'Restore this notification.';
+        else sentence = 'Save the edited notification. Other routes and unknown fields stay as read.';
+      }
+      const summary = doc.createElement('p');
+      summary.textContent = sentence;
       const evidence = doc.createElement('div');
       renderNotificationReviewEvidence(evidence, derived);
       const save = button('Save notification', 'Save notification', () => commit(opened.token));
-      panel.append(evidence, save, keep);
+      panel.append(summary, evidence, save, keep);
       modal.appendChild(panel);
       keep.focus();
     }
