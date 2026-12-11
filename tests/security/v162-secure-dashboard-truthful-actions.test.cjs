@@ -114,3 +114,56 @@ test('source: Self-Check stays observation-only; no heal marketing', () => {
   assert.match(selfHandler, /healingPerformed/);
   assert.doesNotMatch(html, /identify and fix system issues/i);
 });
+
+
+test('route check evidence stays bound to the requested route and prevents duplicate pending requests', async () => {
+  const source = readDashboard();
+  assert.match(source, /id="routeCheckEvidence"[^>]*role="status"/);
+  const begin = source.indexOf('      // Check Route — bounded authenticated ai/audit only; never claim repair.');
+  const end = source.indexOf('      // Self-Check', begin);
+  assert.ok(begin >= 0 && end > begin, 'route check source boundaries');
+  const els = {
+    btnAudit: { disabled: false },
+    auditRoute: { value: '/alpha/' },
+    routeCheckEvidence: { hidden: true, textContent: '' }
+  };
+  const pending = [], posts = [], statuses = [];
+  const output = { style: {} };
+  const document = { getElementById: id => els[id] };
+  const post = (path, body) => {
+    posts.push({ path, body });
+    return new Promise((resolve, reject) => pending.push({ resolve, reject }));
+  };
+  new Function('document', 'window', 'output', 'setStatus', 'showToast', 'showError', 'showLoading', 'post', source.slice(begin, end))(
+    document, { location: { origin: 'https://example.invalid' } }, output,
+    (...args) => statuses.push(args), () => {}, () => {}, () => {}, post
+  );
+  const click = els.btnAudit.onclick;
+  const first = click();
+  assert.equal(els.btnAudit.disabled, true);
+  assert.equal(els.routeCheckEvidence.hidden, false);
+  assert.match(els.routeCheckEvidence.textContent, /\/alpha\//);
+  els.auditRoute.value = '/beta/';
+  await click();
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].body.url, 'https://example.invalid/alpha/');
+  pending.shift().resolve({ ok: true, summary: { reachable: true } });
+  await first;
+  assert.equal(els.btnAudit.disabled, false);
+  assert.equal(els.routeCheckEvidence.textContent, 'Route /alpha/: Reachable — no repair attempted');
+  const second = click();
+  pending.shift().resolve({ ok: false, summary: { reachable: true } });
+  await second;
+  assert.equal(els.routeCheckEvidence.textContent, 'Route /beta/: Needs attention — no repair attempted');
+  const third = click();
+  pending.shift().resolve({ healingPerformed: true, ok: true, summary: { reachable: true } });
+  await third;
+  assert.match(els.routeCheckEvidence.textContent, /repair was not authorized/);
+  assert.equal(els.btnAudit.disabled, false);
+  const fourth = click();
+  pending.shift().reject(Error('network unavailable'));
+  await fourth;
+  assert.match(els.routeCheckEvidence.textContent, /\/beta\/: Check unavailable/);
+  assert.equal(els.btnAudit.disabled, false);
+  assert.ok(posts.every(x => x.path === 'ai/audit' && Object.keys(x.body).sort().join(',') === 'timeout,url,wait'));
+});
