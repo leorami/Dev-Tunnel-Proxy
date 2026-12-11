@@ -1,6 +1,6 @@
 # Pierloom brand foundation
 
-Status: proposed public-facing identity on an isolated source branch. No installed application, release source, repository metadata or license change.
+Status: **Owner-approved permanent product identity (2026-12-11).** Pierloom is the canonical product name across current documentation, UI and distribution. The repository metadata rename and installed-brand activation remain separate, pending verified migration and release gates. Historical evidence and compatibility identifiers are retained.
 
 ## Identity
 
@@ -16,7 +16,7 @@ The editable [SVG mark](pierloom-mark.svg) depicts three application routes wove
 
 ## Controlled repository rename
 
-Proposed canonical slug: leorami/pierloom. Preserve repository ID 1049333078, Git history, issues, PRs, protection and old-name redirects. Do not create a second repository. Proposed description: "One domain. Many apps. A self-hosted workspace for routing, sharing, and understanding your local development apps."
+Owner-authorized canonical slug: `leorami/pierloom` (display name Pierloom; lowercase wordmark). The existing repository must be renamed in place; do not create a replacement. Actual metadata still uses `leorami/Dev-Tunnel-Proxy` until the controlled migration is verified. Preserve repository ID 1049333078, Git history, issues, PRs, protection and old-name redirects. Do not create a second repository. Canonical repository description: "One domain. Many apps. A self-hosted workspace for routing, sharing, and understanding your local development apps."
 
 Before renaming, reconcile the primary lifecycle and repository-name dependent consumers. Origin registry and permanent reference-only fanout guard currently refer to the old slug; Origin must explicitly preserve the public-safe guard for the new identity (prefer stable repository ID with old/new aliases), with RED-first coverage even if visibility changes. This is a separate cross-project authority boundary. Check Trajectory identity, agent routing, clone remotes, action references, integrations/webhooks, badges, Pages, release tooling and hardcoded URLs. GitHub redirects ordinary repository and Git traffic, but not hosted action calls or Pages site URLs. See https://docs.github.com/en/repositories/creating-and-managing-repositories/renaming-a-repository.
 
