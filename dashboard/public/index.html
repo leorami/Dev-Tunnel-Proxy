@@ -723,6 +723,21 @@
 #routeModal .draft-path-time[hidden]{display:none}
 @media(max-width:480px){#routeModal .draft-path-evidence{gap:9px;padding:10px}#routeModal .draft-path-icon{width:32px;height:32px;flex-basis:32px}#routeModal .draft-path-icon svg{width:21px;height:21px}}
 @media(forced-colors:active){#routeModal .draft-path-icon{display:none}#routeModal .draft-path-evidence{border-color:CanvasText}#routeModal .draft-path-evidence[data-path-state="listed"]{border-inline-start:3px solid CanvasText}#routeModal .draft-path-status,#routeModal .draft-path-time,#routeModal .draft-path-note{color:CanvasText}}
+/* A declared port is a project clue, not an observed service. */
+#routeModal .project-address-assist{margin:12px 0 0;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--bg);min-width:0}
+#routeModal .project-address-assist[hidden]{display:none}
+#routeModal .project-address-head{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+#routeModal .project-address-icon{display:grid;place-items:center;flex:0 0 36px;width:36px;height:36px;border-radius:9px;border:1px solid currentColor;color:#9ce7d5}
+:root[data-theme="light"] #routeModal .project-address-icon{color:#08766d}
+#routeModal .project-address-icon svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#routeModal .project-address-head h4{font-size:14px;color:var(--heading);margin:0}
+#routeModal .project-address-fields{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end;margin:10px 0}
+#routeModal .project-address-fields label{display:block;font-size:12px;font-weight:650;color:var(--text);margin-bottom:4px}
+#routeModal .project-address-fields input{width:100%;min-width:0}
+#routeModal .project-address-fields button{min-height:44px}
+#routeModal .project-port-clue{font-weight:650;color:var(--text)}
+@media(max-width:540px){#routeModal .project-address-fields{grid-template-columns:minmax(0,1fr)}}
+@media(forced-colors:active){#routeModal .project-address-icon{display:none}#routeModal .project-address-assist{border-color:CanvasText}}
     </style>
     <script>
       // Inline config and theme management
@@ -936,9 +951,10 @@
                 <div class="project-fact"><dt>Suggested name</dt><dd id="routeProjectName"></dd></div>
                 <div class="project-fact"><dt>Suggested path</dt><dd id="routeProjectPath"></dd></div>
                 <div class="project-fact"><dt>Framework clues</dt><dd id="routeProjectFramework"></dd></div>
-                <div class="project-fact" data-project-role="unknown"><dt>Upstream address</dt><dd>Not determined</dd></div>
+                <div class="project-fact" data-project-role="unknown"><dt>Manifest address</dt><dd>Not inferred</dd></div>
               </dl>
               <div class="project-proposal-actions"><button type="button" id="routeProjectApply" disabled>Fill empty name and path</button><p>Suggestions only. Confirm the path is available and enter the service address. Existing entries and options are preserved.</p></div>
+              <section class="project-address-assist" id="routeProjectAddressAssist" aria-labelledby="routeProjectAddressTitle" hidden><div class="project-address-head"><span class="project-address-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m6 9 3 3-3 3m6 0h6"/></svg></span><div><h4 id="routeProjectAddressTitle">Build a proposed service address</h4><p><span class="project-port-clue" id="routeProjectPort"></span> · package.json scripts.dev</p></div></div><p>Declared port only. Enter the hostname reachable from Pierloom, not necessarily your browser. No service has been checked.</p><div class="project-address-fields"><div><label for="routeProjectHost">Service hostname</label><input id="routeProjectHost" type="text" maxlength="253" placeholder="studio-web" autocomplete="off" spellcheck="false" aria-describedby="routeProjectAddressStatus"></div><button type="button" id="routeProjectAddressApply">Fill empty HTTP address</button></div><p id="routeProjectAddressStatus" role="status" aria-live="polite">Nothing filled yet. The upstream URL remains editable.</p></section>
             </div>
           </section>
           <div class="modal-grid">
@@ -1456,6 +1472,43 @@
       const projectManifestLimit = 128 * 1024;
       let projectReadGeneration = 0;
       let projectProposal = null;
+      // Recognize only an explicit, simple dev command with a declared port; never run scripts.
+      function declaredProjectPort(manifest, declared) {
+        const scripts = manifest.scripts;
+        if (!scripts || typeof scripts !== 'object' || Array.isArray(scripts) || !Object.hasOwn(scripts, 'dev') || typeof scripts.dev !== 'string' || scripts.dev.length > 256) return null;
+        const script = scripts.dev.trim();
+        const match = declared('vite') && /^vite[ \t]+--port(?:=|[ \t]+)([1-9]\d{0,4})$/.exec(script) ||
+          declared('next') && /^next[ \t]+dev[ \t]+(?:--port(?:=|[ \t]+)|-p[ \t]+)([1-9]\d{0,4})$/.exec(script);
+        const port = match ? Number(match[1]) : null;
+        return port && port <= 65535 ? port : null;
+      }
+      function validProjectHostname(value) {
+        if (typeof value !== 'string' || !value || value.length > 253) return false;
+        const labels = value.split('.');
+        if (!labels.every(label => /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/.test(label))) return false;
+        // Reject ambiguous numeric host formats; allow canonical IPv4.
+        if (/^[0-9.]+$/.test(value)) return labels.length === 4 && labels.every(label => /^(?:0|[1-9]\d{0,2})$/.test(label) && Number(label) <= 255);
+        return !/^(?:[0-9]+|0x[0-9a-f]+)$/i.test(labels[labels.length - 1]);
+      }
+      function syncProjectAddressAssist() {
+        const panel = routeField('routeProjectAddressAssist');
+        const hasPort = !!(projectProposal && projectProposal.port);
+        panel.hidden = !hasPort;
+        routeField('routeProjectPort').textContent = hasPort ? 'Port ' + projectProposal.port : '';
+        routeField('routeProjectHost').disabled = !hasPort || routeInstalling;
+        routeField('routeProjectAddressApply').disabled = !hasPort || routeInstalling;
+      }
+      function applyProjectAddress() {
+        if (!routeModalOpen || routeInstalling || !projectProposal || !projectProposal.port) return;
+        const upstream = routeField('routeUpstream');
+        const status = routeField('routeProjectAddressStatus');
+        if (upstream.value.trim()) { status.textContent = 'An upstream address is already entered. Nothing changed.'; return; }
+        const host = routeField('routeProjectHost').value.trim();
+        if (!validProjectHostname(host)) { status.textContent = 'Enter a hostname or IPv4 address without a scheme, path or port.'; return; }
+        upstream.value = 'http://' + host + ':' + projectProposal.port;
+        invalidateRouteReview(routeInstallUncertain ? uncertainRouteMessage() : 'Proposed upstream filled. Confirm it and review the connection.');
+        status.textContent = 'Filled the proposed HTTP address. Reachability is not verified.';
+      }
       function parseProjectManifest(text) {
         if (typeof text !== 'string' || text.length > projectManifestLimit) return null;
         let manifest;
@@ -1469,7 +1522,7 @@
           return deps && typeof deps === 'object' && !Array.isArray(deps) && Object.hasOwn(deps, key) && typeof deps[key] === 'string' && deps[key].length > 0;
         });
         const frameworks = [['next','Next.js'],['vite','Vite'],['express','Express']].filter(([key]) => declared(key)).map(([,label]) => label);
-        return {name, path:name ? '/' + name + '/' : null, framework:frameworks.length ? frameworks.join(' + ') : 'Not determined'};
+        return {name, path:name ? '/' + name + '/' : null, framework:frameworks.length ? frameworks.join(' + ') : 'Not determined', port:declaredProjectPort(manifest, declared)};
       }
       function clearProjectProposal(message) {
         projectReadGeneration += 1;
@@ -1478,6 +1531,9 @@
         routeField('routeProjectApply').disabled = true;
         for (const id of ['routeProjectName','routeProjectPath','routeProjectFramework']) routeField(id).textContent = '';
         routeField('routeProjectStatus').textContent = message;
+        routeField('routeProjectHost').value = '';
+        routeField('routeProjectAddressStatus').textContent = 'Nothing filled yet. The upstream URL remains editable.';
+        syncProjectAddressAssist();
       }
       function resetProjectIntake() {
         clearProjectProposal('No manifest selected. Choose a manifest or enter the connection manually.');
@@ -1486,6 +1542,7 @@
       function lockProjectIntake(locked) {
         routeField('routeProjectFile').disabled = locked;
         routeField('routeProjectApply').disabled = locked || !projectProposal || !projectProposal.name;
+        syncProjectAddressAssist();
       }
       async function readProjectManifest(file) {
         clearProjectProposal('Reading manifest locally…');
@@ -1524,6 +1581,7 @@
         if (!routeInstalling && routeModalOpen) void readProjectManifest(event.target.files[0]);
       });
       routeField('routeProjectApply').addEventListener('click', applyProjectProposal);
+      routeField('routeProjectAddressApply').addEventListener('click', applyProjectAddress);
       function openRouteModal(){
         if (routeInstalling || routeModalOpen || !routeModal) return;
         invalidateRouteReview(routeInstallUncertain ? uncertainRouteMessage() : 'Review the connection before installation is available.');
