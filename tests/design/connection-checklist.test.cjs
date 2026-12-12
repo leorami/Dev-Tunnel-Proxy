@@ -43,7 +43,7 @@ test('all entered is not a review or installation decision',()=>{
  const h=setup();h.ids.routeName.value='studio';h.ids.routeBase.value='/studio/';h.ids.routeUpstream.value='http://studio:5173';
  h.syncRouteChecklist();h.focusMissingRouteField();assert.equal(h.focused(),null);
  assert(h.ids.routeChecklistNext.disabled);
- const html=source.slice(source.indexOf('<section class="connection-checklist"'),source.indexOf('<div class="modal-grid">',source.indexOf('<section class="connection-checklist"')));
+ const html=source.slice(source.indexOf('<section class="connection-checklist"'),source.indexOf('<div class="modal-grid route-required-grid">',source.indexOf('<section class="connection-checklist"')));
  assert.match(html,/Entered means a value is present, not validated or reviewed/);
  assert.match(html,/role="status" aria-live="polite"/);
  assert.match(html,/aria-hidden="true"/);
