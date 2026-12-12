@@ -738,6 +738,26 @@
 #routeModal .project-port-clue{font-weight:650;color:var(--text)}
 @media(max-width:540px){#routeModal .project-address-fields{grid-template-columns:minmax(0,1fr)}}
 @media(forced-colors:active){#routeModal .project-address-icon{display:none}#routeModal .project-address-assist{border-color:CanvasText}}
+/* Draft completeness is presence only, never validation or installation readiness. */
+#routeModal .connection-checklist{margin:0 0 18px;padding:14px;border:1px solid var(--border);border-radius:13px;background:var(--panel);min-width:0;--check-accent:#a3c8ff;--check-muted:#b7c5db}
+:root[data-theme="light"] #routeModal .connection-checklist{--check-accent:#245bb8;--check-muted:#465875}
+#routeModal .connection-checklist-head{display:flex;align-items:center;gap:10px;margin-bottom:12px;min-width:0}
+#routeModal .connection-checklist-icon{display:grid;place-items:center;flex:0 0 36px;width:36px;height:36px;border:1px solid currentColor;border-radius:10px;color:var(--check-accent);background:var(--chip)}
+#routeModal .connection-checklist-icon svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+#routeModal .connection-checklist h3{font-size:15px;color:var(--heading);margin:0 0 3px}
+#routeModal .connection-checklist-status{margin:0;font-size:13px;font-weight:650;color:var(--check-accent);overflow-wrap:anywhere}
+#routeModal .connection-checklist-items{list-style:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0;padding:0}
+#routeModal .connection-checklist-items li{display:flex;flex-direction:column;gap:4px;border:1px solid var(--border);border-radius:9px;padding:10px;min-width:0;background:var(--bg);overflow-wrap:anywhere}
+#routeModal .connection-checklist-items li[data-entry="needed"]{border-style:dashed;border-color:var(--check-muted)}
+#routeModal .connection-checklist-items li[data-entry="needed"] .connection-checklist-entry{font-weight:650;color:var(--text)}
+#routeModal .connection-checklist-label{font-size:12px;font-weight:650;color:var(--text)}
+#routeModal .connection-checklist-entry{font-size:12px;color:var(--check-muted)}
+#routeModal .connection-checklist-items li[data-entry="entered"] .connection-checklist-entry{color:var(--check-accent);font-weight:650}
+#routeModal .connection-checklist-foot{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px}
+#routeModal .connection-checklist-foot p{flex:1 1 180px;margin:0;font-size:12px;line-height:1.5;color:var(--check-muted)}
+#routeModal .connection-checklist-foot button{min-height:44px}
+@media(max-width:480px){#routeModal .connection-checklist{padding:10px}#routeModal .connection-checklist-items{grid-template-columns:minmax(0,1fr);gap:5px}#routeModal .connection-checklist-items li{flex-direction:row;justify-content:space-between;align-items:center;padding:8px 10px}#routeModal .connection-checklist-foot button{width:100%}}
+@media(forced-colors:active){#routeModal .connection-checklist-icon{display:none}#routeModal .connection-checklist,#routeModal .connection-checklist-items li{border-color:CanvasText}#routeModal .connection-checklist-status,#routeModal .connection-checklist-label,#routeModal .connection-checklist-entry,#routeModal .connection-checklist-foot p{color:CanvasText}}
     </style>
     <script>
       // Inline config and theme management
@@ -957,6 +977,7 @@
               <section class="project-address-assist" id="routeProjectAddressAssist" aria-labelledby="routeProjectAddressTitle" hidden><div class="project-address-head"><span class="project-address-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m6 9 3 3-3 3m6 0h6"/></svg></span><div><h4 id="routeProjectAddressTitle">Build a proposed service address</h4><p><span class="project-port-clue" id="routeProjectPort"></span> · package.json scripts.dev</p></div></div><p>Declared port only. Enter the hostname reachable from Pierloom, not necessarily your browser. No service has been checked.</p><div class="project-address-fields"><div><label for="routeProjectHost">Service hostname</label><input id="routeProjectHost" type="text" maxlength="253" placeholder="studio-web" autocomplete="off" spellcheck="false" aria-describedby="routeProjectAddressStatus"></div><button type="button" id="routeProjectAddressApply">Fill empty HTTP address</button></div><p id="routeProjectAddressStatus" role="status" aria-live="polite">Nothing filled yet. The upstream URL remains editable.</p></section>
             </div>
           </section>
+          <section class="connection-checklist" id="routeChecklist" aria-labelledby="routeChecklistTitle"><div class="connection-checklist-head"><span class="connection-checklist-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><rect x="5" y="5" width="14" height="16" rx="2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 11h6M9 15h6M9 18h4"/></svg></span><div><h3 id="routeChecklistTitle">Connection details</h3><p id="routeChecklistStatus" class="connection-checklist-status" role="status" aria-live="polite">0 of 3 entered. Next: application name.</p></div></div><ul class="connection-checklist-items" aria-label="Required connection details"><li id="routeChecklistName" data-entry="needed"><span class="connection-checklist-label">Application name</span><span class="connection-checklist-entry">Needed</span></li><li id="routeChecklistPath" data-entry="needed"><span class="connection-checklist-label">Application path</span><span class="connection-checklist-entry">Needed</span></li><li id="routeChecklistUpstream" data-entry="needed"><span class="connection-checklist-label">Service address</span><span class="connection-checklist-entry">Needed</span></li></ul><div class="connection-checklist-foot"><p>Entered means a value is present, not validated or reviewed.</p><button id="routeChecklistNext" type="button">Go to missing field</button></div></section>
           <div class="modal-grid">
           <div class="input-group">
             <label for="routePreset">Preset</label>
@@ -1335,10 +1356,36 @@
         time.hidden = !literal || !draftPathReport;
         time.textContent = time.hidden ? '' : 'Report time (UTC): ' + draftPathReport.when;
       }
+      // Derive completeness from existing draft values; no second validation or review state.
+      function routeChecklistFields() {
+        return [['routeName','routeChecklistName','application name'],['routeBase','routeChecklistPath','application path'],['routeUpstream','routeChecklistUpstream','service address']].map(([id,row,label]) => ({id,row,label,entered:!!routeField(id).value.trim()}));
+      }
+      function syncRouteChecklist() {
+        if (!routeField('routeChecklist')) return;
+        const fields = routeChecklistFields();
+        const missing = fields.find(field => !field.entered);
+        for (const field of fields) {
+          const row = routeField(field.row);
+          row.dataset.entry = field.entered ? 'entered' : 'needed';
+          const entry = row.querySelector('.connection-checklist-entry');
+          const value = field.entered ? 'Entered' : 'Needed';
+          if (entry.textContent !== value) entry.textContent = value;
+        }
+        const message = (fields.filter(field => field.entered).length) + ' of 3 entered. ' + (missing ? 'Next: ' + missing.label + '.' : 'Review the connection before installation.');
+        const status = routeField('routeChecklistStatus');
+        if (status.textContent !== message) status.textContent = message;
+        routeField('routeChecklistNext').disabled = routeInstalling || !missing;
+      }
+      function focusMissingRouteField() {
+        if (!routeModalOpen || routeInstalling) return;
+        const missing = routeChecklistFields().find(field => !field.entered);
+        if (missing) routeField(missing.id).focus();
+      }
       function syncRouteIllustration() {
         routeField('routeDraft-path').textContent = routeField('routeBase').value.trim() || 'Not entered';
         routeField('routeDraft-upstream').textContent = routeField('routeUpstream').value.trim() || 'Not entered';
         syncDraftPathEvidence();
+        syncRouteChecklist();
       }
       function syncRouteReview() {
         const available = !routeInstalling && !routeInstallUncertain && exactRouteReview();
@@ -1641,6 +1688,7 @@
           if (e.target === routeModal){ closeRouteModal(); }
         });
       }
+      routeField('routeChecklistNext').addEventListener('click', focusMissingRouteField);
       syncRouteReview();
       
       // Check Route — bounded authenticated ai/audit only; never claim repair.
