@@ -1,0 +1,239 @@
+{
+  "syntheticOnly": true,
+  "classification": "synthetic_no_owner_data",
+  "product": "pierloom",
+  "repository": "leorami/pierloom",
+  "testedSourceSha": "9eefd3f3f4c601797e3e670ad8838731300e6fa0",
+  "servedSha": "9eefd3f3f4c601797e3e670ad8838731300e6fa0",
+  "documentationSha": "d6abb0b3be1f71cc1b50a13ce988489376cc8cb3",
+  "installedRuntime": false,
+  "capture": "source-bound Chromium fixture harness; not the installed owner runtime",
+  "privacyScan": {
+    "method": "png text chunks plus tesseract OCR of all sixteen frames",
+    "ownerHostnames": false,
+    "tokensOrPasswords": false,
+    "cookiesOrSessions": false,
+    "fixtureHostsOnly": [
+      "sample.invalid",
+      "example-tunnel.invalid"
+    ],
+    "fixtureRoutesOnly": [
+      "/alpha-web/",
+      "/beta-api/",
+      "/gamma-docs/",
+      "/sample/"
+    ],
+    "note": "Visible copy includes the generic placeholder ngrok:200 and the word ngrok as a historical-target label. No owner tunnel hostname is present."
+  },
+  "neverMerge": true,
+  "frames": [
+    {
+      "file": "welcome-desktop.png",
+      "kind": "welcome",
+      "theme": "light",
+      "state": "public-entry",
+      "viewport": [
+        1365,
+        900
+      ],
+      "width": 1365,
+      "height": 900,
+      "sha256": "4c7b7d64e04ab556dded57b215f181c4a4e5467a674eb0f8c51895483106754f"
+    },
+    {
+      "file": "welcome-mobile.png",
+      "kind": "welcome",
+      "theme": "light",
+      "state": "public-entry",
+      "viewport": [
+        390,
+        844
+      ],
+      "width": 390,
+      "height": 844,
+      "sha256": "7f1132bcc0f62ad5448ee9407cc5396e03b2ca0b511f23eddb190a69b2055fd8"
+    },
+    {
+      "file": "login-desktop.png",
+      "kind": "login",
+      "theme": "light",
+      "state": "authentication-empty",
+      "viewport": [
+        1365,
+        900
+      ],
+      "width": 1365,
+      "height": 900,
+      "sha256": "c9bc89b5e06c4a02b462ca94508b0b2f27fb3d109995fde51238ff3900fce181"
+    },
+    {
+      "file": "login-mobile.png",
+      "kind": "login",
+      "theme": "light",
+      "state": "authentication-empty",
+      "viewport": [
+        390,
+        844
+      ],
+      "width": 390,
+      "height": 844,
+      "sha256": "a23207cff119b618024f6de8674320c9a9c9e549fdc61ad8c95f25c2813b32d1"
+    },
+    {
+      "file": "applications-desktop.png",
+      "kind": "applications",
+      "theme": "light",
+      "state": "fixture-inventory",
+      "viewport": [
+        1365,
+        900
+      ],
+      "width": 1365,
+      "height": 900,
+      "sha256": "544e60e1f40f2bf0a7c4e98cd4bff77db2f170113cb42a05aca19ceb4ef69356"
+    },
+    {
+      "file": "applications-mobile.png",
+      "kind": "applications",
+      "theme": "light",
+      "state": "fixture-inventory",
+      "viewport": [
+        390,
+        844
+      ],
+      "width": 390,
+      "height": 844,
+      "sha256": "5b2114a36cfd700c4e9f4498deadc4e05c278d64719aa26bca5cad6084c93c97"
+    },
+    {
+      "file": "health-desktop.png",
+      "kind": "health",
+      "theme": "light",
+      "state": "fixture-evidence",
+      "viewport": [
+        1365,
+        900
+      ],
+      "width": 1365,
+      "height": 900,
+      "sha256": "a7a900daea2710ffd7c76d0ac3211fe22b2e9427c04901fdd6357551918208bf"
+    },
+    {
+      "file": "health-mobile.png",
+      "kind": "health",
+      "theme": "light",
+      "state": "fixture-evidence",
+      "viewport": [
+        390,
+        844
+      ],
+      "width": 390,
+      "height": 844,
+      "sha256": "142c6d9ca5e8e46ccf7fb54072aefc0b0f2d45f7646d49033a3c5eb47fde14d5"
+    },
+    {
+      "file": "reports-desktop.png",
+      "kind": "reports",
+      "theme": "light",
+      "state": "fixture-catalog",
+      "viewport": [
+        1365,
+        900
+      ],
+      "width": 1365,
+      "height": 900,
+      "sha256": "6215b5ed9df847324ceaa2f56c2e5c0a150196912d7d6c9aed1e0d61e7be7f61"
+    },
+    {
+      "file": "reports-mobile.png",
+      "kind": "reports",
+      "theme": "light",
+      "state": "fixture-catalog",
+      "viewport": [
+        390,
+        844
+      ],
+      "width": 390,
+      "height": 844,
+      "sha256": "78babfdd134efbcea14510cfc5db969db7b421a40e70d1b342bb2eb307c1e5ca"
+    },
+    {
+      "file": "routes-scope-desktop.png",
+      "kind": "routes",
+      "theme": "light",
+      "state": "local-scope",
+      "viewport": [
+        1365,
+        900
+      ],
+      "width": 1365,
+      "height": 900,
+      "sha256": "873ed9d14fb371d37e3dbadb556c26d06067897a178c4795215941b1da7b515e"
+    },
+    {
+      "file": "routes-scope-mobile.png",
+      "kind": "routes",
+      "theme": "light",
+      "state": "local-scope",
+      "viewport": [
+        390,
+        844
+      ],
+      "width": 390,
+      "height": 844,
+      "sha256": "725fa6a210abd3493dbc538649452185f2ba22870fbcf4f6570f805e18954c97"
+    },
+    {
+      "file": "routes-evidence-desktop.png",
+      "kind": "routes",
+      "theme": "light",
+      "state": "reachable-observation",
+      "viewport": [
+        1365,
+        900
+      ],
+      "width": 1365,
+      "height": 900,
+      "sha256": "637422fe15c3d8acb35d5a768ca5c3dd7f9cf1cd623d513dbb44df29a0c12711"
+    },
+    {
+      "file": "routes-evidence-mobile.png",
+      "kind": "routes",
+      "theme": "light",
+      "state": "reachable-observation",
+      "viewport": [
+        390,
+        844
+      ],
+      "width": 390,
+      "height": 844,
+      "sha256": "b443c0f10c170c9f3b2ff45fdf65859dbcae916e8c6c8690ba7f36f1a04cdab3"
+    },
+    {
+      "file": "routes-draft-desktop.png",
+      "kind": "routes",
+      "theme": "light",
+      "state": "proposed-draft",
+      "viewport": [
+        1365,
+        900
+      ],
+      "width": 1365,
+      "height": 900,
+      "sha256": "7c990be7f8ee7883ff2632475b2ee260372cbf6d76468765845a3b409cb05cb5"
+    },
+    {
+      "file": "routes-draft-mobile.png",
+      "kind": "routes",
+      "theme": "light",
+      "state": "proposed-draft",
+      "viewport": [
+        390,
+        844
+      ],
+      "width": 390,
+      "height": 844,
+      "sha256": "3349c465b4402e048ea2736f84f2dcc2eb4ffd06f9ec45028cfa6d22a4a9020b"
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+name: REL-01 Q3 synthetic original pixels
+
+on:
+  push:
+    branches:
+      - evidence/pierloom-rel01-q3-pixels-20261212
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  originals:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify original PNG hashes and dimensions
+        run: python3 docs/receipts/evidence/pierloom-rel01-q3/verify.py
+      - name: Upload synthetic originals for CTO inspection
+        uses: actions/upload-artifact@v4
+        with:
+          name: pierloom-rel01-q3-synthetic-originals
+          path: docs/receipts/evidence/pierloom-rel01-q3/
+          retention-days: 14
+          if-no-files-found: error
