@@ -954,7 +954,7 @@
                 <div class="project-fact" data-project-role="unknown"><dt>Upstream address</dt><dd>Not determined</dd></div>
               </dl>
               <div class="project-proposal-actions"><button type="button" id="routeProjectApply" disabled>Fill empty name and path</button><p>Suggestions only. Confirm the path is available and enter the service address. Existing entries and options are preserved.</p></div>
-              <section class="project-address-assist" id="routeProjectAddressAssist" aria-labelledby="routeProjectAddressTitle" hidden><div class="project-address-head"><span class="project-address-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m6 9 3 3-3 3m6 0h6"/></svg></span><div><h4 id="routeProjectAddressTitle">Build a proposed service address</h4><p><span class="project-port-clue" id="routeProjectPort"></span> · package.json scripts.dev</p></div></div><p>This is a declared port, not a running-service check. Enter the hostname that Pierloom can reach. A local browser address may differ.</p><div class="project-address-fields"><div><label for="routeProjectHost">Service hostname</label><input id="routeProjectHost" type="text" maxlength="253" placeholder="studio-web" autocomplete="off" spellcheck="false" aria-describedby="routeProjectAddressStatus"></div><button type="button" id="routeProjectAddressApply">Fill empty HTTP address</button></div><p id="routeProjectAddressStatus" role="status" aria-live="polite">Nothing filled yet. The upstream URL remains editable.</p></section>
+              <section class="project-address-assist" id="routeProjectAddressAssist" aria-labelledby="routeProjectAddressTitle" hidden><div class="project-address-head"><span class="project-address-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m6 9 3 3-3 3m6 0h6"/></svg></span><div><h4 id="routeProjectAddressTitle">Build a proposed service address</h4><p><span class="project-port-clue" id="routeProjectPort"></span> · package.json scripts.dev</p></div></div><p>Declared port only. Enter the hostname reachable from Pierloom, not necessarily your browser. No service has been checked.</p><div class="project-address-fields"><div><label for="routeProjectHost">Service hostname</label><input id="routeProjectHost" type="text" maxlength="253" placeholder="studio-web" autocomplete="off" spellcheck="false" aria-describedby="routeProjectAddressStatus"></div><button type="button" id="routeProjectAddressApply">Fill empty HTTP address</button></div><p id="routeProjectAddressStatus" role="status" aria-live="polite">Nothing filled yet. The upstream URL remains editable.</p></section>
             </div>
           </section>
           <div class="modal-grid">
@@ -1477,8 +1477,8 @@
         const scripts = manifest.scripts;
         if (!scripts || typeof scripts !== 'object' || Array.isArray(scripts) || !Object.hasOwn(scripts, 'dev') || typeof scripts.dev !== 'string' || scripts.dev.length > 256) return null;
         const script = scripts.dev.trim();
-        const match = declared('vite') && /^vite\s+--port(?:=|\s+)([1-9]\d{0,4})$/.exec(script) ||
-          declared('next') && /^next\s+dev\s+(?:--port(?:=|\s+)|-p\s+)([1-9]\d{0,4})$/.exec(script);
+        const match = declared('vite') && /^vite[ \t]+--port(?:=|[ \t]+)([1-9]\d{0,4})$/.exec(script) ||
+          declared('next') && /^next[ \t]+dev[ \t]+(?:--port(?:=|[ \t]+)|-p[ \t]+)([1-9]\d{0,4})$/.exec(script);
         const port = match ? Number(match[1]) : null;
         return port && port <= 65535 ? port : null;
       }
@@ -1488,7 +1488,7 @@
         if (!labels.every(label => /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/.test(label))) return false;
         // Reject ambiguous numeric host formats; allow canonical IPv4.
         if (/^[0-9.]+$/.test(value)) return labels.length === 4 && labels.every(label => /^(?:0|[1-9]\d{0,2})$/.test(label) && Number(label) <= 255);
-        return !/^(?:0x[0-9a-f]+)$/i.test(labels[labels.length - 1]);
+        return !/^(?:[0-9]+|0x[0-9a-f]+)$/i.test(labels[labels.length - 1]);
       }
       function syncProjectAddressAssist() {
         const panel = routeField('routeProjectAddressAssist');
