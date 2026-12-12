@@ -758,6 +758,21 @@
 #routeModal .connection-checklist-foot button{min-height:44px}
 @media(max-width:480px){#routeModal .connection-checklist{padding:10px}#routeModal .connection-checklist-items{grid-template-columns:minmax(0,1fr);gap:5px}#routeModal .connection-checklist-items li{flex-direction:row;justify-content:space-between;align-items:center;padding:8px 10px}#routeModal .connection-checklist-foot button{width:100%}}
 @media(forced-colors:active){#routeModal .connection-checklist-icon{display:none}#routeModal .connection-checklist,#routeModal .connection-checklist-items li{border-color:CanvasText}#routeModal .connection-checklist-status,#routeModal .connection-checklist-label,#routeModal .connection-checklist-entry,#routeModal .connection-checklist-foot p{color:CanvasText}}
+/* Keep project details primary and installation consent outside optional settings. */
+#routeModal .route-required-grid{grid-template-columns:repeat(2,minmax(0,1fr));margin:0 0 14px}
+#routeModal .route-required-grid .input-group:last-child{grid-column:1/-1}
+#routeModal .route-advanced{border:1px solid var(--border);border-radius:12px;background:var(--panel);margin:0 0 14px;padding:0 12px;min-width:0;overflow-wrap:anywhere}
+#routeModal .route-advanced summary{cursor:pointer;min-height:44px;padding:12px 0;color:var(--heading);font-weight:650;font-size:14px;line-height:1.5}
+#routeModal .route-advanced-hint{margin:0 0 12px;font-size:12px;color:var(--muted);line-height:1.5}
+#routeModal .route-advanced-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;border-top:1px solid var(--border);padding:14px 0 12px}
+#routeModal .route-advanced-body .input-group{min-width:0}
+#routeModal .route-preset-warning{margin:4px 0 0;font-size:12px;line-height:1.5;color:var(--muted)}
+#routeModal .route-authorization{margin:14px 0 0;min-width:0;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--panel)}
+#routeModal .route-authorization h3{margin:0 0 5px;font-size:14px;color:var(--heading)}
+#routeModal .route-authorization p{margin:0 0 10px;font-size:12px;line-height:1.5;color:var(--muted)}
+#routeModal .route-authorization label.checkbox-row{margin:0}
+@media(max-width:600px){#routeModal .route-required-grid,#routeModal .route-advanced-body{grid-template-columns:minmax(0,1fr)}}
+@media(forced-colors:active){#routeModal .route-advanced,#routeModal .route-authorization{border-color:CanvasText}}
     </style>
     <script>
       // Inline config and theme management
@@ -978,21 +993,7 @@
             </div>
           </section>
           <section class="connection-checklist" id="routeChecklist" aria-labelledby="routeChecklistTitle"><div class="connection-checklist-head"><span class="connection-checklist-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><rect x="5" y="5" width="14" height="16" rx="2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 11h6M9 15h6M9 18h4"/></svg></span><div><h3 id="routeChecklistTitle">Connection details</h3><p id="routeChecklistStatus" class="connection-checklist-status" role="status" aria-live="polite">0 of 3 entered. Next: application name.</p></div></div><ul class="connection-checklist-items" aria-label="Required connection details"><li id="routeChecklistName" data-entry="needed"><span class="connection-checklist-label">Application name</span><span class="connection-checklist-entry">Needed</span></li><li id="routeChecklistPath" data-entry="needed"><span class="connection-checklist-label">Application path</span><span class="connection-checklist-entry">Needed</span></li><li id="routeChecklistUpstream" data-entry="needed"><span class="connection-checklist-label">Service address</span><span class="connection-checklist-entry">Needed</span></li></ul><div class="connection-checklist-foot"><p>Entered means a value is present, not validated or reviewed.</p><button id="routeChecklistNext" type="button">Go to missing field</button></div></section>
-          <div class="modal-grid">
-          <div class="input-group">
-            <label for="routePreset">Preset</label>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <select id="routePreset" style="flex:1;min-width:0">
-                <option value="">Select a preset...</option>
-                <option value="next">Next.js (basePath, HMR)</option>
-                <option value="vite">Vite/React (HMR)</option>
-                <option value="rails">Rails (relative_url_root)</option>
-                <option value="django">Django (FORCE_SCRIPT_NAME)</option>
-                <option value="express">Express/Node</option>
-              </select>
-              <button id="btnApplyPreset">Apply</button>
-            </div>
-          </div>
+          <div class="modal-grid route-required-grid">
           <div class="input-group">
             <label for="routeName">Application name (config file)</label>
             <input type="text" id="routeName" placeholder="constitution-timeline" />
@@ -1005,14 +1006,34 @@
             <label for="routeUpstream">Where your app is running (upstream URL)</label>
             <input type="text" id="routeUpstream" placeholder="http://web:5173" />
           </div>
+          </div>
+          <details class="route-advanced" id="routeAdvanced">
+            <summary>Optional presets and routing settings</summary>
+            <p class="route-advanced-hint">Adjust redirects, WebSockets and forwarded prefixes if your project needs them.</p>
+            <div class="route-advanced-body">
+          <div class="input-group">
+            <label for="routePreset">Preset</label>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <select id="routePreset" style="flex:1;min-width:0">
+                <option value="">Select a preset...</option>
+                <option value="next">Next.js (basePath, HMR)</option>
+                <option value="vite">Vite/React (HMR)</option>
+                <option value="rails">Rails (relative_url_root)</option>
+                <option value="django">Django (FORCE_SCRIPT_NAME)</option>
+                <option value="express">Express/Node</option>
+              </select>
+              <button id="btnApplyPreset" type="button" aria-describedby="routePresetWarning">Apply</button>
+            </div>
+            <p class="route-preset-warning" id="routePresetWarning">Applying a preset replaces the current draft name, path, service address and routing options.</p>
+          </div>
           <div class="input-group">
             <label>Options</label>
             <label class="checkbox-row"><input type="checkbox" id="routeRedirect" checked /> Add /path → /path/ redirect</label>
             <label class="checkbox-row"><input type="checkbox" id="routeWebsockets" checked /> Enable WebSocket headers</label>
             <label class="checkbox-row"><input type="checkbox" id="routePrefixHeader" checked /> Send X-Forwarded-Prefix</label>
-            <label class="checkbox-row"><input type="checkbox" id="routeInstall" disabled aria-describedby="routeReviewMessage" /> Install this reviewed route (may expose it through the existing tunnel)</label>
           </div>
-          </div>
+            </div>
+          </details>
           <section class="draft-path-evidence" id="routeDraftPathEvidence" data-path-state="empty" aria-labelledby="routeDraftPathEvidenceTitle"><span class="draft-path-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M5 4h9l4 4v4M14 4v5h4M5 4v16h7M8 9h3m-3 4h3"/><circle cx="16" cy="16" r="4"/><path d="m19 19 3 3"/></svg></span><div class="draft-path-copy"><h3 id="routeDraftPathEvidenceTitle">Saved route inventory</h3><p id="routeDraftPathStatus" class="draft-path-status" role="status" aria-live="polite">Enter an application path to compare.</p><p id="routeDraftPathTime" class="draft-path-time" hidden></p><p class="draft-path-note">Checks exact paths and trailing-slash variants only. Verify current configuration before installing; other conflicts may exist.</p></div></section>
           <section class="pri-view" aria-labelledby="routeDraftTitle"><div class="pri-heading"><h3 class="pri-title" id="routeDraftTitle">Proposed route</h3><span class="pri-draft">Draft only</span></div><div class="pri-grid"><div class="pri-node pri-path"><span class="pri-icon" aria-hidden="true"><svg viewBox="0 0 32 32" focusable="false"><circle cx="16" cy="16" r="11"/><path d="M5 16h22M16 5c6 6 6 16 0 22M16 5c-6 6-6 16 0 22"/></svg></span><div class="pri-content"><span class="pri-label">Application path</span><span class="pri-value" id="routeDraft-path">Not entered</span></div></div><span class="pri-connector" aria-hidden="true"></span><div class="pri-node pri-proxy"><span class="pri-icon" aria-hidden="true"><svg viewBox="0 0 32 32" focusable="false"><rect x="4" y="4" width="9" height="9" rx="2"/><rect x="19" y="19" width="9" height="9" rx="2"/><path d="M13 8.5h7a4 4 0 0 1 4 4V19M8.5 13v7a4 4 0 0 0 4 4H19"/></svg></span><div class="pri-content"><span class="pri-label">Pierloom proxy</span><span class="pri-value" id="routeDraft-proxy">Route mapping</span></div></div><span class="pri-connector" aria-hidden="true"></span><div class="pri-node pri-upstream"><span class="pri-icon" aria-hidden="true"><svg viewBox="0 0 32 32" focusable="false"><rect x="3" y="5" width="26" height="20" rx="3"/><path d="m9 11 5 4-5 4m9 0h5M12 29h8"/></svg></span><div class="pri-content"><span class="pri-label">Upstream service</span><span class="pri-value" id="routeDraft-upstream">Not entered</span></div></div></div><p class="pri-note">Illustration of the draft, not a reachability check. An installed route may be exposed through the existing tunnel.</p></section>
           <p id="routeReviewMessage" tabindex="-1" role="status" aria-live="polite" style="margin:12px 0;color:var(--muted)">Review the connection before installation is available.</p>
@@ -1024,6 +1045,11 @@
             <a id="routeDownload" class="btn" href="#" download>Download config</a>
             <span id="routeDownloadMeta" style="color:var(--muted);font-size:12px;"></span>
           </div>
+          <section class="route-authorization input-group" aria-labelledby="routeAuthorizationTitle">
+            <h3 id="routeAuthorizationTitle">Installation authorization</h3>
+            <p>A successful connection review is required before this choice becomes available. Review alone does not install anything.</p>
+            <label class="checkbox-row"><input type="checkbox" id="routeInstall" disabled aria-describedby="routeReviewMessage" /> Install this reviewed route (may expose it through the existing tunnel)</label>
+          </section>
         </div>
         <div class="modal-footer">
           <button type="button" id="btnPreviewRoute" class="primary">Review connection</button>
